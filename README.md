@@ -1,4 +1,4 @@
-# decks4all: R36 Ultra fork (based on decks4all 1.43)
+# decks4all 1.43 enhanced features fork (R36 ULTRA tested)
 
 A single- or double-deck DJ player written in C11 on SDL2.
 
