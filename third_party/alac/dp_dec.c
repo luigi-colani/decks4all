@@ -28,6 +28,7 @@
 
 
 #include "dplib.h"
+#include "alac_wrap.h"
 #include <string.h>
 
 #if __GNUC__
@@ -61,7 +62,7 @@ void unpc_block( int32_t * pc1, int32_t * out, int32_t num, int16_t * coefs, int
 	int32_t *			pout;
 	int32_t				del, del0;
 	uint32_t			chanshift = 32 - chanbits;
-	int32_t				denhalf = 1<<(denshift-1);
+	int32_t				denhalf = denshift ? 1 << (denshift - 1) : 0;	/* decks4all: no shift by -1 */
 
 	out[0] = pc1[0];
 	if ( numactive == 0 )
@@ -82,13 +83,13 @@ void unpc_block( int32_t * pc1, int32_t * out, int32_t num, int16_t * coefs, int
 			(original code)
 			for ( j = 1; j < num; j++ )
 				del = pc1[j] + out[j-1];
-				out[j] = (del << chanshift) >> chanshift;
+				out[j] = SEXT( del, chanshift );
 		*/
 		prev = out[0];
 		for ( j = 1; j < num; j++ )
 		{
-			del = pc1[j] + prev;
-			prev = (del << chanshift) >> chanshift;
+			del = ADDW( pc1[j], prev );
+			prev = SEXT( del, chanshift );
 			out[j] = prev;
 		}
 		return;
@@ -96,8 +97,8 @@ void unpc_block( int32_t * pc1, int32_t * out, int32_t num, int16_t * coefs, int
 
 	for ( j = 1; j <= numactive; j++ )
 	{
-		del = pc1[j] + out[j-1];
-		out[j] = (del << chanshift) >> chanshift;
+		del = ADDW( pc1[j], out[j-1] );
+		out[j] = SEXT( del, chanshift );
 	}
 
 	lim = numactive + 1;
@@ -120,37 +121,37 @@ void unpc_block( int32_t * pc1, int32_t * out, int32_t num, int16_t * coefs, int
 			top = out[j - lim];
 			pout = out + j - 1;
 
-			b0 = top - pout[0];
-			b1 = top - pout[-1];
-			b2 = top - pout[-2];
-			b3 = top - pout[-3];
+			b0 = SUBW( top, pout[0] );
+			b1 = SUBW( top, pout[-1] );
+			b2 = SUBW( top, pout[-2] );
+			b3 = SUBW( top, pout[-3] );
 
-			sum1 = (denhalf - a0 * b0 - a1 * b1 - a2 * b2 - a3 * b3) >> denshift;
+			sum1 = SUBW( SUBW( SUBW( SUBW( denhalf, MULW( a0, b0 ) ), MULW( a1, b1 ) ), MULW( a2, b2 ) ), MULW( a3, b3 ) ) >> denshift;
 
 			del = pc1[j];
 			del0 = del;
 			sg = sign_of_int(del);
-			del += top + sum1;
+			del = ADDW( del, ADDW( top, sum1 ) );
 
-			out[j] = (del << chanshift) >> chanshift;
+			out[j] = SEXT( del, chanshift );
 
 			if ( sg > 0 )
 			{
 				sgn = sign_of_int( b3 );
 				a3 -= sgn;
-				del0 -= (4 - 3) * ((sgn * b3) >> denshift);
+				del0 = SUBW( del0, MULW( (4 - 3), MULW( sgn, b3 ) >> denshift ) );
 				if ( del0 <= 0 )
 					continue;
 				
 				sgn = sign_of_int( b2 );
 				a2 -= sgn;
-				del0 -= (4 - 2) * ((sgn * b2) >> denshift);
+				del0 = SUBW( del0, MULW( (4 - 2), MULW( sgn, b2 ) >> denshift ) );
 				if ( del0 <= 0 )
 					continue;
 				
 				sgn = sign_of_int( b1 );
 				a1 -= sgn;
-				del0 -= (4 - 1) * ((sgn * b1) >> denshift);
+				del0 = SUBW( del0, MULW( (4 - 1), MULW( sgn, b1 ) >> denshift ) );
 				if ( del0 <= 0 )
 					continue;
 
@@ -161,19 +162,19 @@ void unpc_block( int32_t * pc1, int32_t * out, int32_t num, int16_t * coefs, int
 				// note: to avoid unnecessary negations, we flip the value of "sgn"
 				sgn = -sign_of_int( b3 );
 				a3 -= sgn;
-				del0 -= (4 - 3) * ((sgn * b3) >> denshift);
+				del0 = SUBW( del0, MULW( (4 - 3), MULW( sgn, b3 ) >> denshift ) );
 				if ( del0 >= 0 )
 					continue;
 				
 				sgn = -sign_of_int( b2 );
 				a2 -= sgn;
-				del0 -= (4 - 2) * ((sgn * b2) >> denshift);
+				del0 = SUBW( del0, MULW( (4 - 2), MULW( sgn, b2 ) >> denshift ) );
 				if ( del0 >= 0 )
 					continue;
 				
 				sgn = -sign_of_int( b1 );
 				a1 -= sgn;
-				del0 -= (4 - 1) * ((sgn * b1) >> denshift);
+				del0 = SUBW( del0, MULW( (4 - 1), MULW( sgn, b1 ) >> denshift ) );
 				if ( del0 >= 0 )
 					continue;
 
@@ -208,67 +209,67 @@ void unpc_block( int32_t * pc1, int32_t * out, int32_t num, int16_t * coefs, int
 			top = out[j - lim];
 			pout = out + j - 1;
 
-			b0 = top - (*pout--);
-			b1 = top - (*pout--);
-			b2 = top - (*pout--);
-			b3 = top - (*pout--);
-			b4 = top - (*pout--);
-			b5 = top - (*pout--);
-			b6 = top - (*pout--);
-			b7 = top - (*pout);
+			b0 = SUBW( top, (*pout--) );
+			b1 = SUBW( top, (*pout--) );
+			b2 = SUBW( top, (*pout--) );
+			b3 = SUBW( top, (*pout--) );
+			b4 = SUBW( top, (*pout--) );
+			b5 = SUBW( top, (*pout--) );
+			b6 = SUBW( top, (*pout--) );
+			b7 = SUBW( top, (*pout) );
 			pout += 8;
 
-			sum1 = (denhalf - a0 * b0 - a1 * b1 - a2 * b2 - a3 * b3
-					- a4 * b4 - a5 * b5 - a6 * b6 - a7 * b7) >> denshift;
+			sum1 = SUBW( SUBW( SUBW( SUBW( SUBW( SUBW( SUBW( SUBW( denhalf, MULW( a0, b0 ) ), MULW( a1, b1 ) ), MULW( a2, b2 ) ), MULW( a3, b3 ) ),
+					MULW( a4, b4 ) ), MULW( a5, b5 ) ), MULW( a6, b6 ) ), MULW( a7, b7 ) ) >> denshift;
 
 			del = pc1[j];
 			del0 = del;
 			sg = sign_of_int(del);
-			del += top + sum1;
+			del = ADDW( del, ADDW( top, sum1 ) );
 
-			out[j] = (del << chanshift) >> chanshift;
+			out[j] = SEXT( del, chanshift );
 
 			if ( sg > 0 )
 			{
 				sgn = sign_of_int( b7 );
 				a7 -= sgn;
-				del0 -= 1 * ((sgn * b7) >> denshift);
+				del0 = SUBW( del0, MULW( 1, MULW( sgn, b7 ) >> denshift ) );
 				if ( del0 <= 0 )
 					continue;
 				
 				sgn = sign_of_int( b6 );
 				a6 -= sgn;
-				del0 -= 2 * ((sgn * b6) >> denshift);
+				del0 = SUBW( del0, MULW( 2, MULW( sgn, b6 ) >> denshift ) );
 				if ( del0 <= 0 )
 					continue;
 				
 				sgn = sign_of_int( b5 );
 				a5 -= sgn;
-				del0 -= 3 * ((sgn * b5) >> denshift);
+				del0 = SUBW( del0, MULW( 3, MULW( sgn, b5 ) >> denshift ) );
 				if ( del0 <= 0 )
 					continue;
 
 				sgn = sign_of_int( b4 );
 				a4 -= sgn;
-				del0 -= 4 * ((sgn * b4) >> denshift);
+				del0 = SUBW( del0, MULW( 4, MULW( sgn, b4 ) >> denshift ) );
 				if ( del0 <= 0 )
 					continue;
 				
 				sgn = sign_of_int( b3 );
 				a3 -= sgn;
-				del0 -= 5 * ((sgn * b3) >> denshift);
+				del0 = SUBW( del0, MULW( 5, MULW( sgn, b3 ) >> denshift ) );
 				if ( del0 <= 0 )
 					continue;
 				
 				sgn = sign_of_int( b2 );
 				a2 -= sgn;
-				del0 -= 6 * ((sgn * b2) >> denshift);
+				del0 = SUBW( del0, MULW( 6, MULW( sgn, b2 ) >> denshift ) );
 				if ( del0 <= 0 )
 					continue;
 				
 				sgn = sign_of_int( b1 );
 				a1 -= sgn;
-				del0 -= 7 * ((sgn * b1) >> denshift);
+				del0 = SUBW( del0, MULW( 7, MULW( sgn, b1 ) >> denshift ) );
 				if ( del0 <= 0 )
 					continue;
 
@@ -279,43 +280,43 @@ void unpc_block( int32_t * pc1, int32_t * out, int32_t num, int16_t * coefs, int
 				// note: to avoid unnecessary negations, we flip the value of "sgn"
 				sgn = -sign_of_int( b7 );
 				a7 -= sgn;
-				del0 -= 1 * ((sgn * b7) >> denshift);
+				del0 = SUBW( del0, MULW( 1, MULW( sgn, b7 ) >> denshift ) );
 				if ( del0 >= 0 )
 					continue;
 				
 				sgn = -sign_of_int( b6 );
 				a6 -= sgn;
-				del0 -= 2 * ((sgn * b6) >> denshift);
+				del0 = SUBW( del0, MULW( 2, MULW( sgn, b6 ) >> denshift ) );
 				if ( del0 >= 0 )
 					continue;
 				
 				sgn = -sign_of_int( b5 );
 				a5 -= sgn;
-				del0 -= 3 * ((sgn * b5) >> denshift);
+				del0 = SUBW( del0, MULW( 3, MULW( sgn, b5 ) >> denshift ) );
 				if ( del0 >= 0 )
 					continue;
 
 				sgn = -sign_of_int( b4 );
 				a4 -= sgn;
-				del0 -= 4 * ((sgn * b4) >> denshift);
+				del0 = SUBW( del0, MULW( 4, MULW( sgn, b4 ) >> denshift ) );
 				if ( del0 >= 0 )
 					continue;
 				
 				sgn = -sign_of_int( b3 );
 				a3 -= sgn;
-				del0 -= 5 * ((sgn * b3) >> denshift);
+				del0 = SUBW( del0, MULW( 5, MULW( sgn, b3 ) >> denshift ) );
 				if ( del0 >= 0 )
 					continue;
 				
 				sgn = -sign_of_int( b2 );
 				a2 -= sgn;
-				del0 -= 6 * ((sgn * b2) >> denshift);
+				del0 = SUBW( del0, MULW( 6, MULW( sgn, b2 ) >> denshift ) );
 				if ( del0 >= 0 )
 					continue;
 				
 				sgn = -sign_of_int( b1 );
 				a1 -= sgn;
-				del0 -= 7 * ((sgn * b1) >> denshift);
+				del0 = SUBW( del0, MULW( 7, MULW( sgn, b1 ) >> denshift ) );
 				if ( del0 >= 0 )
 					continue;
 
@@ -344,22 +345,22 @@ void unpc_block( int32_t * pc1, int32_t * out, int32_t num, int16_t * coefs, int
 			top = out[j-lim];
 
 			for ( k = 0; k < numactive; k++ )
-				sum1 += coefs[k] * (pout[-k] - top);
+				sum1 = ADDW( sum1, MULW( coefs[k], SUBW( pout[-k], top ) ) );
 
 			del = pc1[j];
 			del0 = del;
 			sg = sign_of_int( del );
-			del += top + ((sum1 + denhalf) >> denshift);
-			out[j] = (del << chanshift) >> chanshift;
+			del = ADDW( del, ADDW( top, ADDW( sum1, denhalf ) >> denshift ) );
+			out[j] = SEXT( del, chanshift );
 
 			if ( sg > 0 )
 			{
 				for ( k = (numactive - 1); k >= 0; k-- )
 				{
-					dd = top - pout[-k];
+					dd = SUBW( top, pout[-k] );
 					sgn = sign_of_int( dd );
 					coefs[k] -= sgn;
-					del0 -= (numactive - k) * ((sgn * dd) >> denshift);
+					del0 = SUBW( del0, MULW( (numactive - k), MULW( sgn, dd ) >> denshift ) );
 					if ( del0 <= 0 )
 						break;
 				}
@@ -368,10 +369,10 @@ void unpc_block( int32_t * pc1, int32_t * out, int32_t num, int16_t * coefs, int
 			{
 				for ( k = (numactive - 1); k >= 0; k-- )
 				{
-					dd = top - pout[-k];
+					dd = SUBW( top, pout[-k] );
 					sgn = sign_of_int( dd );
 					coefs[k] += sgn;
-					del0 -= (numactive - k) * ((-sgn * dd) >> denshift);
+					del0 = SUBW( del0, MULW( (numactive - k), MULW( -sgn, dd ) >> denshift ) );
 					if ( del0 >= 0 )
 						break;
 				}

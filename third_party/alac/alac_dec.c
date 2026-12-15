@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "alac_dec.h"
+#include "alac_wrap.h"
 #include "dplib.h"
 #include "aglib.h"
 #include "matrixlib.h"
@@ -194,6 +195,8 @@ int32_t ALACDecoderDecode( ALACDecoder * self, BitBuffer * bits, uint8_t * sampl
 					mixBits	= (uint8_t) BitBufferRead( bits, 8 );
 					mixRes	= (int8_t) BitBufferRead( bits, 8 );
 					//Assert( (mixBits == 0) && (mixRes == 0) );		// no mixing for mono
+					/* decks4all: shifts by chanshift = 32 - chanBits must stay below 32 */
+					RequireAction( chanBits >= 1 && chanBits <= 32, status = kALAC_ParamError; goto Exit; );
 
 					headerByte	= (uint8_t) BitBufferRead( bits, 8 );
 					modeU		= headerByte >> 4;
@@ -244,7 +247,7 @@ int32_t ALACDecoderDecode( ALACDecoder * self, BitBuffer * bits, uint8_t * sampl
 						for ( i = 0; i < numSamples; i++ )
 						{
 							val = (int32_t) BitBufferRead( bits, (uint8_t) chanBits );
-							val = (val << shift) >> shift;
+							val = SEXT( val, shift );
 							self->mMixBufferU[i] = val;
 						}
 					}
@@ -255,7 +258,7 @@ int32_t ALACDecoderDecode( ALACDecoder * self, BitBuffer * bits, uint8_t * sampl
 						for ( i = 0; i < numSamples; i++ )
 						{
 							val = (int32_t) BitBufferRead( bits, 16 );
-							val = (val << 16) >> shift;
+							val = SHLW( val, 16 ) >> shift;
 							self->mMixBufferU[i] = val | BitBufferRead( bits, (uint8_t) extraBits );
 						}
 					}
@@ -350,6 +353,8 @@ int32_t ALACDecoderDecode( ALACDecoder * self, BitBuffer * bits, uint8_t * sampl
 					// compressed frame, read rest of parameters
 					mixBits		= (uint8_t) BitBufferRead( bits, 8 );
 					mixRes		= (int8_t) BitBufferRead( bits, 8 );
+					/* decks4all: shift amounts must stay below 32 */
+					RequireAction( chanBits >= 1 && chanBits <= 32 && mixBits < 32, status = kALAC_ParamError; goto Exit; );
 
 					headerByte	= (uint8_t) BitBufferRead( bits, 8 );
 					modeU		= headerByte >> 4;
@@ -426,11 +431,11 @@ int32_t ALACDecoderDecode( ALACDecoder * self, BitBuffer * bits, uint8_t * sampl
 						for ( i = 0; i < numSamples; i++ )
 						{
 							val = (int32_t) BitBufferRead( bits, (uint8_t) chanBits );
-							val = (val << shift) >> shift;
+							val = SEXT( val, shift );
 							self->mMixBufferU[i] = val;
 
 							val = (int32_t) BitBufferRead( bits, (uint8_t) chanBits );
-							val = (val << shift) >> shift;
+							val = SEXT( val, shift );
 							self->mMixBufferV[i] = val;
 						}
 					}
@@ -441,11 +446,11 @@ int32_t ALACDecoderDecode( ALACDecoder * self, BitBuffer * bits, uint8_t * sampl
 						for ( i = 0; i < numSamples; i++ )
 						{
 							val = (int32_t) BitBufferRead( bits, 16 );
-							val = (val << 16) >> shift;
+							val = SHLW( val, 16 ) >> shift;
 							self->mMixBufferU[i] = val | BitBufferRead( bits, (uint8_t)extraBits );
 
 							val = (int32_t) BitBufferRead( bits, 16 );
-							val = (val << 16) >> shift;
+							val = SHLW( val, 16 ) >> shift;
 							self->mMixBufferV[i] = val | BitBufferRead( bits, (uint8_t)extraBits );
 						}
 					}
