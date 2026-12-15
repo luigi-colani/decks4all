@@ -33,6 +33,7 @@ pointer. Desktop and Android builds retain the portable `-O2` profile.
 Created by **Kim Schultz** · @kimschultz.jpg · kimschultz.com.br
 
 ## Contact & bug reports
+
 decks4all is made by **Kim Schultz** · Instagram [@kimschultz.jpg](https://instagram.com/kimschultz.jpg) · [kimschultz.com.br](https://kimschultz.com.br)
 
 Found a bug, or something that doesn't feel right? I'd really love to hear
@@ -62,6 +63,7 @@ records its own test results. [`THIRD_PARTY.md`](THIRD_PARTY.md) documents every
 change made to the vendored libraries.
 
 ### M4A playback: AAC and Apple Lossless
+
 - **Container:** MP4/M4A demuxed with [minimp4](https://github.com/lieff/minimp4)
   (CC0). Behind the existing `decoder_open()` / `decoder_read()` interface in
   `src/track.c` (`src/m4a.c`), so the browser, analysis, stems and rekordbox
@@ -90,6 +92,7 @@ change made to the vendored libraries.
     downmix within 0.5 LSB of the reference mix.
 
 ### Decoder hardening
+
 - **Bounds checks in the ALAC decoder:** the adaptive Golomb reader is bounded
   by the bits actually left in the frame. Partial frames longer than
   `frameLength` are rejected, and so are skips or uncompressed frames that
@@ -110,6 +113,7 @@ change made to the vendored libraries.
   enabled: 94 decode, 210 are rejected, and the sanitizers report nothing.
 
 ### Damaged-file detection
+
 - **Criteria:** after decoding to the end, a track is marked damaged if any
   of these holds:
   - it does not open, or yields no audio;
@@ -133,14 +137,17 @@ change made to the vendored libraries.
     any reported error, because their damage is either outside the audio
     data or not detectable.
 
-### Headphone cue on a second device (TWO DEVICES)
+### Headphone/master cue sync on a second output
+
 - **The problem:** upstream feeds the headphone device from the master
   callback through a plain FIFO. The two devices run on separate clocks
   (rk817 codec vs. USB DAC, about 500 ppm apart on the test unit). With
   bursty USB callbacks on top, the cue latency wandered between about 40
   and 130 ms, and the FIFO underran when the USB clock ran fast.
+
 - **The cue ring** (`src/cuering.c`, single writer, single reader, lock-free)
   holds the fill at a small, constant target:
+
   - The fill is measured on a jitter-free basis (the last pushed block is
     treated as arriving continuously over one block period) and smoothed
     over 2 s.
@@ -153,25 +160,36 @@ change made to the vendored libraries.
     stays fixed for the session and a sync offset, once set, stays valid.
   - The headphone device opens with 256-frame blocks; the master keeps its
     period. That cuts the USB DAC's own buffering from 52 to 19 ms.
+
 - **Master / headphone sync** (Settings > Audio routing): delays the master
-  or the headphones by up to 150 ms in 2 ms steps.
+  or the headphones by up to +/- 150 ms in 2 ms steps.
+
   - The master is delayed through a 32768-frame history buffer.
   - The headphones are delayed by moving the ring's read position.
   - Each change is crossfaded over one block (6 to 21 ms), with no ramp and
     no dropout.
   - Config keys: `hp_sync_ms` (> 0 delays the master, < 0 the headphones)
     and `cue_buffer_ms` (extra safety margin, default 3 ms).
+
 - **Status line:** the routing screen shows the ring fill, the current
   resampling deviation in ppm and the dropout count.
+
 - **Measured on the R36 Ultra** (master on the internal rk817 codec with
-  940-frame periods; headphones on a KM_B2 USB DAC):
+  940-frame periods; headphones on an unbranded 5€ USB-C to 3.5 mm headphone
+  adapter, which reports itself as `KM_B2 Audio` and runs at
+  48 kHz internally):
+
   - the ring settles at 18.9 ms;
   - 0 dropouts and 0 resyncs over a 5-minute run;
   - settled to within 1 ms of target after about 20 s.
 
-  Matched by ear, the best alignment was **DELAY MASTER 10 ms**. The
-  required value depends on the DAC and has to be set per setup.
+  Matched by ear, the best alignment was **DELAY MASTER 10 ms**. With that
+  setting, master/cue alignment held without audible drift or dropouts in
+  use on upstream 1.43 with all fork changes. The required value depends on
+  the DAC and has to be set per setup.
+
 - **Upstream's split-deck modes:**
+
   - **DECK TWO** (deck B on the second device) uses the same ring, so deck
     B gets the same short, fixed latency.
   - The sync setting applies only in **TWO DEVICES**, the mode whose menu
@@ -184,6 +202,7 @@ command below runs on the device over SSH (user `ark`) unless stated
 otherwise.
 
 ### 1. Operating system
+
 - **Image:** the community mainline-kernel build of dArkOS4Clone,
   [cliobrando/arkos4clone release 20261202](https://github.com/cliobrando/arkos4clone/releases/tag/20261202).
   This is a pre-release for the R36 Ultra only: Linux 7.3.7 with the
@@ -208,6 +227,7 @@ otherwise.
   recommended.
 
 ### 2. decks4all
+
 - **Build** on a Linux host with `aarch64-linux-gnu-gcc` (or `zig`):
   `make port`. It produces `dist/decks4all-1.43-PortMaster.zip`. The
   upstream download links further down are upstream builds and do **not**
@@ -220,16 +240,19 @@ otherwise.
   after EmulationStation reloads its game lists (or after a reboot).
 
 ### 3. USB audio fix (required for two-device output)
+
 - **The problem:** the image's udev rule `/etc/udev/rules.d/20-usb-alsa.rules`
   creates a marker symlink `/dev/snd/controlC7 -> controlC<n>` for any USB
   sound card. `/usr/local/bin/checknswitchforusbdac.sh`, started from
   root's crontab at `@reboot`, polls that marker to switch the ALSA default
   to the DAC.
+
 - **Why it breaks two-device output:** ALSA enumerates `controlC0..31`, so
   it finds the USB card twice, and `aplay -L` lists every USB PCM twice.
   SDL2's ALSA hotplug poll then reports a "new" device every few seconds,
   named `… (3)`, `(4)` and so on. Saved device names stop matching, and the
   master and the cue can end up on the same card.
+
 - **The fix:** rename the marker to a name ALSA does not scan. The DAC
   auto-switch keeps working.
 
@@ -247,13 +270,17 @@ otherwise.
   duplicates come back.
 
 ### 4. Two-device routing
+
 In decks4all, open **Settings > Audio routing & headphone cue**:
+
 1. **Output mode:** TWO DEVICES.
 2. **Master output:** the internal codec,
    `rk817_int, ff070000.i2s-rk817-hifi rk817-hifi-0`.
-3. **Headphone cue output:** the USB DAC (on the test unit
-   `KM_B2 Audio, USB Audio`).
-4. **Master / headphone sync:** start at DELAY MASTER 10 ms and adjust by
+3. **Headphone cue output:** the USB DAC (on the test unit an unbranded
+   USB-C headphone adapter, listed as `KM_B2 Audio, USB Audio`). Any
+   USB Audio Class adapter should work the same way, but only this one has
+   been tested.
+4. **Master / headphone sync:** start at DELAY MASTER 2 ms and adjust by
    ear until a track playing on both outputs shows no echo.
 
 The status line underneath should read about 19 ms buffer, a drift of a
@@ -261,7 +288,8 @@ few hundred ppm, and 0 dropouts. If you run decks4all over SSH outside
 EmulationStation, stop it first (`sudo systemctl stop emulationstation`):
 in its menus it keeps the internal codec's PCM device open.
 
-## What it does
+## What Decks4All does
+
 - **Decks and analysis:**
   - Two decks playing MP3, FLAC, WAV, AIFF and M4A (AAC and Apple Lossless; M4A is added by this fork).
   - Each track is analysed once (BPM from 60 to 260, beat grid, auto cue, key, loudness) and the result is cached.
@@ -300,31 +328,33 @@ in its menus it keeps the internal codec's PCM device open.
   - streaming decode, so playback starts right away
 
 ## Get it running
+
 The links below are **upstream** release builds of decks4all 1.420. They do
 not contain this fork's changes. For the fork, build from source; for the
 R36 Ultra, see [Installing on the R36 Ultra](#installing-on-the-r36-ultra).
 
-| Platform | Download | How to start |
-|---|---|---|
-| Handheld | [PortMaster ZIP](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-PortMaster.zip) | Extract into `roms/ports/` |
-| Mac with Apple Silicon | [Mac app ZIP](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-macOS-arm64.zip) | Extract and open decks4all.app. The app is ad hoc signed and unnotarized. |
-| Windows x64 | [Windows ZIP](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-Windows.zip) | Extract and run decks4all.exe |
-| Linux x86_64 | [Linux archive](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-Linux-x86_64.tar.gz) | Extract and run decks4all.sh |
-| Android | [Debug APK](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-Android-debug.apk) | Test build for arm64-v8a and x86_64 |
-| Mac build kit | [Source and build script](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-macOS.zip) | Extract and open Build on Mac.command |
-| Source | [ZIP](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-source.zip) or [tar.gz](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-source.tar.gz) | Build instructions are in docs/BUILDING.md |
+| Platform               | Download                                                                                                                                                                                                           | How to start                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| Handheld               | [PortMaster ZIP](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-PortMaster.zip)                                                                                                | Extract into `roms/ports/`                                                |
+| Mac with Apple Silicon | [Mac app ZIP](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-macOS-arm64.zip)                                                                                                  | Extract and open decks4all.app. The app is ad hoc signed and unnotarized. |
+| Windows x64            | [Windows ZIP](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-Windows.zip)                                                                                                      | Extract and run decks4all.exe                                             |
+| Linux x86_64           | [Linux archive](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-Linux-x86_64.tar.gz)                                                                                            | See instructions for R36 ULTRA above                                      |
+| Android                | [Debug APK](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-Android-debug.apk)                                                                                                  | Test build for arm64-v8a and x86_64                                       |
+| Mac build kit          | [Source and build script](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-macOS.zip)                                                                                            | Extract and open Build on Mac.command                                     |
+| Source                 | [ZIP](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-source.zip) or [tar.gz](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-source.tar.gz) | Build instructions are in docs/BUILDING.md                                |
 
 How to play: [`port/decks4all/CONTROLS.md`](port/decks4all/CONTROLS.md).
 
 ## For developers
-| Document | What it covers |
-|--|--|
-| [`docs/BUILDING.md`](docs/BUILDING.md) | every platform's build, step by step |
+
+| Document                                       | What it covers                                                                                                      |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| [`docs/BUILDING.md`](docs/BUILDING.md)         | every platform's build, step by step                                                                                |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | source map, threads, audio path, screen layout, platform layer, how to add actions / settings / skins / FX, testing |
-| [`docs/CHANGELOG.md`](docs/CHANGELOG.md) | what changed |
-| [`docs/GOAL_STATUS.md`](docs/GOAL_STATUS.md) | implementation audit and remaining hardware validation |
-| [`THIRD_PARTY.md`](THIRD_PARTY.md) | libraries, fonts and their licences |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | reporting bugs, sending changes |
+| [`docs/CHANGELOG.md`](docs/CHANGELOG.md)       | what changed                                                                                                        |
+| [`docs/GOAL_STATUS.md`](docs/GOAL_STATUS.md)   | implementation audit and remaining hardware validation                                                              |
+| [`THIRD_PARTY.md`](THIRD_PARTY.md)             | libraries, fonts and their licences                                                                                 |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md)           | reporting bugs, sending changes                                                                                     |
 
 Quick start:
 
@@ -332,6 +362,7 @@ Quick start:
     make host && ./build/decks4all.host ~/Music
 
 ## Licence
+
 decks4all is free software: you can redistribute it and/or modify it under
 the terms of the **GNU General Public License version 3** (or any later
 version) as published by the Free Software Foundation. See [`LICENSE`](LICENSE).
