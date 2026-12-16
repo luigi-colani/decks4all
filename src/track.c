@@ -234,6 +234,42 @@ static void from_filename(const char *path, char *title, size_t tn, char *artist
     else if (!title[0]) snprintf(title, tn, "%s", tmp);
 }
 
+/* ID3v2 album and genre, for the browser's ALBUM / GENRE columns */
+void library_tags_ext(const char *path, char *album, size_t aln, char *genre, size_t gn) {
+    album[0] = genre[0] = 0;
+    FILE *f = fopen(path, "rb");
+    if (!f) return;
+    unsigned char h[10];
+    if (fread(h, 1, 10, f) == 10 && !memcmp(h, "ID3", 3) && (h[3] == 3 || h[3] == 4)) {
+        int ver = h[3];
+        uint32_t size = (h[6] & 127) << 21 | (h[7] & 127) << 14 | (h[8] & 127) << 7 | (h[9] & 127);
+        if (size > 0 && size < 8 * 1024 * 1024) {
+            unsigned char *buf = malloc(size);
+            if (buf && fread(buf, 1, size, f) == size) {
+                uint32_t p = 0;
+                if (h[5] & 0x40 && size > 4)
+                    p = ver == 4 ? ((buf[0] & 127) << 21 | (buf[1] & 127) << 14 | (buf[2] & 127) << 7 | (buf[3] & 127))
+                                 : (uint32_t)(buf[0] << 24 | buf[1] << 16 | buf[2] << 8 | buf[3]) + 4;
+                while (p + 10 <= size && buf[p]) {
+                    const unsigned char *fr = buf + p;
+                    uint32_t fs = ver == 4 ? ((fr[4] & 127) << 21 | (fr[5] & 127) << 14 | (fr[6] & 127) << 7 | (fr[7] & 127))
+                                           : (uint32_t)(fr[4] << 24 | fr[5] << 16 | fr[6] << 8 | fr[7]);
+                    if (fs == 0 || p + 10 + fs > size) break;
+                    if (!memcmp(fr, "TALB", 4)) id3_text(fr + 10, fs, album, aln);
+                    else if (!memcmp(fr, "TCON", 4)) id3_text(fr + 10, fs, genre, gn);
+                    p += 10 + fs;
+                }
+            }
+            free(buf);
+        }
+    }
+    fclose(f);
+    if (genre[0] == '(') {                         /* "(17)" or "(17)Rock": keep the words */
+        char *e = strchr(genre, ')');
+        if (e && e[1]) memmove(genre, e + 1, strlen(e + 1) + 1);
+    }
+}
+
 void read_tags(const char *path, char *title, size_t tn, char *artist, size_t an, char *key, size_t kn) {
     title[0] = artist[0] = key[0] = 0;
     if (!strcasecmp(ext_of(path), "m4a")) {
@@ -278,7 +314,7 @@ void read_tags(const char *path, char *title, size_t tn, char *artist, size_t an
 /* ---- cache ------------------------------------------------------------- */
 
 #define CACHE_MAGIC "OD2C"
-#define CACHE_VER 9   /* 9: harmonic comb filter candidates, improved octave test, weighted phase; 8: attack-relative bar phase and octave fixes */
+#define CACHE_VER 10  /* 10: kick energy on the off-beat before doubling to 233+; 9: harmonic comb filter candidates, improved octave test, weighted phase */
 /* the file's version word also carries the BPM range the result was made for
  * (Settings > BPM range): another range reads as "not analysed yet" */
 static uint32_t cache_ver(void) { return CACHE_VER | (uint32_t)atomic_load(&g_bpm_lo) << 16; }
@@ -425,6 +461,38 @@ void check_mark_save(const char *dir, const char *path, int bad) {
     FILE *f = fopen(tmp, "w");
     if (!f) return;
     fprintf(f, "# decks4all decode check of %s\ndamaged = %d\n", path, bad != 0);
+    if (fclose(f) == 0) plat_replace_file(tmp, fn); else remove(tmp);
+}
+
+/* a track's hot cues, seconds ("hotcue_3 = 61.234"); the file goes when all are cleared */
+static void hotcue_file(const char *dir, const char *path, char *out, size_t n) {
+    cache_file(dir, path, out, n);
+    size_t l = strlen(out);
+    if (l > 4 && !strcmp(out + l - 4, ".od2")) snprintf(out + l - 4, n - (l - 4), ".cues");
+}
+
+int hotcue_load(const char *dir, const char *path, double *cues) {
+    char fn[1200]; hotcue_file(dir, path, fn, sizeof fn);
+    FILE *f = fopen(fn, "r");
+    if (!f) return 0;
+    char line[128]; int i, n = 0; double s;
+    while (fgets(line, sizeof line, f))
+        if (sscanf(line, " hotcue_%d = %lf", &i, &s) == 2 && i >= 1 && i <= NHOTCUES && s >= 0) { cues[i - 1] = s; n++; }
+    fclose(f);
+    return n;
+}
+
+void hotcue_save(const char *dir, const char *path, const double *cues) {
+    char fn[1200], tmp[1300]; hotcue_file(dir, path, fn, sizeof fn);
+    int any = 0;
+    for (int i = 0; i < NHOTCUES; i++) any |= cues[i] >= 0;
+    if (!any) { remove(fn); return; }
+    snprintf(tmp, sizeof tmp, "%s.tmp", fn);
+    FILE *f = fopen(tmp, "w");
+    if (!f) return;
+    const char *b = strrchr(path, '/');
+    fprintf(f, "# decks4all hot cues for %s (seconds)\n", b ? b + 1 : path);
+    for (int i = 0; i < NHOTCUES; i++) if (cues[i] >= 0) fprintf(f, "hotcue_%d = %.4f\n", i + 1, cues[i]);
     if (fclose(f) == 0) plat_replace_file(tmp, fn); else remove(tmp);
 }
 
@@ -759,9 +827,15 @@ static int loader_main(void *p) {
     return 0;
 }
 
+unsigned track_next_serial(void) {
+    static atomic_uint n;
+    return atomic_fetch_add(&n, 1) + 1;
+}
+
 Track *track_load(const char *path, int rate, const char *cache_dir, int want_stems) {
     snprintf(g_cache_dir, sizeof g_cache_dir, "%s", cache_dir);
     Track *t = calloc(1, sizeof *t);
+    t->serial = track_next_serial();
     snprintf(t->path, sizeof t->path, "%s", path);
     t->want_stems = want_stems;
     char sp[NSTEMS][1024];                           /* shown as STEMS at once, before they load */

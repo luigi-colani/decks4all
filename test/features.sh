@@ -72,3 +72,25 @@ points=[float(p) for p in re.findall(r'pos=(\d+\.\d+)',open(sys.argv[1]).read())
 print('Slip reverse and latched reverse positions',points)
 assert len(points)==4 and all(abs(p-q)<.08 for p,q in zip(points,[8,12,11,12]))
 PY
+# Settings > Layout > Text size: LARGE and LARGEST lay a 1024x768 screen out at
+# fewer lines (scaled up on the device), the choice is saved, and the next start uses it.
+mkdir "$base/text"
+OD2_DATA="$base/text" OD2_RES=1024x768 OD2_SECONDS=3 \
+OD2_SCRIPT="0:settings=1,0:sub=6,0:subsel=12,1:press=RIGHT,1:release=RIGHT,2:press=RIGHT,2:release=RIGHT,2.5:settings=0" build/decks4all.host >"$base/text.log" 2>&1
+grep -q 'text size 1: layout 912x684' "$base/text.log"
+grep -q 'text size 2: layout 800x600' "$base/text.log"
+grep -qx 'text_size = 2' "$base/text/settings.conf"
+OD2_DATA="$base/text" OD2_RES=1024x768 OD2_SECONDS=1 OD2_SCRIPT="" build/decks4all.host >"$base/text-restart.log" 2>&1
+grep -q 'text size 2: layout 800x600' "$base/text-restart.log"
+echo "Text size: LARGE 912x684, LARGEST 800x600, saved and restored"
+# Settings > Layout > Deck B's EQ / stem fader order: off by default, MIRRORED
+# is saved, and the next start keeps it.
+mkdir "$base/mirror"
+OD2_DATA="$base/mirror" OD2_SECONDS=2 OD2_SCRIPT="0:settings=1,0.5:settings=0" build/decks4all.host >"$base/mirror-default.log" 2>&1
+grep -qx 'layout_mirror_strip = 0' "$base/mirror/settings.conf"
+OD2_DATA="$base/mirror" OD2_SECONDS=2 \
+OD2_SCRIPT="0:settings=1,0:sub=6,0:subsel=12,0.5:press=RIGHT,0.5:release=RIGHT,1:settings=0" build/decks4all.host >"$base/mirror.log" 2>&1
+grep -qx 'layout_mirror_strip = 1' "$base/mirror/settings.conf"
+OD2_DATA="$base/mirror" OD2_SECONDS=2 OD2_SCRIPT="0:settings=1,0.5:settings=0" build/decks4all.host >"$base/mirror-restart.log" 2>&1
+grep -qx 'layout_mirror_strip = 1' "$base/mirror/settings.conf"
+echo "Mirrored mixer strip: off by default, saved and restored"

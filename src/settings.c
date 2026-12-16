@@ -205,6 +205,7 @@ void settings_change(int i, int dir) {
 
 void settings_load(const char *data_dir) {
     snprintf(g_path, sizeof g_path, "%s/settings.conf", data_dir);
+    g_set.bcols = BC_DEFAULT;
     const char *e = getenv("OD2_FPS");
     if (e && *e) g_set.fps = atoi(e) >= 45 ? 60 : 30;
     FILE *f = fopen(g_path, "r");
@@ -238,9 +239,13 @@ void settings_load(const char *data_dir) {
                 g_set.fx[k[3] == 'b'][k[4] == 'd'] = v < 0 || v >= NFX ? 0 : v;
             else if (!strcmp(k, "play_quant")) g_set.play_quant = !!v;
             else if (!strcmp(k, "sync_lock")) g_set.sync_lock = !!v;
+            else if (!strcmp(k, "hotcue_mode_a") || !strcmp(k, "hotcue_mode_b")) g_set.hc_mode[k[12] == 'b'] = !!v;
             else if (!strcmp(k, "bpm_range")) g_set.bpm_range = v >= 0 && v < NBPMRANGES ? v : 0;   /* 1.0: migrated */
             else if (!strcmp(k, "key_shown_detected")) g_set.key_src = v != 0;
             else if (!strcmp(k, "browser_sort")) g_set.sort = v >= 0 && v < NSORT ? v : 0;
+            else if (!strcmp(k, "browser_columns")) g_set.bcols = v & ((1 << NBCOLS) - 1);
+            else if (!strcmp(k, "list_sort")) g_set.list_sort = v >= 0 && v <= NSORT ? v : 0;
+            else if (!strcmp(k, "prepare_remove_played")) g_set.prep_autoremove = !!v;
             else if (!strcmp(k, "out_mode")) g_set.out_mode = v < 0 || v >= NOUTMODES ? 0 : v;
             else if (!strcmp(k,"pair_swap")) g_set.pair_swap=!!v;
             else if (!strcmp(k, "master_mono")) g_set.master_mono = !!v;
@@ -285,6 +290,8 @@ void settings_load(const char *data_dir) {
             else if (!strcmp(k, "layout_eq")) g_set.lay_eq = v != 0;
             else if (!strcmp(k, "layout_hint_lines")) g_set.lay_hints = v != 0;
             else if (!strcmp(k, "layout_stem_lanes")) g_set.lay_lanes = v != 0;
+            else if (!strcmp(k, "text_size")) g_set.text_size = clampi(v, 0, 2);
+            else if (!strcmp(k, "layout_mirror_strip")) g_set.lay_mirror = v != 0;
             /* Big resolution mode was removed. Ignore its old keys so older
              * settings files remain readable without reviving the feature. */
             else if (!strcmp(k, "dual_view")) g_set.dual_view = clampi(v, 0, 7);
@@ -311,7 +318,10 @@ void settings_save(void) {
     fprintf(f, "fx_au = %d\nfx_ad = %d\nfx_bu = %d\nfx_bd = %d\n", g_set.fx[0][0], g_set.fx[0][1], g_set.fx[1][0], g_set.fx[1][1]);
     fprintf(f, "# fx: 0 off 1 low-pass 2 high-pass 3 echo 4 reverb 5 roll 6 gate 7 crush 8 flanger 9 noise\n");
     fprintf(f, "play_quant = %d\nsync_lock = %d\n", g_set.play_quant, g_set.sync_lock);
+    fprintf(f, "hotcue_mode_a = %d\nhotcue_mode_b = %d\n", g_set.hc_mode[0], g_set.hc_mode[1]);
+    fprintf(f, "# hotcue_mode: stick up / down plays 0 the stick FX, 1 hot cues (stick + START switches)\n");
     fprintf(f, "browser_sort = %d\nkey_shown_detected = %d\n", g_set.sort, g_set.key_src);
+    fprintf(f, "browser_columns = %d\nlist_sort = %d\nprepare_remove_played = %d\n", g_set.bcols, g_set.list_sort, g_set.prep_autoremove);
     fprintf(f, "out_mode = %d\nmaster_mono = %d\ncue_mix = %d\ncue_level = %d\nhp_auto_master = %d\n", g_set.out_mode, g_set.master_mono, g_set.cue_mix, g_set.cue_level, g_set.hp_auto);
     fprintf(f, "# TWO DEVICES: hp_sync_ms > 0 delays the master, < 0 the headphones; cue_buffer_ms = spare headphone buffer\nhp_sync_ms = %d\ncue_buffer_ms = %d\n", g_set.hp_sync, g_set.cue_margin);
     fprintf(f, "autogain = %d\nautogain_target = %d\nautogain_measure = %d\nautogain_max_boost = %d\n"
@@ -329,6 +339,8 @@ void settings_save(void) {
             g_set.single, g_set.hide_mixer, (int)(2*g_set.jump_beats));
     fprintf(f, "layout_stem_faders = %d\nlayout_eq = %d\nlayout_hint_lines = %d\nlayout_stem_lanes = %d\n",
             g_set.lay_stem_faders, g_set.lay_eq, g_set.lay_hints, g_set.lay_lanes);
+    fprintf(f, "text_size = %d\n", g_set.text_size);
+    fprintf(f, "layout_mirror_strip = %d\n", g_set.lay_mirror);
     fprintf(f, "dual_view = %d\n", g_set.dual_view);
     fprintf(f,"pair_swap = %d\ndeck_a_dev = %s\ndeck_b_dev = %s\nquad_dev = %s\n",
             g_set.pair_swap,g_set.deck_dev[0],g_set.deck_dev[1],g_set.quad_dev);
@@ -527,7 +539,10 @@ static const char *LAYOUT_NAMES[NLAYOUTROWS] = {
     "Stem faders (in place of the EQ on a stem deck)", "EQ bars (HI / MID / LOW)",
     "Hint lines at the bottom (cheat sheet)", "Stem lanes in the waveform",
     "Theme", "Theme colours", "Waveform colours", "Background (FRUTIGER AERO)",
+    "Text size",
+    "Deck B's EQ / stem fader order",
 };
+static const char *TEXT_SIZE_NAMES[] = { "NORMAL", "LARGE", "LARGEST" };
 const char *layout_row_name(int i) { return i >= 0 && i < NLAYOUTROWS ? LAYOUT_NAMES[i] : ""; }
 void layout_row_value(int i, char *b, size_t n) {
     if (!i) {
@@ -542,6 +557,14 @@ void layout_row_value(int i, char *b, size_t n) {
     if (i == 9) { snprintf(b, n, "%s", ui_palette_name(g_set.skin, g_set.palette)); return; }
     if (i == 10) { snprintf(b, n, "%s", ui_wave_name(g_set.wave)); return; }
     if (i == 11) { snprintf(b, n, "%s", BACKDROP_NAMES[g_set.backdrop]); return; }
+    if (i == 12) {                     /* with what it does on this screen */
+        int pct = screen_text_pct(g_set.text_size);
+        if (!g_set.text_size) snprintf(b, n, "%s", TEXT_SIZE_NAMES[0]);
+        else if (pct > 100) snprintf(b, n, "%s  (+%d %%)", TEXT_SIZE_NAMES[g_set.text_size], pct - 100);
+        else snprintf(b, n, "%s  (bigger browser rows)", TEXT_SIZE_NAMES[g_set.text_size]);
+        return;
+    }
+    if (i == 12) { snprintf(b, n, "%s", g_set.lay_mirror ? "MIRRORED" : "SAME AS DECK A"); return; }
     i -= 4;
     int v = i == 0 ? g_set.lay_stem_faders : i == 1 ? g_set.lay_eq : i == 2 ? g_set.lay_hints : g_set.lay_lanes;
     snprintf(b, n, "%s", v ? "SHOWN" : "HIDDEN");
@@ -574,7 +597,7 @@ void layout_row_change(int i, int dir) {
         g_eng.deck[0].pll = g_eng.deck[1].pll = 1;
         g_eng.pfl[1] = 0;
         engine_unlock();
-        g_ui.mix_sel = g_ui.hot_open = g_ui.mixer_open = 0;
+        g_ui.mix_sel = g_ui.hot_open = g_ui.mixer_open = g_ui.mixmode = 0;
         return;
     }
     if (i == 1) { g_set.hide_mixer ^= 1; g_ui.mixer_open = 0; return; }
@@ -589,6 +612,8 @@ void layout_row_change(int i, int dir) {
     if (i == 9) { int np=ui_palette_count(g_set.skin); g_set.palette=(g_set.palette+dir+np)%np; ui_apply_look(); return; }
     if (i == 10) { g_set.wave=(g_set.wave+dir+NWAVESETS)%NWAVESETS; ui_apply_look(); return; }
     if (i == 11) { g_set.backdrop=(g_set.backdrop+dir+NBACKDROPS)%NBACKDROPS; ui_apply_look(); return; }
+    if (i == 12) { g_set.text_size = (g_set.text_size + dir + 3) % 3; g_ui.relayout = 1; return; }
+    if (i == 12) { g_set.lay_mirror ^= 1; return; }
     i -= 4;
     int *v = i == 0 ? &g_set.lay_stem_faders : i == 1 ? &g_set.lay_eq : i == 2 ? &g_set.lay_hints : &g_set.lay_lanes;
     *v = !*v;

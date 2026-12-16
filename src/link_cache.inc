@@ -18,7 +18,6 @@ static int total=-1;
 static double updated[3];
 static Track mirrors[3];
 Deck remote_decks[3];
-unsigned remote_revision[3];
 static unsigned identity[3];
 static Track *observed[3];
 static unsigned loaded[3];
@@ -29,7 +28,6 @@ static void clear_view(int k) {
     free(mirrors[k].wave);
     mirrors[k]=(Track){0};
     remote_decks[k]=(Deck){0};
-    remote_revision[k]++;
     stamp[k]=0;
 }
 static void reset_cache(void) {
@@ -65,6 +63,14 @@ static void serve_cache(const Control *to,int owner) {
         snprintf(r.title,sizeof r.title,"%.95s",e->title[0]?e->title:e->rel);
         snprintf(r.artist,sizeof r.artist,"%.95s",e->artist);
         snprintf(r.rel,sizeof r.rel,"%.255s",e->rel);
+        if(e->kind==LIB_TRACK) {
+            int key=key_resolve(e->key,e->key_det);
+            r.bpm100=htonl(e->state==1&&e->bpm>0?(uint32_t)lround(e->bpm*100):0);
+            r.key=htonl((uint32_t)(key<0?-1:key));
+            r.dur=htonl(e->duration>0?(uint32_t)e->duration:0);
+            r.flags=htonl((fav_is(e->path)?RL_FAV:0)|(e->stems?RL_STEMS:0)|(e->user_grid?RL_GRID:0)|
+                          (e->damaged>0?RL_DAMAGED:0)|((uint32_t)(library_played(e->path)&0xfff)<<8));
+        } else r.key=htonl(0xffffffffu);
         p.index=htonl(row); memcpy(p.bytes,&r,sizeof r); transmit(&p,to,sizeof r);
     }
     { unsigned ri=q[8]&0xFFFF, rd=(q[8]>>16)&1;
@@ -145,6 +151,7 @@ static void accept_cache(CachePacket *p,double now) {
             g_remote_lib=rows;
         }
         RemoteLibEntry r; memcpy(&r,p->bytes,sizeof r); r.kind=ntohl(r.kind);
+        r.bpm100=ntohl(r.bpm100); r.key=ntohl(r.key); r.dur=ntohl(r.dur); r.flags=ntohl(r.flags);
         r.title[95]=r.artist[95]=r.rel[255]=0;
         if(r.kind<0 || r.kind>LIB_UP) return;
         if(!r.title[0]) snprintf(r.title,sizeof r.title,"%.95s",r.rel[0]?r.rel:"Untitled");
@@ -165,7 +172,7 @@ static void accept_cache(CachePacket *p,double now) {
         if(!t->wave) {
             t->wave=malloc(MAX_WAVE_COLS*NBANDS);
             if(!t->wave) return;
-            d->track=t; d->id=k; t->rate=1000;
+            d->track=t; d->id=k; t->rate=1000; t->serial=track_next_serial();
             memcpy(t->title,v.title,sizeof v.title-1); memcpy(t->artist,v.artist,sizeof v.artist-1);
             memcpy(t->key,v.key,sizeof v.key-1);
         }

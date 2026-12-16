@@ -24,7 +24,7 @@
 #include <stdint.h>
 #include <stdatomic.h>
 
-#define OD2_VERSION "1.43"
+#define OD2_VERSION "1.5.5"
 
 /* ---- fast math for the audio callback ----------------------------------
  * Inline replacements for libm transcendentals: each library call costs
@@ -73,12 +73,14 @@ static inline float fast_sin_full(float phase) {
 /* The layout is drawn in logical pixels. 720x720 is the reference: there
  * everything is exactly as designed. Other screens get the same rows
  * stretched to their width, and the waveforms take the spare height
- * (screen_pick() in main.c). */
+ * (screen_pick() in main.c). Settings > Layout > Text size draws fewer
+ * lines and scales them up. */
 extern int g_sw, g_sh;
 #define SCREEN_W g_sw
 #define SCREEN_H g_sh
 extern int g_desktop;
 void screen_pick(int w, int h);
+int  screen_text_pct(int level);    /* how much bigger a Text size level draws here, % */
 
 /* ---- PCM storage ------------------------------------------------------- */
 /* Decoded audio lives in fixed chunks so the loader can keep appending while
@@ -111,6 +113,7 @@ typedef struct Track {
     char     title[256];
     char     artist[256];
     char     key[16];
+    unsigned serial;                    /* new for every loaded track; caches key on it, not on the address */
 
     int      rate;                      /* == engine output rate */
     int16_t *chunk[MAX_CHUNKS];
@@ -220,6 +223,7 @@ void     read_tags(const char *path, char *title, size_t tn, char *artist, size_
 void     library_tags(const char *path, char *title, size_t tn, char *artist, size_t an, char *key, size_t kn);
 
 Track   *track_load(const char *path, int rate, const char *cache_dir, int want_stems);   /* async */
+unsigned track_next_serial(void);
 void     track_retain(Track *t);
 void     track_release(Track *t);
 
@@ -292,6 +296,7 @@ float fx_filter_hz(int type, float amount);
 float fx_division(float amount);
 
 /* ---- decks & mixer (engine.c) ------------------------------------------ */
+#define NHOTCUES 8
 typedef struct { float b0, b1, b2, a1, a2, z1, z2; } Biquad2;   /* float TDF-II biquad */
 
 typedef struct {
@@ -322,6 +327,7 @@ typedef struct Deck {
 
     double  cue;                  /* frames */
     int     cue_preview;          /* playing only while CUE is held */
+    double  hotcue[NHOTCUES];     /* seconds, < 0 = empty; saved per track (hotcue_save) */
 
     CueBank cues;
     int last_hot, manual_in, slip, slipping, vinyl, reverse;
@@ -478,6 +484,10 @@ void    deck_tempo_reset(Deck *d);
 void    deck_beat_jump(Deck *d, double beats);
 void    deck_seek_seconds(Deck *d, double s);
 void    deck_hpf_toggle(Deck *d);
+void    deck_hotcue(Deck *d, int i);                /* empty: set it here; set: jump there and play */
+void    deck_hotcue_clear(Deck *d, int i);
+int     hotcue_load(const char *dir, const char *path, double *cues);   /* NHOTCUES seconds, < 0 empty */
+void    hotcue_save(const char *dir, const char *path, const double *cues);
 float   eq_band_gain(float knob);                   /* 0..1 knob -> linear gain */
 float   autogain_db(const Track *t);                /* auto-gain for this track, dB (0 when off / unknown) */
 void    deck_trim(Deck *d, float db);               /* GAIN knob, clamped to +-12 dB */
@@ -508,6 +518,8 @@ typedef struct {
     int    kind;                  /* LIB_TRACK, LIB_DIR (a sub-folder), LIB_UP (the parent folder) */
     int    stems;                 /* stems found next to it */
     int    damaged;               /* 1 would not open or decoded with errors, 0 clean, -1 not checked, -2 being checked */
+    char   album[128], genre[64]; /* ID3 TALB / TCON (browser columns) */
+    float  lufs;                  /* integrated loudness from the analysis cache, 0 = unknown */
 } LibEntry;
 enum { LIB_TRACK, LIB_DIR, LIB_UP };
 
@@ -525,9 +537,12 @@ typedef struct {
 } Library;
 
 extern Library g_lib;
-typedef struct { char title[96], artist[96], rel[256]; int kind; } RemoteLibEntry;
+/* A host library row for a remote client. bpm100 = BPM x 100 (0 unknown), key = detected
+ * key index (-1 none, sent as 0xffffffff), dur = seconds, flags = RL_* | played index << 8.
+ * All four are sent in network byte order. */
+typedef struct { char title[96], artist[96], rel[256]; int kind; uint32_t bpm100, key, dur, flags; } RemoteLibEntry;
+enum { RL_FAV = 1, RL_STEMS = 2, RL_GRID = 4, RL_DAMAGED = 8 };
 extern Deck remote_decks[3];
-extern unsigned remote_revision[3];
 extern unsigned library_revision;
 double remote_seconds(int side);
 int link_remote_total(void);
@@ -551,10 +566,53 @@ int rekordbox_open(const char *,LibEntry *(*)(const char *,const char *,int));
 void library_open(const char *root, const char *cache, int rate);
 void library_close(void);
 void library_reopen(const char *root);   /* browse another folder */
-void playlist_init(const char *data_dir);
-int  playlist_add(const char *path, const char *title);
-int  playlist_export_json(void);
-int  playlist_export_rekordbox(void);
+/* ---- lists (playlist.c): playlists, PREPARE, favorites ----------------------------
+ * Every list is an M3U8 file in data/playlists/. PREPARE is Quick.m3u8 (the 1.5
+ * Quick playlist). Favorites (folders and tracks) are data/favorites.txt. */
+#define PREP_LIST "Quick"
+void playlist_init(const char *data_dir, const char *music_root);
+int  playlist_add(const char *path, const char *title);     /* to PREPARE; 0 already there */
+int  playlist_export(const char *list);                     /* <list>.json + <list>-rekordbox.xml */
+int  plist_count(void);                                     /* user playlists (not PREPARE), in the user's order */
+const char *plist_name(int i);
+int  plist_find(const char *name);
+int  plist_create(const char *want, char *out, size_t n);   /* unique name; index or -1 */
+int  plist_rename(int i, const char *name);
+int  plist_delete(int i);
+int  plist_duplicate(int i);
+void plist_move(int i, int dir);                            /* reorder the playlists themselves */
+const char *plist_last(void);                               /* last list a track was added to */
+int  list_read(const char *list, char ***paths);            /* paths (relocated when moved); free with list_free */
+void list_free(char **paths, int n);
+int  list_write(const char *list, char **paths, int n);
+int  list_add(const char *list, const char *path);          /* 1 added, 0 already there, -1 error */
+int  list_remove(const char *list, const char *path);
+int  list_contains(const char *list, const char *path);
+int  list_count(const char *list);
+int  fav_is(const char *path);
+int  fav_toggle(const char *path, int folder);              /* 1 now a favorite, 0 not */
+int  fav_count(void);
+const char *fav_get(int i, int *folder);
+void xml_remember(const char *path);                        /* rekordbox XML files opened, for PLAYLISTS */
+int  xml_count(void);
+const char *xml_get(int i);
+/* browser views: g_lib.root is a folder or one of these */
+#define VROOT_FAV   "@d4a/favorites"
+#define VROOT_PLS   "@d4a/playlists"
+#define VROOT_PREP  "@d4a/prepare"
+#define VROOT_HIST  "@d4a/history"
+#define VROOT_PL    "@d4a/pl/"          /* + playlist name */
+#define VROOT_NEW   "@d4a/new"          /* the NEW PLAYLIST row */
+enum { VIEW_FOLDER, VIEW_FAV, VIEW_PLS, VIEW_PL, VIEW_PREP, VIEW_HIST };
+int  library_view_of(const char *root);
+int  library_view(void);                                    /* of g_lib.root */
+const char *library_list_name(void);                        /* the list on screen (VIEW_PL / VIEW_PREP), else NULL */
+void library_filter(const char *q);                         /* keep only rows matching q (search) */
+void library_remove_row(int i);
+void library_swap_rows(int i, int j);
+int  library_folder_tracks(const char *dir, char ***paths); /* audio files in a folder (not sub-folders) */
+void library_tags_ext(const char *path, char *album, size_t an, char *genre, size_t gn);
+extern char g_lib_filter[64];
 void library_parent(const char *dir, char *out, size_t n);   /* "" at the top */
 void library_note(const char *path, const AnalysisResult *r);
 void library_set_grid(const char *path, double bpm, int user_grid);
@@ -643,12 +701,14 @@ enum {
     ACT_SLIP, ACT_VINYL, ACT_ROLL, ACT_REVERSE, ACT_LOOP_IN, ACT_LOOP_OUT, ACT_MEM_SAVE, ACT_MEM_PREV, ACT_MEM_NEXT, ACT_MEM_DELETE, ACT_HOT_CLEAR,
     ACT_SHIFT_DOWN, ACT_SHIFT_UP, ACT_SHIFT_RESET, ACT_REV_TOGGLE, ACT_SLIP_REV,
     ACT_A_JOG, ACT_B_JOG, ACT_A_JOG64, ACT_B_JOG64,
+    ACT_MIX_MODE,
     NACT
 };
 typedef struct { uint8_t type, ch, num; } MidiBind;      /* type 0 none, 1 note, 2 CC */
-/* three pad layers: plain, SELECT held, START held */
-enum { LAYER_PLAIN, LAYER_SELECT, LAYER_START, NLAYERS };
-extern const char *LAYER_PREFIX[NLAYERS];                 /* "", "SELECT + ", "START + " */
+/* four pad layers: plain, SELECT held, START held, FN held (handhelds with an
+ * FN key; TAB on a keyboard) */
+enum { LAYER_PLAIN, LAYER_SELECT, LAYER_START, LAYER_FN, NLAYERS };
+extern const char *LAYER_PREFIX[NLAYERS];                 /* "", "SELECT + ", "START + ", "FN + " */
 extern int      g_pad_map[NLAYERS][B_COUNT];
 int         mapping_layer_used(int layer);                /* any button on that layer */
 extern MidiBind g_midi_map[NACT];
@@ -681,9 +741,13 @@ typedef struct {
     int   scroll;
     int   select_held;
     int   start_held;             /* the START layer is in use (START down and another button pressed) */
+    int   fn_held;                /* FN is down: the FN layer */
+    int   fn_key;                 /* this device has an FN key the app can read */
     int   kb_hints;               /* hint bar shows keyboard keys (last input was the keyboard) */
     int   reanalyse;              /* the BPM range changed: re-analyse when Settings closes */
+    int   relayout;               /* Text size changed: lay the screen out again */
     int   fx_lock[2][2];          /* [deck][0 up, 1 down] stick FX locked (stick + SELECT) */
+    int   hc_bank[2];             /* HOT CUE mode stick: -1 rest, 0 up (cues 1-4), 1 down (cues 5-8) */
     float fx_lock_val[2][2];      /* the locked amounts, 0..1 */
     float zoom;                   /* seconds visible in the deck waveforms */
     char  toast[160];
@@ -696,6 +760,8 @@ typedef struct {
     int   set_sel;
     int   set_scroll;             /* first visible settings row */
     int   mixer_open, hot_open, bank, mix_sel;
+    int   mixmode;                /* double deck: mixer mode (shoulders pick, sticks set) */
+    int   mixmode_sel[2];         /* each deck's selected strip control, see mixmode_control() */
     int   sub;                    /* settings submenu: 0 none, 1 mapping, 2 audio */
     int   sub_sel, sub_scroll;
     int   map_wait;               /* waiting for a pad button to assign */
@@ -703,7 +769,31 @@ typedef struct {
     int   map_confirm;
     uint8_t pad_held[20];           /* physical pad state for pressed-button feedback */
     Uint32 splash_until;             /* shared three-second startup splash */
+    int   tab;                    /* browser tab: 0 FOLDERS 1 FAVORITES 2 PLAYLISTS 3 PREPARE 4 HISTORY */
+    char  fav_base[1024];         /* a favorite folder opened from FAVORITES (LEFT there goes back) */
 } UiState;
+/* browser dialogs (main.c runs them, ui.c draws them) */
+enum { BD_NONE, BD_MENU, BD_PICK, BD_KEYS, BD_CONFIRM, BD_COLS, BD_SORT };
+enum { BDF_SUB = 1, BDF_DANGER = 2, BDF_CHECK = 4, BDF_OFF = 8, BDF_ONOFF = 16, BDF_ON = 32, BDF_GOOD = 64 };
+typedef struct { char label[96]; char hint[24]; int act, flag; } BdItem;
+typedef struct {
+    int    open;                  /* BD_* */
+    char   title[128], sub[160];
+    BdItem it[40]; int n, sel, scroll;
+    char   text[64]; int kr, kc;  /* on-screen keyboard: text, key row / column */
+    int    purpose;               /* what the keyboard / confirm is for */
+    int    move;                  /* MOVE: the held row, -1 none */
+    char   move_path[1024];       /* the held track, for B (cancel) */
+} BrowserDlg;
+extern BrowserDlg g_bd;
+#define BD_KEYROWS 4
+#define BD_KEYCOLS 10
+extern const char *BD_KEYMAP[BD_KEYROWS];
+/* mouse hit areas recorded while the browser is drawn */
+enum { HIT_NONE, HIT_TAB, HIT_CLOSE, HIT_SETTINGS, HIT_ROW, HIT_HDR, HIT_SIDE, HIT_ITEM, HIT_KEY, HIT_KEYACT, HIT_PAGE, HIT_OUTSIDE };
+int  ui_browser_hit(int x, int y, int *arg);
+const char *ui_browser_side_path(int i);
+int  ui_browser_rows(void);           /* rows on screen (page size) */
 
 /* ---- settings (main.c) -------------------------------------------------- */
 typedef struct {
@@ -762,7 +852,16 @@ typedef struct {
     int dual_view;         /* reserved for the detailed dual-display submenu */
     int pair_swap;
     char deck_dev[2][256], quad_dev[256];
+    int text_size;         /* Layout > Text size: 0 normal, 1 large, 2 largest (screen_pick) */
+    int lay_mirror;        /* Layout: deck B's EQ / stem faders mirror deck A's (HI next to GAIN on both sides) */
+    int hc_mode[2];               /* [deck] stick up / down: 0 FX, 1 HOT CUES (stick + START) */
+    int bcols;                    /* browser columns, BC_* bits */
+    int list_sort;                /* sort inside playlists / PREPARE / HISTORY: 0 list order, else SORT_* + 1 */
+    int prep_autoremove;          /* a played track leaves PREPARE */
 } Settings;
+enum { BC_ARTIST = 1, BC_BPM = 2, BC_KEY = 4, BC_TIME = 8, BC_ALBUM = 16, BC_GENRE = 32, BC_LUFS = 64, BC_TAGS = 128, BC_FILE = 256 };
+#define BC_DEFAULT (BC_ARTIST | BC_BPM | BC_KEY | BC_TIME | BC_ALBUM | BC_GENRE | BC_TAGS)
+#define NBCOLS 9
 int settings_row_height(int n);
 #define DVS_ROWS 6
 void dvs_stop(void);
@@ -876,7 +975,7 @@ enum {
 };
 /* stems and layout submenu rows (settings.c) */
 #define NSTEMROWS 3
-#define NLAYOUTROWS 12
+#define NLAYOUTROWS 13
 const char *stem_row_name(int i);
 void        stem_row_value(int i, char *buf, size_t n);
 void        stem_row_change(int i, int dir);
@@ -884,6 +983,11 @@ const char *layout_row_name(int i);
 void        layout_row_value(int i, char *buf, size_t n);
 void        layout_row_change(int i, int dir);
 int         deck_stem_mode(int k);     /* the deck plays stems (deck has them and they loaded) */
+/* Mixer mode (double deck): the shoulders pick one control of each deck's
+ * strip, top to bottom like a mixer channel, and the sticks set it (ui.c). */
+enum { MIXC_HI, MIXC_MID, MIXC_LOW, MIXC_VOC, MIXC_DRM, MIXC_BAS, MIXC_INS, MIXC_VOL };
+int         mixmode_count(int k);      /* deck k's controls: HI MID LOW (or its stems), then VOL */
+int         mixmode_control(int k, int i);   /* the i-th (clamped), MIXC_* */
 const char *settings_name(int i);
 int         settings_visible_count(void);
 int         settings_row_at(int row);

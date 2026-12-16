@@ -169,7 +169,8 @@ Short screens (640x480, 854x480...) are drawn at 600 lines and scaled down a
 little; very short ones (480x320 and alike) at 480 lines with slimmer deck
 headers, so the text stays sharp; big ones (1080p and up) at 720 lines and
 scaled up. The size used is
-in `log.txt` (`screen:` line).
+in `log.txt` (`screen:` line). Text too small on a sharp screen? Settings >
+Layout > Text size makes it bigger.
 
 ## Getting started
 Opens on BROWSE, in the folder you browsed last (at first: the music
@@ -198,7 +199,49 @@ Settings. A single track at the wrong octave is fixed in the grid editor
 with SELECT + L2 / R2 (÷2 / ×2).
 
 **Sorting:** SELECT + UP / DOWN in BROWSE: file name, title, artist, BPM
-(low-high / high-low), key (Camelot), length, not played first.
+(low-high / high-low), key (Camelot), length, not played first. Playlists
+and PREPARE keep your order until you pick a sort.
+
+## Browser tabs, favorites and playlists
+Tabs: **FOLDERS**, **FAVORITES**, **PLAYLISTS**, **PREPARE** (the tracks you
+line up for the set) and **HISTORY** (played this set, in order).
+
+Hold **SELECT** in BROWSE for the second layer (the hints change while held):
+
+| SELECT + | |
+|---|---|
+| L1 / R1 | previous / next tab |
+| UP / DOWN | sort |
+| LEFT / RIGHT | jump to the previous / next letter, BPM or key group |
+| Y | favorite / unfavorite (folder or track) |
+| L2 | add to PREPARE (a folder adds all its tracks) |
+| B | add to a playlist (or a new one) |
+| A | menu: every action for the highlighted row |
+| X | remove from this list (playlist, PREPARE or FAVORITES) |
+| R2 | export this list (JSON + rekordbox XML) |
+
+Without SELECT: **L1 / R1** page up / down, **D-pad LEFT** goes up a folder
+(back to FAVORITES from a favorite folder), **R2** Settings, **L2** grid editor.
+
+**Playlists:** PLAYLISTS > **+ NEW PLAYLIST**, or SELECT + B on a track.
+Names are typed on the on-screen keyboard: D-pad moves, **A** types,
+**Y** space, **X** deletes, **START** done, **B** cancels. The menu on a
+playlist renames, duplicates, moves it up / down, exports and deletes it
+(it asks first; the music files are never touched). The PREPARE menu can
+remove tracks once played. **MOVE** (menu on a track in a
+playlist or PREPARE): UP / DOWN moves the track, L1 / R1 by 10, A drops it.
+Lists are saved as M3U8 in `data/playlists/`, favorites in
+`data/favorites.txt`.
+
+**Columns:** on wide screens the browser is a table. Menu > COLUMNS turns
+artist, BPM, key, length, album, genre, loudness, tags and file name on or
+off (LEFT / RIGHT).
+
+**Mouse and keyboard (desktop):** click selects, double-click loads (left
+half of the screen to deck A, right half to deck B), right-click opens the
+menu, the wheel scrolls, click a column header to sort. `/` or Ctrl+F
+searches, `f` favorites, Delete removes, Page Up / Down, Ctrl+1..5 tabs,
+Esc closes a dialog.
 
 **Played this set:** a track that has been on the master for 30 s (deck
 playing, fader and crossfader open) gets a green tick and its place in the
@@ -319,6 +362,30 @@ Push a deck's stick first, then press SELECT:
 After a trick that stick does nothing until it is back in the centre, so the
 SELECT layer's tempo / volume don't move by accident.
 
+## Hot cues
+Each deck has 8 hot cues, saved with the track (they are back when you load
+it again).
+
+**Switch a deck's stick to HOT CUE mode:** push that deck's stick (any
+direction) and press **START**. Do the same to go back to FX. The deck shows
+a **HOT CUE** pill and the choice is remembered. In HOT CUE mode stick up /
+down plays no FX; left / right is still the jog.
+
+| | Y | X | B | A |
+|---|---|---|---|---|
+| stick **up** + | 1 | 2 | 3 | 4 |
+| stick **down** + | 5 | 6 | 7 | 8 |
+
+- **Tap** an empty cue: it is set at the playhead (on the beat with quantize on).
+- **Tap** a set cue: the deck jumps there and plays. A playing deck with
+  quantize on keeps its place in the beat.
+- **Hold** the button 1 s: that cue is cleared.
+
+The left stick works deck A's cues, the right stick deck B's -- all four
+letter buttons belong to that deck while its stick is pushed. To place a cue
+exactly: pause, scrub with the stick left / right, then stick up / down + a
+letter. While a stick is pushed the hint bar shows which letter is which cue.
+
 ## Settings (from BROWSE, press R2)
 A scrolling list: **Skin**, **Colours**, **Waveform colours** and **Background** (see below), frame rate (60 / 30),
 HPF lock frequency (300–1500 Hz, default 600), master gain (manual, -12 to
@@ -423,6 +490,12 @@ and MIDI.
   waveforms get the room.
 - **Stem lanes in the waveform** -- SHOWN / HIDDEN (hidden: the usual
   3-colour waveform on a stem deck too).
+- **Text size** -- NORMAL / LARGE / LARGEST: for sharp screens where the text
+  comes out small (1024x768 on a handheld, for one). The screen is drawn at
+  fewer lines and scaled up, so text and controls get bigger and the
+  waveforms shorter; the value shows how much bigger (LARGEST is +28 % on
+  1024x768). Applies at once. Screens already drawn at 600 lines or fewer
+  have no room for it.
 
 ## Button & MIDI mapping (Settings > Button & MIDI mapping)
 Every deck-screen function is listed with its pad button and MIDI control.

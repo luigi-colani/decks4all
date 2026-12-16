@@ -1,4 +1,4 @@
-# decks4all 1.43 -- a DJ player (C11 + SDL2)
+# decks4all 1.5 -- a DJ player (C11 + SDL2)
 # Made for 720x720 Linux handhelds (PortMaster); also runs on Linux, Windows
 # and macOS desktops. See BUILDING.md for the long version.
 #
@@ -18,13 +18,14 @@
 #   make dist       port + linux + windows + source
 #   make clean
 
-VERSION = 1.43
+VERSION = 1.5.5
 SRC = src/main.c src/engine.c src/track.c src/analysis.c src/library.c src/ui.c \
       src/settings.c src/fx.c src/editor.c src/mapping.c src/fonts.c src/third.c src/plat.c src/key.c \
       src/stems.c src/cover.c src/link.c src/dvs.c src/rekordbox.c src/playlist.c third_party/yxml/yxml.c third_party/xwax/lut.c third_party/xwax/timecoder.c \
-      src/m4a.c src/cuering.c $(wildcard third_party/faad2/libfaad/*.c) \
+      src/m4a.c $(wildcard third_party/faad2/libfaad/*.c) \
       third_party/alac/alac_dec.c third_party/alac/ag_dec.c third_party/alac/dp_dec.c \
-      third_party/alac/matrix_dec.c third_party/alac/ALACBitUtilities.c
+      third_party/alac/matrix_dec.c third_party/alac/ALACBitUtilities.c \
+      src/cuering.c
 HDR = src/link_cache.inc third_party/stb_image.h src/od2.h src/plat.h src/m4a.h src/cuering.h third_party/minimp4.h $(wildcard third_party/faad2/libfaad/*.h) $(wildcard third_party/alac/*.h) third_party/yxml/yxml.h $(wildcard third_party/xwax/*.h)
 
 CFLAGS  ?= -O3
@@ -204,6 +205,8 @@ checks: host tempo-test
 	sh test/features.sh
 	sh test/cover_test.sh
 	sh test/sync_test.sh
+	sh test/fn_layer.sh
+	sh test/mixer_mode.sh
 
 .PHONY: tempo-test
 tempo-test: build/tempo_test

@@ -1,5 +1,133 @@
 # Changelog
 
+## 1.5.5
+
+New library browser.
+
+- **Five tabs:** FOLDERS, FAVORITES, PLAYLISTS, PREPARE and HISTORY.
+  SELECT + L1 / R1 changes tab; on wide screens a sidebar lists them all.
+- **Columns.** On wide screens (900+ px of layout) the browser is a table:
+  title, artist, album, genre, BPM, key, length, loudness, tags, file name.
+  Choose them from the menu (COLUMNS) or with a right-click on the header;
+  click a header to sort. Smaller screens keep two-line rows.
+- **Favorites** for folders and tracks: SELECT + Y (or `f` on a keyboard).
+  A star marks them everywhere. D-pad LEFT at the top of a folder opened
+  from FAVORITES goes back to FAVORITES.
+- **Playlists:** create (on-screen keyboard, named for today by default),
+  rename, duplicate, delete (asks first, music files are never touched),
+  move up / down, add and remove tracks, and reorder tracks (MOVE).
+  Saved as M3U8 in `data/playlists/`, so other players can open them.
+  Files moved inside the music folder are found again by name.
+  Export a list as JSON and rekordbox XML with SELECT + R2.
+- **PREPARE:** a queue for the set. SELECT + L2 adds the highlighted track
+  (or a whole folder). Its menu can drop tracks from it once played
+  (REMOVE TRACKS ONCE PLAYED).
+- **HISTORY:** the tracks played this set, in order. Its menu saves it as a
+  playlist.
+- **Menu** with SELECT + A: every action of the highlighted row, with its
+  shortcut. SELECT + B adds to a playlist. SELECT + X removes from a list.
+- **Search** in any list (menu > SEARCH THIS LIST, or `/` / Ctrl+F).
+- **Jump:** SELECT + LEFT / RIGHT jumps to the previous / next letter
+  (or BPM / key group when sorted by them). L1 / R1 page up / down.
+- **Mouse and keyboard on desktop:** click selects, double-click loads (left
+  half of the screen to deck A, right half to deck B), wheel scrolls,
+  right-click opens the menu. Typing works in the name and search boxes.
+- **Text size** now also makes the browser rows bigger on 640x480 screens.
+- Opened rekordbox XML files are listed under PLAYLISTS.
+- The shared host library (multiplayer) shows BPM, key, length, favorites
+  and tags too. **Every device in a multiplayer session needs 1.5.5**: an
+  older host still works with a 1.5.5 client, but a 1.5.2 client shows no
+  tracks from a 1.5.5 host.
+
+## 1.5.2
+
+- Fixed multiplayer clients (double-deck and single-deck library sharing)
+  showing the previous track's waveform after loading a new track from the
+  host, until the view was scrolled or zoomed. A mirrored track reuses the
+  same slot in memory, and the waveform caches recognised a new track by its
+  address. Every loaded track now carries its own serial number and all
+  waveform caches (scrolling waveform, overview strip, grid editor) key on it,
+  so every layout redraws as soon as a new track arrives.
+
+## 1.5.1
+
+- Fixed multiplayer library sharing (LIBRARY SHARING mode): loading a new
+  track on the host while the client's library browser was open caused the
+  client waveform to show a few beats of the previous track until the user
+  zoomed in or out. The waveform ring-buffer texture cache was always
+  invalidated at index 0; it now uses the correct deck index (0 for player A,
+  1 for player B).
+- Fixed waveform scrolling in the same mode: the display position used for
+  scrolling the waveform was written to index 0 regardless of which player
+  the client is, so player-B clients saw the scroll position snap to position
+  zero every frame, producing the skip-and-jump effect.
+
+## 1.5
+
+- Fixed tempo analysis reading some 125 BPM house and indie dance tracks at
+  250. A bass note on every off-beat no longer counts as a kick: doubling to
+  233 BPM or more now also needs real kick-band energy on the off-beat.
+  Refreshed the analysis cache.
+- Fixed SELECT doing nothing on EmuELEC-style firmware (stock system of the
+  R36 Ultra X): its controller mapping puts the hotkey ("guide") and SELECT
+  ("back") on one button and SDL then reports only guide, which was ignored.
+  Guide is read as SELECT when both share a button, so the SELECT layer and
+  SELECT + START work there. Other pads are unchanged.
+- Fixed the PortMaster launcher on older PortMaster releases (stock EmuELEC
+  on the R36 Ultra X): it defaults `DEVICE_ARCH` to aarch64 and no longer
+  fails when `pm_platform_helper`, `pm_finish` or gptokeyb2 are missing.
+  Documented the `roms/ports_scripts/` launcher folder of EmuELEC-based firmware.
+- Added M4A playback: AAC-LC, HE-AAC and HE-AACv2 through FAAD2 2.11.4, and
+  Apple Lossless through Apple's reference decoder (ported to C). MP4 demux
+  with minimp4. iTunes title, artist, key and cover art are read. More
+  than two channels are downmixed to stereo; 20 to 32-bit ALAC plays at
+  16 bits.
+- Hardened the ALAC decoder against damaged files (bounded bit reads,
+  frame and config checks, defined 32-bit arithmetic). 304 fuzzed files
+  pass AddressSanitizer and UndefinedBehaviorSanitizer.
+- The browser marks damaged tracks: a red row and a DAMAGED tag for files
+  that will not open, decode no audio, have M4A frames that cannot be
+  decoded, or end before the length in their FLAC header. The result is
+  kept in a small .chk file next to the analysis cache; tracks analysed
+  before are checked once in the background.
+- TWO DEVICES: the headphone cue now holds a short, constant latency. The
+  second device is resampled within 0.5 % by a PI controller that follows
+  the clock drift between the two outputs, instead of a free-running FIFO
+  whose delay wandered between about 40 and 130 ms and could run dry. The
+  headphone device runs 256-frame blocks (about 19 ms in total with a USB
+  DAC on the R36 Ultra). DECK TWO uses the same path for deck B.
+- Added Settings > Audio routing > Master / headphone sync: delays the
+  master or the headphones by up to 150 ms in 2 ms steps, crossfaded.
+  The routing screen shows the buffer, drift and dropouts.
+- Added Settings > Layout > Text size (NORMAL / LARGE / LARGEST) for sharp
+  screens where the text comes out small, such as 1024x768 handhelds. The
+  screen is drawn at fewer lines and scaled up, so text and controls get up
+  to 28 % bigger there. Applies at once and is saved.
+- Added an FN layer for handhelds with an FN key, such as the R36 Ultra
+  (TAB on a keyboard). Hold FN and every other button, START included, can
+  take a function of its own: in Settings > Button & MIDI mapping, press A on
+  a function, then hold FN and press the button. The layer starts empty, so
+  the default mapping is unchanged; the hint bar lists what is on it while FN
+  is held. FN-layer lines in `mapping.conf` are written so older versions
+  skip them.
+- Added mixer mode for Double Deck: ride the EQ and channel faders of both
+  decks at once on the sticks. Map "Mixer mode" to a button in Settings >
+  Button & MIDI mapping (it has no default button; START + a D-pad direction
+  is free in the default mapping), then press it to start and again to stop.
+  While it is on, L1 / L2 move deck A's selection up and down its strip (HI,
+  MID, LOW, VOL; the stems when the strip shows stem faders), round from one
+  end to the other, so L2 from VOL goes to HI; R1 / R2 do the same for deck B; each stick's up / down sets its deck's control and
+  left / right still jogs. An EQ band stops at 0 dB until the stick has come
+  back, so flat is easy to find. The mixer strip grows while it is on
+  (faders half as big again, the waveforms a little shorter but still in
+  view): the selected control is framed, and both decks' selected controls
+  and values are shown large over the crossfader. In Single Deck the same
+  button opens the deck's MIXER panel.
+- Added Settings > Layout > Deck B's EQ / stem fader order: MIRRORED makes the
+  Double Deck mixer strip a mirror image, deck B's EQ bars (or stem faders)
+  running from its edge inwards like deck A's, HI next to GAIN on both sides.
+  The default, SAME AS DECK A, is the strip as before.
+
 ## 1.43
 
 - Improved octave detection for tempo analysis: added harmonic comb filter
@@ -10,6 +138,8 @@
   nudge was applied locally instead of being sent to the host.
 - Added per-deck tempo nudge actions (A/B tempo +/-) to button mapping so
   tempo can be mapped to any button in any layout including multiplayer.
+- Fixed: tapping START in the grid editor did nothing when the editor was opened from
+  the browser (the browser flag stayed on and blocked the tap), so the preview could not be played.
 
 ## 1.420
 
@@ -134,6 +264,15 @@
   configurable mixer placement. The two screens use one audio engine.
 - See port/decks4all/CONTROLS.md for setup and testing limitations.
   Android, DVS, rekordbox and branded network integrations are outside this alpha.
+- **Hot cues: 8 per deck**, saved with the track (`.cues` next to its cache
+  file). Push a deck's stick and press START to switch that stick between FX
+  and HOT CUE mode (remembered in settings). In HOT CUE mode: stick up +
+  Y X B A = cues 1-4, stick down + Y X B A = cues 5-8; tap sets an empty cue
+  (on the beat with quantize on) or plays from a set one (keeping the beat
+  phase when playing with quantize on); hold 1 s clears it. Coloured, numbered
+  flags in the waveform and ticks in the overview. Off by default: with both
+  decks in FX mode every screen and the audio are unchanged. Not on the START
+  layer, so stem mutes still work.
 
 ## 1.2 (December 2026)
 - **Stems.** A track with stems split on a computer (Demucs, UVR, Logic ...)
