@@ -113,10 +113,23 @@ the vendored libraries.
   background library analysis pauses. PLAY at an undecoded position starts
   as soon as the audio is there.
 - **Low-res backup audio** (optional): an 11025 Hz mono IMA-ADPCM copy of
-  the whole track (about 5.5 KB/s, 40 MB for two hours), made in the
-  analysis pass, lets such jumps happen on time: the deck plays the copy
-  and crossfades into full quality once it is decoded. It also bridges any
-  underrun instead of silence.
+  the whole track (about 5.5 KB/s, 40 MB for two hours) lets such jumps
+  happen on time: the deck plays the copy and crossfades into full quality
+  once it is decoded. It also bridges any underrun instead of silence.
+  - **When it is made:** by the library in the background, along with the
+    analysis or in a pass of its own for tracks analysed before, so a long
+    track has it on its first load (*Low-res in background*, default ON);
+    otherwise on a deck's first load, in the same pass as the analysis. It
+    is written to the cache folder as it is made, not held in RAM, and is
+    ready before the beat grid is.
+  - **For which tracks:** those longer than the decoding window, with
+    *all long tracks*; only disc play files with *disc play only*; HE-AAC
+    always.
+  - **Cleanup:** copies and MP3 seek tables name their track. When the
+    library starts, those of a track that changed are removed, and so are
+    those of a track that is gone and was not used for 30 days (a moved
+    track keeps its cache, and a track on an unplugged drive keeps its copy
+    for a while), plus leftover temporary files older than an hour.
 - **Disc play:** a file larger than the per-deck file budget (long FLAC,
   ALAC or WAV, very large MP3) is decoded straight from the SD card. The
   browser marks it with a yellow row and the tag
@@ -124,10 +137,13 @@ the vendored libraries.
 - **Settings > Audio cache:** jump point pre-decode (+-1..30 s, default
   5 s), decoding window (2:00 min up to what memory allows, 15 s steps,
   default 15:00 min), low-res backup audio (off / disc play only / all long
-  tracks) and *Caching (long tracks)*: OFF decodes every track in full
-  again, for platforms with plenty of memory (needs 3 GB free, or a system
-  that does not report its memory). Below the rows: what two loaded decks
-  need, the free memory, the largest window the device allows, the SD
+  tracks), low-res in background (ON / OFF) and *Caching (long tracks)*:
+  OFF decodes every track in full again, for platforms with plenty of
+  memory (needs 3 GB free, or a system that does not report its memory;
+  without that memory a long track is windowed after all, and a file too
+  big for RAM plays from the disk). Below the rows: what the two decks
+  need (the loaded long tracks' own figures, a two-hour reference for an
+  empty deck), the free memory, the largest window the device allows, the SD
   card's read speed and seek times (measured a few seconds after start)
   and the resulting delay of a jump to an uncached point.
 - **Memory guard:** every 2 s, and whenever a deck gets a track, the
@@ -137,15 +153,19 @@ the vendored libraries.
 - **Fixes found on the way:** the analysis cache now stores long tracks
   (they were re-analysed on every start), and an integer overflow in the
   analysis' kick phase search crashed on tracks over 69.9 minutes.
+  Unloading a long MP3 no longer waits for its seek table scan, and two
+  writers of the same cache file (two decks, or a deck and the library)
+  each use their own temporary file.
 - **Tests:** `test/long_track.sh` plays a generated 70-minute MP3 with a
   2-minute window through forward play, a loop longer than the window,
   reverse play, five late joins, a pre-decoded hot cue, two jumps in one
   audio block, the end of the track, low-res jumps, two decks with 300 MB
   free, disc play with 200 MB free and caching off, all without a single
   silent block; decoded audio peaks at 24 MB instead of 740 MB.
-  `test/acache_test.c`, `test/lowres_test.c`, `test/track_valid_test.c`,
-  `test/cache_long.sh`, `test/acache_settings.sh` and `test/sdtest.sh`
-  cover the parts.
+  `test/lowres_bg.sh` covers when low-res copies are made (library, deck,
+  settings) and the cache cleanup. `test/acache_test.c`,
+  `test/lowres_test.c`, `test/track_valid_test.c`, `test/cache_long.sh`,
+  `test/acache_settings.sh` and `test/sdtest.sh` cover the parts.
 - **Measured on the R36 Ultra** (headless test mode at real-time pace, the
   library analysing a folder of eight two-hour mixes in the background):
   - one deck, 15 minutes, the 128:38 mix *Carina Posse* with the default
