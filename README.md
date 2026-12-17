@@ -146,6 +146,20 @@ the vendored libraries.
   `test/acache_test.c`, `test/lowres_test.c`, `test/track_valid_test.c`,
   `test/cache_long.sh`, `test/acache_settings.sh` and `test/sdtest.sh`
   cover the parts.
+- **Measured on the R36 Ultra** (headless test mode at real-time pace, the
+  library analysing a folder of eight two-hour mixes in the background):
+  - one deck, 15 minutes, the 128:38 mix *Carina Posse* with the default
+    settings: full length reached, jumps to 50, 100 and 128 minutes and
+    past the end, hot cues, loop and reverse; 6 late joins; decoded audio
+    at most 161 MB (the same mix took 545 MB for 50 minutes before); no
+    out-of-memory kill. The only silent blocks were the mix's own silence
+    in its first second and the partial block at its end.
+  - two decks, two two-hour mixes, low-res backup audio for both: the
+    low-res copies (41 and 43 MB) were made on the device; process memory
+    at most about 600 MB while both mixes were analysed at once; no
+    out-of-memory kill.
+  - SD card: 65 MB/s, seek 1.9 ms typical, 17 ms worst (26 MB/s and 56 ms
+    worst while two analyses ran).
 
 ### M4A playback: AAC and Apple Lossless
 
