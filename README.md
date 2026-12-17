@@ -8,8 +8,8 @@ A single- or double-deck DJ player written in C11 on SDL2.
 > drift-compensated two-device headphone cue have been merged upstream. On
 > top of 1.5.5 the fork adds **long-track support** (DJ mixes of up to about
 > four hours on a 1 GB device: windowed decoding, gap-free jumps, low-res
-> backup audio, disc play and the *Audio cache* settings page) on the branch
-> `long-tracks`, which is not upstream yet; see
+> backup audio, disc play and the *Audio cache* settings page), which is not
+> upstream yet; see
 > [Specific features of this fork](#specific-features-of-this-fork).
 >
 > Upstream 1.5.6 (commit `26f4ce8`) is not used yet: that commit does not
@@ -80,8 +80,8 @@ the vendored libraries.
 
 ### Long tracks: windowed decoding and the Audio cache
 
-Developed on the branch `long-tracks` (not merged into this fork's `main`
-or upstream yet).
+Developed on the branch `long-tracks` and merged into this fork's `main`
+(not upstream yet).
 
 #### The problem
 
@@ -476,8 +476,7 @@ otherwise.
 - **Build** on a Linux host with `aarch64-linux-gnu-gcc` (or `zig`):
   `make port`. It produces `dist/decks4all-1.5.5-PortMaster.zip`. The
   upstream release links further down predate 1.5 and do **not** contain
-  the features above. Long-track support is on the branch `long-tracks`
-  (`git checkout long-tracks` before `make port`).
+  the features above.
 - **Install:** extract the ZIP into `/roms/ports/` (over SSH/SFTP, Samba, or
   with the card in a card reader), so that `/roms/ports/decks4all.sh` and
   `/roms/ports/decks4all/` exist. To update only the binary, replace
