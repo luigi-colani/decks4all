@@ -137,7 +137,10 @@ the vendored libraries.
   browser marks it with a yellow row and the tag
   `large file: disc play only`. The budget is what is left of the free
   memory after both decks' decoding windows, so a smaller window keeps a
-  larger file in RAM; the Audio cache page shows the current limit.
+  larger file in RAM; the Audio cache page shows the current limit. A
+  track the library has not analysed yet is flagged from the length in its
+  header (MP3: Xing/Info/VBRI frame count or the bitrate; FLAC:
+  STREAMINFO; M4A: its sample table), or from its size for WAV and AIFF.
 - **Settings > Audio cache:** jump point pre-decode (+-1..30 s, default
   5 s), decoding window (2:00 min up to what memory allows, 15 s steps,
   default 5:00 min), low-res backup audio (off / disc play only / all long
