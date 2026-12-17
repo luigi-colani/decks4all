@@ -3,9 +3,12 @@
 A single- or double-deck DJ player written in C11 on SDL2.
 
 > **This is a fork of [kimschultzdev/decks4all](https://github.com/kimschultzdev/decks4all),
-> in sync with upstream 1.5.5 (commit `0ecc9f7`).** Its M4A (AAC and Apple
+> based on upstream 1.5.5 (commit `0ecc9f7`).** Its M4A (AAC and Apple
 > Lossless) playback, decoder hardening, damaged-file detection and
-> drift-compensated two-device headphone cue have been merged upstream; see
+> drift-compensated two-device headphone cue have been merged upstream. On
+> top of 1.5.5 the fork adds **long-track support** (DJ mixes of up to about
+> four hours on a 1 GB device: windowed decoding, gap-free jumps and the
+> *Audio cache* settings page), which is not upstream yet; see
 > [Specific features of this fork](#specific-features-of-this-fork).
 >
 > Upstream 1.5.6 (commit `26f4ce8`) is not used yet: that commit does not
@@ -64,15 +67,85 @@ reported on this fork's issue tracker.
 
 ## Specific features of this fork
 
-All four features below were developed in this fork and contributed
-upstream ([#14](https://github.com/kimschultzdev/decks4all/pull/14),
+The first section below, long tracks, exists only in this fork so far. The
+four after it were developed in this fork and contributed upstream
+([#14](https://github.com/kimschultzdev/decks4all/pull/14),
 [#15](https://github.com/kimschultzdev/decks4all/pull/15),
 [#16](https://github.com/kimschultzdev/decks4all/pull/16)); they were merged
-on 2026-12-16 and ship with upstream since decks4all 1.5. The fork's source
-code is currently identical to upstream 1.5.5. This section is kept as
-technical documentation of the changes; each original commit message
-records its own test results. [`THIRD_PARTY.md`](THIRD_PARTY.md) documents every
-change made to the vendored libraries.
+on 2026-12-16 and ship with upstream since decks4all 1.5, and are kept here
+as technical documentation. Each commit message records its own test
+results. [`THIRD_PARTY.md`](THIRD_PARTY.md) documents every change made to
+the vendored libraries.
+
+### Long tracks: windowed decoding and the Audio cache
+
+- **The problem:** upstream decodes a whole track into RAM as 16-bit stereo
+  PCM (10.6 MB per minute at 44.1 kHz) and caps it at 2^27 frames (50:43.5).
+  A two-hour DJ mix stopped there, needed 545 MB for those 50 minutes, and
+  the R36 Ultra (973 MB, no swap) ran out of memory once the background
+  analysis added to it. Long tracks were also never cached (their analysis
+  had more waveform columns than the cache loader accepted), so every start
+  analysed them again.
+- **Windowed tracks:** a track longer than the *decoding window* keeps its
+  compressed file in RAM and only decodes a window around the playhead
+  (1/3 behind, 2/3 ahead) plus +- *pre-decode* seconds around every jump
+  point: cue, hot cues and their loop ends, memory cues and their outs, the
+  loop, a pending LOOP IN and the slip position. A cache manager thread per
+  track (`src/pcmcache.c`) decodes these regions with its own seeking
+  decoder, publishes every 4096-frame block as soon as it is decoded
+  (per-chunk valid ranges, read lock-free by the audio thread) and frees
+  what is no longer needed (published empty first, freed 250 ms later).
+  Shorter tracks are decoded in full exactly as before. Limit: 4:07:40 at
+  44.1 kHz.
+- **Exact seeking:** `decoder_seek()` lands on exactly the same samples as
+  a decode from the start, with less than -90 dBFS difference: MP3 through
+  a seek table (4 points per second, saved next to the analysis cache),
+  FLAC/WAV/AIFF natively, M4A by access unit with one unit of AAC pre-roll.
+  FAAD2's PNS noise is now seeded per access unit so AAC seeks are exact as
+  well. `test/seek_test.sh` checks every chunk start and 40 random
+  positions for MP3 (CBR, VBR, mono, 48 kHz), FLAC, WAV, AIFF, AAC-LC and
+  ALAC. HE-AAC could not be tested (no encoder available) and gets the
+  low-res backup audio automatically.
+- **No gaps:** a jump to a pre-decoded point is instant. A jump anywhere
+  else keeps the old position playing and *joins late* at target + the
+  elapsed time as soon as a block is decoded there, so beat phase and sync
+  stay correct (12-35 ms late on the test host). While a jump waits, the
+  background library analysis pauses. PLAY at an undecoded position starts
+  as soon as the audio is there.
+- **Low-res backup audio** (optional): an 11025 Hz mono IMA-ADPCM copy of
+  the whole track (about 5.5 KB/s, 40 MB for two hours), made in the
+  analysis pass, lets such jumps happen on time: the deck plays the copy
+  and crossfades into full quality once it is decoded. It also bridges any
+  underrun instead of silence.
+- **Disc play:** a file larger than the per-deck file budget (long FLAC,
+  ALAC or WAV, very large MP3) is decoded straight from the SD card. The
+  browser marks it with a yellow row and the tag
+  `large file: disc play only`.
+- **Settings > Audio cache:** jump point pre-decode (+-1..30 s, default
+  5 s), decoding window (2:00 up to what memory allows, 15 s steps,
+  default 15:00), low-res backup audio (off / disc play only / all long
+  tracks) and *Caching (long tracks)*: OFF decodes every track in full
+  again, for platforms with plenty of memory (needs 3 GB free, or a system
+  that does not report its memory). Below the rows: what two loaded decks
+  need, the free memory, the largest window the device allows, the SD
+  card's read speed and seek times (measured a few seconds after start)
+  and the resulting delay of a jump to an uncached point.
+- **Memory guard:** every 2 s, and whenever a deck gets a track, the
+  windows are fitted into the free memory with 160 MB in reserve; if they
+  must shrink, a non-blocking message says so for 5 s and the setting
+  comes back when memory allows. Jump points are never dropped.
+- **Fixes found on the way:** the analysis cache now stores long tracks
+  (they were re-analysed on every start), and an integer overflow in the
+  analysis' kick phase search crashed on tracks over 69.9 minutes.
+- **Tests:** `test/long_track.sh` plays a generated 70-minute MP3 with a
+  2-minute window through forward play, a loop longer than the window,
+  reverse play, five late joins, a pre-decoded hot cue, two jumps in one
+  audio block, the end of the track, low-res jumps, two decks with 300 MB
+  free, disc play with 200 MB free and caching off, all without a single
+  silent block; decoded audio peaks at 24 MB instead of 740 MB.
+  `test/acache_test.c`, `test/lowres_test.c`, `test/track_valid_test.c`,
+  `test/cache_long.sh`, `test/acache_settings.sh` and `test/sdtest.sh`
+  cover the parts.
 
 ### M4A playback: AAC and Apple Lossless
 
