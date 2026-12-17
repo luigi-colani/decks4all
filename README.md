@@ -7,8 +7,9 @@ A single- or double-deck DJ player written in C11 on SDL2.
 > Lossless) playback, decoder hardening, damaged-file detection and
 > drift-compensated two-device headphone cue have been merged upstream. On
 > top of 1.5.5 the fork adds **long-track support** (DJ mixes of up to about
-> four hours on a 1 GB device: windowed decoding, gap-free jumps and the
-> *Audio cache* settings page), which is not upstream yet; see
+> four hours on a 1 GB device: windowed decoding, gap-free jumps, low-res
+> backup audio, disc play and the *Audio cache* settings page) on the branch
+> `long-tracks`, which is not upstream yet; see
 > [Specific features of this fork](#specific-features-of-this-fork).
 >
 > Upstream 1.5.6 (commit `26f4ce8`) is not used yet: that commit does not
@@ -79,119 +80,232 @@ the vendored libraries.
 
 ### Long tracks: windowed decoding and the Audio cache
 
-- **The problem:** upstream decodes a whole track into RAM as 16-bit stereo
-  PCM (10.6 MB per minute at 44.1 kHz) and caps it at 2^27 frames (50:43.5).
-  A two-hour DJ mix stopped there, needed 545 MB for those 50 minutes, and
-  the R36 Ultra (973 MB, no swap) ran out of memory once the background
-  analysis added to it. Long tracks were also never cached (their analysis
-  had more waveform columns than the cache loader accepted), so every start
-  analysed them again.
+Developed on the branch `long-tracks` (not merged into this fork's `main`
+or upstream yet).
+
+#### The problem
+
+Upstream decodes a whole track into RAM as 16-bit stereo PCM (10.6 MB per
+minute at 44.1 kHz) and caps it at 2^27 frames (50:43.5). A two-hour DJ mix
+stopped there, needed 545 MB for those 50 minutes, and the R36 Ultra
+(973 MB, no swap) ran out of memory once the background analysis added to
+it. Long tracks were also never cached (their analysis had more waveform
+columns than the cache loader accepted), so every start analysed them
+again.
+
+#### How long tracks play
+
 - **Windowed tracks:** a track longer than the *decoding window* keeps its
-  compressed file in RAM and only decodes a window around the playhead
-  (1/3 behind, 2/3 ahead) plus +- *pre-decode* seconds around every jump
-  point: cue, hot cues and their loop ends, memory cues and their outs, the
-  loop, a pending LOOP IN and the slip position. A cache manager thread per
-  track (`src/pcmcache.c`) decodes these regions with its own seeking
-  decoder, publishes every 4096-frame block as soon as it is decoded
-  (per-chunk valid ranges, read lock-free by the audio thread) and frees
-  what is no longer needed (published empty first, freed 250 ms later).
-  Shorter tracks are decoded in full exactly as before. Limit: 4:07:40 at
-  44.1 kHz.
+  compressed file in RAM and decodes only:
+  - a window around the playhead (1/3 behind, 2/3 ahead);
+  - +- *pre-decode* seconds around every jump point: cue, hot cues and
+    their loop ends, memory cues and their outs, the loop, a pending LOOP IN
+    and the slip position.
+
+  A cache manager thread per track (`src/pcmcache.c`) decodes these regions
+  with its own seeking decoder, publishes every 4096-frame block as soon as
+  it is decoded (per-chunk valid ranges, read lock-free by the audio
+  thread) and frees what is no longer needed (published empty first, freed
+  250 ms later). Shorter tracks are decoded in full exactly as before.
+  Limit: 4:07:40 at 44.1 kHz.
 - **Exact seeking:** `decoder_seek()` lands on exactly the same samples as
-  a decode from the start, with less than -90 dBFS difference: MP3 through
-  a seek table (4 points per second, saved next to the analysis cache),
-  FLAC/WAV/AIFF natively, M4A by access unit with one unit of AAC pre-roll.
-  FAAD2's PNS noise is now seeded per access unit so AAC seeks are exact as
-  well. `test/seek_test.sh` checks every chunk start and 40 random
-  positions for MP3 (CBR, VBR, mono, 48 kHz), FLAC, WAV, AIFF, AAC-LC and
-  ALAC. HE-AAC could not be tested (no encoder available) and gets the
-  low-res backup audio automatically.
+  a decode from the start, with less than -90 dBFS difference:
+  - MP3 through a seek table (4 points per second), built on the first
+    seek and saved in the cache folder;
+  - FLAC, WAV and AIFF natively;
+  - M4A by access unit, with one unit of AAC pre-roll. FAAD2's PNS noise is
+    seeded per access unit so AAC seeks are exact as well
+    ([`THIRD_PARTY.md`](THIRD_PARTY.md)).
+
+  HE-AAC could not be tested (no encoder available) and always gets
+  low-res backup audio.
 - **No gaps:** a jump to a pre-decoded point is instant. A jump anywhere
   else keeps the old position playing and *joins late* at target + the
   elapsed time as soon as a block is decoded there, so beat phase and sync
-  stay correct (12-35 ms late on the test host). The first jump on a long
-  MP3 without a saved seek table waits for the table (about 10 s for a
-  two-hour mix on the R36 Ultra), then lands at target + elapsed time. While a jump waits, the
-  background library analysis pauses. PLAY at an undecoded position starts
-  as soon as the audio is there.
-- **Low-res backup audio** (optional): an 11025 Hz mono IMA-ADPCM copy of
-  the whole track (about 5.5 KB/s, 40 MB for two hours) lets such jumps
-  happen on time: the deck plays the copy and crossfades into full quality
-  once it is decoded. It also bridges any underrun instead of silence.
-  - **When it is made:** by the library in the background, along with the
-    analysis or in a pass of its own for tracks analysed before, so a long
-    track has it on its first load (*Low-res in background*, default ON);
-    otherwise on a deck's first load, in the same pass as the analysis. It
-    is written to the cache folder as it is made, not held in RAM, and is
-    ready before the beat grid is.
-  - **For which tracks:** those longer than the decoding window, with
-    *all long tracks*; only disc play files with *disc play only*; HE-AAC
-    always.
-  - **Cleanup:** copies and MP3 seek tables name their track. When the
-    library starts, those of a track that changed are removed, and so are
-    those of a track that is gone and was not used for 30 days (a moved
-    track keeps its cache, and a track on an unplugged drive keeps its copy
-    for a while), plus leftover temporary files older than an hour.
-- **Disc play:** a file larger than the per-deck file budget (long FLAC,
-  ALAC or WAV, very large MP3) is decoded straight from the SD card. The
-  browser marks it with a yellow row and the tag
-  `large file: disc play only`. The budget is what is left of the free
-  memory after both decks' decoding windows, so a smaller window keeps a
-  larger file in RAM; the Audio cache page shows the current limit. A
-  track the library has not analysed yet is flagged from the length in its
-  header (MP3: Xing/Info/VBRI frame count or the bitrate; FLAC:
-  STREAMINFO; M4A: its sample table), or from its size for WAV and AIFF.
-- **Settings > Audio cache:** jump point pre-decode (+-1..30 s, default
-  5 s), decoding window (2:00 min up to what memory allows, 15 s steps,
-  default 5:00 min), low-res backup audio (off / disc play only / all long
-  tracks), low-res in background (ON / OFF) and *Caching (long tracks)*:
-  OFF decodes every track in full again, for platforms with plenty of
-  memory (needs 3 GB free, or a system that does not report its memory;
-  without that memory a long track is windowed after all, and a file too
-  big for RAM plays from the disk). Below the rows: what the two decks
-  need (the loaded long tracks' own figures, a two-hour reference for an
-  empty deck), the free memory, the largest window the device allows, the
-  file size above which long tracks play from the SD card, the SD
-  card's read speed and seek times (measured a few seconds after start)
-  and the resulting delay of a jump to an uncached point.
+  stay correct (12-35 ms late on the test host, about 23 ms on the R36
+  Ultra). While a jump waits, the background library analysis pauses. PLAY
+  at an undecoded position starts as soon as the audio is there.
+- **First jump on a long MP3:** without a saved seek table the first jump
+  waits for the table to be built (4.5 s for a two-hour mix on the R36
+  Ultra with the library idle, 9.7 s while it analyses). The waiting jump
+  asks for its current landing point every 0.5 s, so it lands at target +
+  elapsed time as soon as the table is there.
+- **Disc play:** a file larger than the per-deck file budget is decoded
+  straight from the SD card instead of being held in RAM. The browser
+  marks it with a yellow row and the tag `large file: disc play only`.
+  - **The budget** is what is left of the free memory after both decks'
+    decoding windows, their jump points and their low-res copies (160 MB
+    kept in reserve). It follows the window set: a smaller window keeps a
+    larger file in RAM. With the default 5:00 window a two-hour 128 kbps MP3
+    (115-125 MB) stays in RAM on the R36 Ultra; with 15:00, files over about
+    60 MB play from the card. The yellow rows follow a change of the
+    window at once.
+  - **Before the analysis** a track is flagged from the length in its
+    header: MP3 from the Xing/Info or VBRI frame count, or the first frame's
+    bitrate; FLAC from STREAMINFO; M4A from its sample table; WAV and AIFF
+    from the file size alone (as 16-bit stereo at 44.1 kHz).
 - **Memory guard:** every 2 s, and whenever a deck gets a track, the
-  windows are fitted into the free memory with 160 MB in reserve; if they
-  must shrink, a non-blocking message says so for 5 s and the setting
-  comes back when memory allows. Jump points are never dropped.
-- **Fixes found on the way:** the analysis cache now stores long tracks
-  (they were re-analysed on every start), and an integer overflow in the
-  analysis' kick phase search crashed on tracks over 69.9 minutes.
-  Unloading a long MP3 no longer waits for its seek table scan, and two
-  writers of the same cache file (two decks, or a deck and the library)
-  each use their own temporary file.
-- **Tests:** `test/long_track.sh` plays a generated 70-minute MP3 with a
-  2-minute window through forward play, a loop longer than the window,
-  reverse play, five late joins, a pre-decoded hot cue, two jumps in one
-  audio block, the end of the track, low-res jumps, two decks with 300 MB
-  free, disc play with 200 MB free and caching off, all without a single
-  silent block; decoded audio peaks at 24 MB instead of 740 MB.
-  `test/lowres_bg.sh` covers when low-res copies are made (library, deck,
-  settings) and the cache cleanup. `test/acache_test.c`,
-  `test/lowres_test.c`, `test/track_valid_test.c`, `test/cache_long.sh`,
-  `test/acache_settings.sh` and `test/sdtest.sh` cover the parts.
-- **Measured on the R36 Ultra** (headless test mode at real-time pace, the
-  library analysing a folder of eight two-hour mixes in the background):
-  - one deck, 15 minutes, the 128:38 mix *Carina Posse* with the default
-    settings of that build (15:00 window, file in RAM): full length
-    reached, jumps to 100 and 128 minutes and past the end, hot cues, loop
-    and reverse; 6 late joins; decoded audio
-    at most 161 MB (the same mix took 545 MB for 50 minutes before); no
-    out-of-memory kill. The only silent blocks were the mix's own silence
-    in its first second and the partial block at its end. The first jump
-    (to 50 minutes) never landed: it waited for the seek table, and by then
-    its landing point lay outside what had been decoded. Found in a later
-    run and fixed; the deck kept playing, without a gap.
-  - two decks, two two-hour mixes, low-res backup audio for both: the
-    low-res copies (41 and 43 MB) were made on the device; process memory
-    at most about 600 MB while both mixes were analysed at once; no
-    out-of-memory kill.
-  - SD card: 65 MB/s, seek 1.9 ms typical, 17 ms worst (26 MB/s and 56 ms
-    worst while two analyses ran).
+  windows are fitted into the free memory (160 MB reserve). Only decks that
+  hold a long track share the room. If the windows must shrink, a
+  non-blocking message says so for 5 s, and the setting comes back when
+  memory allows (a minute or more at a time, so small swings do not make
+  it flap). Jump points are never dropped.
+- **Caching off:** *Caching (long tracks)* OFF decodes every track in full
+  again, for platforms with plenty of memory. It can be switched off with
+  3 GB free, or on a system that does not report its memory. A track that
+  does not fit at load time is windowed after all, and plays from the disk
+  if its file is too big for RAM.
+
+#### Low-res backup audio
+
+An 11025 Hz mono IMA-ADPCM copy of the whole track (about 5.5 KB/s, 40 MB
+for two hours). A jump to an undecoded point then happens on time: the deck
+plays the copy and crossfades into full quality once that is decoded. The
+copy also bridges any underrun instead of silence.
+
+- **For which tracks** (*Low-res backup audio*): OFF; *disc play only*
+  (default): long tracks that play from the SD card; *all long tracks*.
+  HE-AAC always gets one.
+- **When it is made:**
+  - by the library in the background (*Low-res in background*, default
+    ON), in the same pass as the analysis, or in a pass of its own for a
+    track analysed before. A long track then has its copy on its first
+    load. Changing either setting makes the library look again;
+  - otherwise on a deck's first load, in the same pass as the analysis,
+    after the deck is already playable. Until it is there, jumps join late.
+- **How it is made:** written to the cache folder as it is made (not held
+  in RAM), and saved before the beat grid is finished. Writers of the same
+  file (two decks, or a deck and the library) each use their own temporary
+  file.
+- **How long it takes** on the R36 Ultra, for the 128:38 MP3 *Carina
+  Posse* (42.9 MB copy):
+
+  | Situation | Time |
+  |---|---|
+  | copy only (analysis already cached), library alone | 118 s |
+  | analysis and copy in one pass, library alone | 264 s (295 s until the analysis was done) |
+  | another two-hour mix, while a deck played and jumped | 253 s |
+
+  The process used at most 93 MB while the library made a copy alone. Each
+  copy is logged with its time:
+  `library: <file> low-res backup audio 42.9 MB (118.1 s)`.
+
+#### The cache folder
+
+Next to the analysis of each track (`<hash>.od2`, damage check `<hash>.chk`)
+the folder `data/cache` holds:
+
+- `<hash>.seek`: an MP3's seek table;
+- `<hash>.lowres`: its low-res backup audio.
+
+The name comes from the file name, size and date, so a moved track keeps
+its cache and a changed one gets a new one. Seek tables and low-res copies
+end with the path of their track. When the library starts it removes:
+
+- those of a track that changed;
+- those of a track that is gone and was not used for 30 days (a loaded
+  track marks its files as used; a track on an unplugged drive keeps them
+  for a while);
+- temporary files older than an hour.
+
+The whole folder can be deleted while decks4all is not running; everything
+in it is rebuilt. Hot cues (`.cues`), grid edits (`.grid`) and gain
+settings (`.gain`) are kept in the same folder and would be lost with it.
+
+#### Settings > Audio cache
+
+| Row | Values | Default |
+|---|---|---|
+| Jump point pre-decode | +-1 to 30 s | +-5 s |
+| Decoding window | 2:00 min up to what memory allows, in 15 s steps | 5:00 min |
+| Low-res backup audio | OFF / DISC PLAY ONLY / ALL LONG TRACKS | DISC PLAY ONLY |
+| Low-res in background | ON / OFF | ON |
+| Caching (long tracks) | ON / OFF (decode in full) | ON |
+
+Below the rows the page shows:
+
+- what the two decks need (window, jump points, compressed files in RAM,
+  low-res copies): the loaded long tracks' own figures, and a two-hour
+  128 kbps reference for an empty deck;
+- the free memory and the largest window the device allows;
+- the file size above which long tracks play from the SD card;
+- the SD card's read speed and seek times, measured a few seconds after
+  start;
+- the delay of a jump to an undecoded point: with the compressed track in
+  RAM, with disc play, and with low-res audio.
+
+#### Fixes found on the way
+
+- The analysis cache now stores long tracks (they were analysed again on
+  every start).
+- An integer overflow in the analysis' kick phase search crashed on tracks
+  over 69.9 minutes.
+- A file that decodes shorter than its header says ends where its audio
+  ends.
+- Unloading a long MP3 no longer waits for its seek table scan. MP3s held
+  in RAM are read through decks4all's own reader, because dr_mp3's memory
+  mode bypassed the check of the stop flag.
+
+#### Tests
+
+- **`test/long_track.sh`:** a generated 70-minute MP3 with a 2-minute window,
+  every run without a single silent block:
+  - forward play, a loop longer than the window, reverse play;
+  - five late joins, a pre-decoded hot cue, two jumps in one audio block,
+    the end of the track, a jump past it;
+  - a slow first seek (simulated): the jump still lands;
+  - low-res jumps on time, without a hard cut;
+  - two decks with 260 MB free (trimmed, with the message), lowering the
+    window while both play, 5:00 windows with 380 MB (not trimmed);
+  - disc play with 200 MB free, including the yellow browser row; caching
+    off, and caching off without the memory for it;
+  - decoded audio peaks at 24 MB instead of 740 MB.
+- **`test/lowres_bg.sh`:** when low-res copies are made (library, deck,
+  settings ON/OFF, disc play only), the per-deck figures on the Audio cache
+  page, the cache cleanup, disc play following the window, yellow rows
+  after raising the window and before the analysis.
+- **`test/seek_test.sh`:** exact seeking for MP3 (CBR, VBR, mono, 48 kHz,
+  without Xing header), FLAC (44.1 and 48 kHz), WAV, AIFF, AAC-LC and ALAC;
+  saved seek tables; a stop request ends a seek table scan at once; one
+  temporary file per writer; the length estimate within 5 %.
+- **Unit and small tests:** `test/acache_test.c` (memory planning),
+  `test/lowres_test.c` (codec, random access, 34.7 dB SNR, writing as it
+  goes), `test/track_valid_test.c`, `test/cache_long.sh`,
+  `test/acache_settings.sh`, `test/sdtest.sh`, `test/short_decode.sh`.
+- AddressSanitizer and UndefinedBehaviorSanitizer runs of the long-track
+  test were clean (before the later additions).
+
+#### Measured on the R36 Ultra
+
+Headless test mode at real-time pace, with the library analysing a folder
+of eight two-hour mixes in the background unless noted.
+
+- **One deck, 15 minutes,** the 128:38 mix *Carina Posse*, with the
+  defaults of that build (15:00 window, file in RAM):
+  - full length reached; jumps to 100 and 128 minutes and past the end,
+    hot cues, loop and reverse; 6 late joins;
+  - decoded audio at most 161 MB (545 MB for 50 minutes before); no
+    out-of-memory kill;
+  - the only silent blocks were the mix's own silence in its first second
+    and the partial block at its end;
+  - the first jump (to 50 minutes) never landed: it waited for the seek
+    table, and by then its landing point lay outside what had been decoded.
+    The deck kept playing without a gap. Fixed since (below).
+- **Two decks, 8 minutes,** two two-hour mixes, low-res backup audio for
+  both: the copies (41 and 43 MB) were made on the device; process memory
+  at most about 600 MB while both mixes were analysed at once; no
+  out-of-memory kill.
+- **Background low-res while playing, 7 minutes** (one deck, disc play,
+  *all long tracks*): the library made another mix's copy (39.6 MB) in
+  253 s while the deck played and its own copy was made; two late joins of
+  23 ms, one on-time low-res jump; free memory at least 328 MB; the only
+  silent blocks were the mix's own silence at its start. Its first jump
+  did not land either (the fault above, fixed since).
+- **First jump with the fix,** library idle, 5:00 window, no seek table
+  yet: the table took 4.5 s, then the jump to 3000 s landed at 3004.5 s.
+- **Low-res timing:** see the table above.
+- **SD card:** 65-69 MB/s, seek 1.6-1.9 ms typical and 8-17 ms worst
+  (26 MB/s and 56 ms worst while two analyses ran).
 
 ### M4A playback: AAC and Apple Lossless
 
@@ -362,7 +476,8 @@ otherwise.
 - **Build** on a Linux host with `aarch64-linux-gnu-gcc` (or `zig`):
   `make port`. It produces `dist/decks4all-1.5.5-PortMaster.zip`. The
   upstream release links further down predate 1.5 and do **not** contain
-  the features above.
+  the features above. Long-track support is on the branch `long-tracks`
+  (`git checkout long-tracks` before `make port`).
 - **Install:** extract the ZIP into `/roms/ports/` (over SSH/SFTP, Samba, or
   with the card in a card reader), so that `/roms/ports/decks4all.sh` and
   `/roms/ports/decks4all/` exist. To update only the binary, replace
