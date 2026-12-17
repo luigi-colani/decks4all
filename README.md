@@ -165,6 +165,10 @@ again.
     header: MP3 from the Xing/Info or VBRI frame count, or the first frame's
     bitrate; FLAC from STREAMINFO; M4A from its sample table; WAV and AIFF
     from the file size alone (as 16-bit stereo at 44.1 kHz).
+  - **Controllers** (two-player Wi-Fi) show the host's yellow rows: the
+    host sends the remote library flag `RL_DISCPLAY` (32; 1.5.7 took 16 for
+    `RL_NEW`), worked out from the host's memory and window, and sends the
+    rows again when its window changes.
 
 - **Memory guard:** every 2 s, and whenever a deck gets a track, the
   windows are fitted into the free memory (160 MB reserve). Only decks that
@@ -294,6 +298,9 @@ Below the rows the page shows:
   settings ON/OFF, disc play only), the per-deck figures on the Audio cache
   page, the cache cleanup, disc play following the window, yellow rows
   after raising the window and before the analysis.
+- **`test/remote_discplay.sh`:** a host and a controller over loopback: the
+  controller sees the host's disc-play flag on a long track, never on a
+  short one, and again after the host raises its window.
 - **`test/seek_test.sh`:** exact seeking for MP3 (CBR, VBR, mono, 48 kHz,
   without Xing header), FLAC (44.1 and 48 kHz), WAV, AIFF, AAC-LC and ALAC;
   saved seek tables; a stop request ends a seek table scan at once; one
