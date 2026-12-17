@@ -140,7 +140,7 @@ the vendored libraries.
   larger file in RAM; the Audio cache page shows the current limit.
 - **Settings > Audio cache:** jump point pre-decode (+-1..30 s, default
   5 s), decoding window (2:00 min up to what memory allows, 15 s steps,
-  default 15:00 min), low-res backup audio (off / disc play only / all long
+  default 5:00 min), low-res backup audio (off / disc play only / all long
   tracks), low-res in background (ON / OFF) and *Caching (long tracks)*:
   OFF decodes every track in full again, for platforms with plenty of
   memory (needs 3 GB free, or a system that does not report its memory;
@@ -174,8 +174,9 @@ the vendored libraries.
 - **Measured on the R36 Ultra** (headless test mode at real-time pace, the
   library analysing a folder of eight two-hour mixes in the background):
   - one deck, 15 minutes, the 128:38 mix *Carina Posse* with the default
-    settings: full length reached, jumps to 100 and 128 minutes and
-    past the end, hot cues, loop and reverse; 6 late joins; decoded audio
+    settings of that build (15:00 window, file in RAM): full length
+    reached, jumps to 100 and 128 minutes and past the end, hot cues, loop
+    and reverse; 6 late joins; decoded audio
     at most 161 MB (the same mix took 545 MB for 50 minutes before); no
     out-of-memory kill. The only silent blocks were the mix's own silence
     in its first second and the partial block at its end. The first jump
