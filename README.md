@@ -109,7 +109,9 @@ the vendored libraries.
 - **No gaps:** a jump to a pre-decoded point is instant. A jump anywhere
   else keeps the old position playing and *joins late* at target + the
   elapsed time as soon as a block is decoded there, so beat phase and sync
-  stay correct (12-35 ms late on the test host). While a jump waits, the
+  stay correct (12-35 ms late on the test host). The first jump on a long
+  MP3 without a saved seek table waits for the table (about 10 s for a
+  two-hour mix on the R36 Ultra), then lands at target + elapsed time. While a jump waits, the
   background library analysis pauses. PLAY at an undecoded position starts
   as soon as the audio is there.
 - **Low-res backup audio** (optional): an 11025 Hz mono IMA-ADPCM copy of
@@ -133,7 +135,9 @@ the vendored libraries.
 - **Disc play:** a file larger than the per-deck file budget (long FLAC,
   ALAC or WAV, very large MP3) is decoded straight from the SD card. The
   browser marks it with a yellow row and the tag
-  `large file: disc play only`.
+  `large file: disc play only`. The budget is what is left of the free
+  memory after both decks' decoding windows, so a smaller window keeps a
+  larger file in RAM; the Audio cache page shows the current limit.
 - **Settings > Audio cache:** jump point pre-decode (+-1..30 s, default
   5 s), decoding window (2:00 min up to what memory allows, 15 s steps,
   default 15:00 min), low-res backup audio (off / disc play only / all long
@@ -143,7 +147,8 @@ the vendored libraries.
   without that memory a long track is windowed after all, and a file too
   big for RAM plays from the disk). Below the rows: what the two decks
   need (the loaded long tracks' own figures, a two-hour reference for an
-  empty deck), the free memory, the largest window the device allows, the SD
+  empty deck), the free memory, the largest window the device allows, the
+  file size above which long tracks play from the SD card, the SD
   card's read speed and seek times (measured a few seconds after start)
   and the resulting delay of a jump to an uncached point.
 - **Memory guard:** every 2 s, and whenever a deck gets a track, the
@@ -169,11 +174,14 @@ the vendored libraries.
 - **Measured on the R36 Ultra** (headless test mode at real-time pace, the
   library analysing a folder of eight two-hour mixes in the background):
   - one deck, 15 minutes, the 128:38 mix *Carina Posse* with the default
-    settings: full length reached, jumps to 50, 100 and 128 minutes and
+    settings: full length reached, jumps to 100 and 128 minutes and
     past the end, hot cues, loop and reverse; 6 late joins; decoded audio
     at most 161 MB (the same mix took 545 MB for 50 minutes before); no
     out-of-memory kill. The only silent blocks were the mix's own silence
-    in its first second and the partial block at its end.
+    in its first second and the partial block at its end. The first jump
+    (to 50 minutes) never landed: it waited for the seek table, and by then
+    its landing point lay outside what had been decoded. Found in a later
+    run and fixed; the deck kept playing, without a gap.
   - two decks, two two-hour mixes, low-res backup audio for both: the
     low-res copies (41 and 43 MB) were made on the device; process memory
     at most about 600 MB while both mixes were analysed at once; no
