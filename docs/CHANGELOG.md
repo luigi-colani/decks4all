@@ -21,6 +21,33 @@
   were analysed again on every start); an integer overflow in the kick
   phase search crashed the analysis of tracks over 69.9 minutes.
 
+## 1.5.7
+
+- **Shared browser** keeps the five tabs and FN shortcuts from 1.5.6. A
+  controller can choose a host tab, open a folder and load a host track.
+  The host and its controllers share the current view. Editing lists stays
+  on the host. The row count shows transfer progress. Sync replies also
+  carry the next missing row to recover from lost Wi-Fi packets.
+- **Touch controls** work on host waveforms in both multiplayer layouts.
+  Drag left while paused to seek forward, or right to go back. During
+  playback, drag left to speed up or right to slow down. Lift to release.
+- **Apple devices** use Bonjour to find sessions. An iPhone can also tap
+  the status row while searching to enter an address for an older host.
+- **Layout** has separate controls for text size and Deck B fader order.
+
+- **macOS** packages include a universal app and separate Intel and Apple Silicon builds for macOS 11 or later.
+
+Use 1.5.7 on both the host and controllers for shared tabs and remote seek.
+
+## 1.5.6
+
+- **FN layer** (double deck): holding the FN key now gives instant access to
+  hot cues — face buttons and d-pad are HOT1–8, shoulders are BANK / SYNC
+  MASTER / LOOP IN / LOOP OUT, sticks are SLIP / VINYL. Existing
+  `mapping.conf` files are upgraded automatically on first run.
+- **Browser**: FN + L1 / R1 now switches tabs (FOLDERS › FAVORITES ›
+  PLAYLISTS › PREPARE › HISTORY). SELECT + L1 / R1 still works too.
+
 ## 1.5.5
 
 New library browser.

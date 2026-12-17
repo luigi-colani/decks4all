@@ -18,7 +18,7 @@
 #   make dist       port + linux + windows + source
 #   make clean
 
-VERSION = 1.5.5
+VERSION = 1.5.7
 SRC = src/main.c src/engine.c src/track.c src/decoder.c src/analysis.c src/library.c src/ui.c \
       src/settings.c src/fx.c src/editor.c src/mapping.c src/fonts.c src/third.c src/plat.c src/key.c \
       src/stems.c src/lowres.c src/acache.c src/pcmcache.c src/sdtest.c src/cover.c src/link.c src/dvs.c src/rekordbox.c src/playlist.c third_party/yxml/yxml.c third_party/xwax/lut.c third_party/xwax/timecoder.c \
@@ -66,6 +66,7 @@ UNAME := $(shell uname -s)
 ifeq ($(UNAME),Darwin)
 HOST_FLAGS = -I$$(sdl2-config --prefix)/include -framework CoreMIDI -framework CoreFoundation
 endif
+HDR += src/link_bonjour.inc
 host: build/decks4all.host
 build/decks4all.host: $(SRC) $(HDR)
 	mkdir -p build
@@ -181,30 +182,36 @@ macos:
 # ---- source archives + the Mac build kit ----------------------------------------
 # Everything needed to build, without build output or downloaded SDL2 for Windows.
 source:
-	rm -rf build/src && mkdir -p build/src/$(NAME) dist
-	tar --exclude=./.git --exclude=./build --exclude=./dist --exclude=./cross/windows --exclude=./cross/lib/libSDL2.so -cf - . | (cd build/src/$(NAME) && tar xf -)
-	cd build/src && rm -f ../../dist/$(NAME)-source.tar.gz ../../dist/$(NAME)-source.zip ../../dist/$(NAME)-macOS.zip && \
-	  tar --owner=0 --group=0 -czf ../../dist/$(NAME)-source.tar.gz $(NAME) && \
-	  zip -qrX ../../dist/$(NAME)-source.zip $(NAME) && \
-	  mv $(NAME) $(NAME)-macOS && zip -qrX ../../dist/$(NAME)-macOS.zip $(NAME)-macOS
-	@echo "dist/$(NAME)-source.tar.gz, dist/$(NAME)-source.zip, dist/$(NAME)-macOS.zip"
+	@test "$$(git rev-parse refs/tags/$(VERSION))" = "$$(git rev-parse HEAD)" || { echo "Check out tag $(VERSION) first"; exit 1; }
+	mkdir -p dist
+	git archive --prefix=$(NAME)/ -o dist/$(NAME)-source.tar.gz refs/tags/$(VERSION)
+	git archive --prefix=$(NAME)/ -o dist/$(NAME)-source.zip refs/tags/$(VERSION)
+	git archive --prefix=$(NAME)-macOS/ -o dist/$(NAME)-macOS.zip refs/tags/$(VERSION)
 
 dist: port linux windows source
 
 clean:
 	rm -rf build dist
 
-.PHONY: android android-tools checks
+.PHONY: ios ios-project android android-tools checks
+ios-project:
+	sh platform/ios/prepare.sh
+ios: ios-project
+	xcodebuild -project build/ios/decks4all.xcodeproj -scheme decks4all -configuration Release \
+	  -destination 'generic/platform=iOS' -derivedDataPath build/ios/DerivedData CODE_SIGNING_ALLOWED=NO build
+
 android-tools:
 	sh platform/android/prepare.sh
 android:
 	sh platform/android/package.sh
 checks: host tempo-test lowres-test acache-test track-valid-test
+	sh test/touch.sh
 	sh test/split_deck.sh
 	sh test/player_test.sh
 	sh test/features.sh
 	sh test/cover_test.sh
 	sh test/sync_test.sh
+	sh test/remote_touch.sh
 	sh test/fn_layer.sh
 	sh test/mixer_mode.sh
 	sh test/cache_long.sh

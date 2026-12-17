@@ -26,7 +26,9 @@
 #include <stdint.h>
 #include <stdatomic.h>
 
-#define OD2_VERSION "1.5.5"
+#ifndef OD2_VERSION
+#define OD2_VERSION "1.5.7"
+#endif
 
 /* ---- fast math for the audio callback ----------------------------------
  * Inline replacements for libm transcendentals: each library call costs
@@ -81,6 +83,7 @@ extern int g_sw, g_sh;
 #define SCREEN_W g_sw
 #define SCREEN_H g_sh
 extern int g_desktop;
+extern int g_touch;
 void screen_pick(int w, int h);
 int  screen_text_pct(int level);    /* how much bigger a Text size level draws here, % */
 
@@ -657,11 +660,14 @@ extern Library g_lib;
  * key index (-1 none, sent as 0xffffffff), dur = seconds, flags = RL_* | played index << 8.
  * All four are sent in network byte order. */
 typedef struct { char title[96], artist[96], rel[256]; int kind; uint32_t bpm100, key, dur, flags; } RemoteLibEntry;
-enum { RL_FAV = 1, RL_STEMS = 2, RL_GRID = 4, RL_DAMAGED = 8, RL_DISCPLAY = 16 };
+enum { RL_FAV = 1, RL_STEMS = 2, RL_GRID = 4, RL_DAMAGED = 8, RL_NEW = 16, RL_DISCPLAY = 32 };
 extern Deck remote_decks[3];
 extern unsigned library_revision;
 double remote_seconds(int side);
 int link_remote_total(void);
+int link_remote_tab(void);
+int link_take_tab_request(void);
+void link_remote_seek(int side, double seconds);
 int  link_remote_library_count(void);
 const RemoteLibEntry *link_remote_library_entry(int i);
 void link_remote_library_request(int i, int deck);
@@ -672,7 +678,8 @@ enum { LINK_CMD_PLAY=1, LINK_CMD_CUE_DOWN, LINK_CMD_CUE_UP, LINK_CMD_JUMP,
        LINK_CMD_SYNC, LINK_CMD_RESET, LINK_CMD_PFL, LINK_CMD_MT, LINK_CMD_HPF, LINK_CMD_HOT,
        LINK_CMD_SCALE, LINK_CMD_TEMPO, LINK_CMD_QUANTIZE, LINK_CMD_LOOP,
        LINK_CMD_GRID_OPEN, LINK_CMD_GRID_BUTTON, LINK_CMD_GRID_CLOSE,
-       LINK_CMD_GRID_SEEK, LINK_CMD_GRID_HOT_SET, LINK_CMD_GRID_HOT_DELETE };
+       LINK_CMD_GRID_SEEK, LINK_CMD_GRID_HOT_SET, LINK_CMD_GRID_HOT_DELETE,
+       LINK_CMD_SEEK, LINK_CMD_TAB };
 void remote_grid_open(int row);
 void remote_grid_button(int encoded);
 float mapping_jog(int k);
@@ -1037,6 +1044,8 @@ void mapping_action(int a, int down);
 void ui_screen(int screen);
 void ui_drop_second(void);
 void player_click(int x, int y, int down);
+void player_drag(int x);
+int ui_wave_hit(int x, int y, double *span);
 void deck_perform(Deck *,int,int);
 void deck_hot(Deck *d, int slot);
 void deck_reloop(Deck *d);
@@ -1048,16 +1057,17 @@ static inline void configure_host_layout(void) {
     if (g_set.single!=3 && g_set.single!=4) return;
     g_set.sharing=3;
     g_set.dj_player=0;
-    if (g_desktop) g_set.wifi_topology=1;
-    else if (g_set.wifi_topology<2) g_set.wifi_topology=2+g_set.role;
+    /* iPhone uses the desktop window and storage paths. It is still a
+     * controller. Repair HOST saved by earlier phone builds on load. */
+    if (g_set.wifi_topology < 2)
+        g_set.wifi_topology = g_desktop && !g_touch ? 1 : 2 + g_set.role;
 }
 static inline int library_host(void) {
-    return g_set.sharing==3 && (((g_set.single==3 || g_set.single==4) && g_desktop) ||
-                                g_set.wifi_topology==1);
+    return g_set.sharing==3 && g_set.wifi_topology==1;
 }
 static inline int remote_library_client(void) {
     return g_set.sharing==3 && !library_host() &&
-           (g_set.wifi_topology>=2 || (!g_desktop && g_set.role));
+           (g_set.wifi_topology>=2 || ((!g_desktop || g_touch) && g_set.role));
 }
 static inline int layout_single_deck(void) {
     return g_set.single==1 || g_set.single==2 ||
@@ -1101,7 +1111,7 @@ enum {
 };
 /* stems and layout submenu rows (settings.c) */
 #define NSTEMROWS 3
-#define NLAYOUTROWS 13
+#define NLAYOUTROWS 14
 const char *stem_row_name(int i);
 void        stem_row_value(int i, char *buf, size_t n);
 void        stem_row_change(int i, int dir);
