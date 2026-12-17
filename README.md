@@ -23,7 +23,6 @@ A single- or double-deck DJ player written in C11 on SDL2.
 > other upstream targets (other handhelds, desktops, Android) have not been
 > built or tested by this fork.
 
-
 See [setup and controls](port/decks4all/CONTROLS.md) for two-player
 WiFi control/library sync, beat master handoff, reference waveform, DVS and XML import.
 [release notes](docs/CHANGELOG.md) and the [goal status audit](docs/GOAL_STATUS.md)
@@ -43,6 +42,7 @@ pointer. Desktop and Android builds retain the portable `-O2` profile.
 Created by **Kim Schultz** · @kimschultz.jpg · kimschultz.com.br
 
 ## Contact & bug reports
+
 decks4all is made by **Kim Schultz** · Instagram [@kimschultz.jpg](https://instagram.com/kimschultz.jpg) · [kimschultz.com.br](https://kimschultz.com.br)
 
 Found a bug, or something that doesn't feel right? I'd really love to hear
@@ -97,6 +97,7 @@ again.
 
 - **Windowed tracks:** a track longer than the *decoding window* keeps its
   compressed file in RAM and decodes only:
+
   - a window around the playhead (1/3 behind, 2/3 ahead);
   - +- *pre-decode* seconds around every jump point: cue, hot cues and
     their loop ends, memory cues and their outs, the loop, a pending LOOP IN
@@ -108,8 +109,10 @@ again.
   thread) and frees what is no longer needed (published empty first, freed
   250 ms later). Shorter tracks are decoded in full exactly as before.
   Limit: 4:07:40 at 44.1 kHz.
+
 - **Exact seeking:** `decoder_seek()` lands on exactly the same samples as
   a decode from the start, with less than -90 dBFS difference:
+
   - MP3 through a seek table (4 points per second), built on the first
     seek and saved in the cache folder;
   - FLAC, WAV and AIFF natively;
@@ -119,20 +122,24 @@ again.
 
   HE-AAC could not be tested (no encoder available) and always gets
   low-res backup audio.
+
 - **No gaps:** a jump to a pre-decoded point is instant. A jump anywhere
   else keeps the old position playing and *joins late* at target + the
   elapsed time as soon as a block is decoded there, so beat phase and sync
   stay correct (12-35 ms late on the test host, about 23 ms on the R36
   Ultra). While a jump waits, the background library analysis pauses. PLAY
   at an undecoded position starts as soon as the audio is there.
+
 - **First jump on a long MP3:** without a saved seek table the first jump
   waits for the table to be built (4.5 s for a two-hour mix on the R36
   Ultra with the library idle, 9.7 s while it analyses). The waiting jump
   asks for its current landing point every 0.5 s, so it lands at target +
   elapsed time as soon as the table is there.
+
 - **Disc play:** a file larger than the per-deck file budget is decoded
   straight from the SD card instead of being held in RAM. The browser
   marks it with a yellow row and the tag `large file: disc play only`.
+
   - **The budget** is what is left of the free memory after both decks'
     decoding windows, their jump points and their low-res copies (160 MB
     kept in reserve). It follows the window set: a smaller window keeps a
@@ -144,12 +151,14 @@ again.
     header: MP3 from the Xing/Info or VBRI frame count, or the first frame's
     bitrate; FLAC from STREAMINFO; M4A from its sample table; WAV and AIFF
     from the file size alone (as 16-bit stereo at 44.1 kHz).
+
 - **Memory guard:** every 2 s, and whenever a deck gets a track, the
   windows are fitted into the free memory (160 MB reserve). Only decks that
   hold a long track share the room. If the windows must shrink, a
   non-blocking message says so for 5 s, and the setting comes back when
   memory allows (a minute or more at a time, so small swings do not make
   it flap). Jump points are never dropped.
+
 - **Caching off:** *Caching (long tracks)* OFF decodes every track in full
   again, for platforms with plenty of memory. It can be switched off with
   3 GB free, or on a system that does not report its memory. A track that
@@ -160,31 +169,38 @@ again.
 
 An 11025 Hz mono IMA-ADPCM copy of the whole track (about 5.5 KB/s, 40 MB
 for two hours). A jump to an undecoded point then happens on time: the deck
-plays the copy and crossfades into full quality once that is decoded. The
-copy also bridges any underrun instead of silence.
+plays the copy (faded in over 96 samples, 2.2 ms, like every jump) and,
+checking at every audio block (512 samples, 11.6 ms on the R36 Ultra),
+crossfades linearly into full quality over 256 samples (5.8 ms at
+44.1 kHz) once that is decoded; both are read at the same position and
+speed, so they stay in phase. The copy also bridges any underrun instead
+of silence.
 
 - **For which tracks** (*Low-res backup audio*): OFF; *disc play only*
   (default): long tracks that play from the SD card; *all long tracks*.
   HE-AAC always gets one.
+
 - **When it is made:**
+
   - by the library in the background (*Low-res in background*, default
     ON), in the same pass as the analysis, or in a pass of its own for a
     track analysed before. A long track then has its copy on its first
     load. Changing either setting makes the library look again;
   - otherwise on a deck's first load, in the same pass as the analysis,
     after the deck is already playable. Until it is there, jumps join late.
+
 - **How it is made:** written to the cache folder as it is made (not held
   in RAM), and saved before the beat grid is finished. Writers of the same
   file (two decks, or a deck and the library) each use their own temporary
   file.
-- **How long it takes** on the R36 Ultra, for the 128:38 MP3 *Carina
-  Posse* (42.9 MB copy):
 
-  | Situation | Time |
-  |---|---|
-  | copy only (analysis already cached), library alone | 118 s |
-  | analysis and copy in one pass, library alone | 264 s (295 s until the analysis was done) |
-  | another two-hour mix, while a deck played and jumped | 253 s |
+- **How long it takes** on the R36 Ultra, for the a 128:38 MP3 test track (42.9 MB copy):
+
+  | Situation                                            | Time                                      |
+  | ---------------------------------------------------- | ----------------------------------------- |
+  | copy only (analysis already cached), library alone   | 118 s                                     |
+  | analysis and copy in one pass, library alone         | 264 s (295 s until the analysis was done) |
+  | another two-hour mix, while a deck played and jumped | 253 s                                     |
 
   The process used at most 93 MB while the library made a copy alone. Each
   copy is logged with its time:
@@ -214,13 +230,13 @@ settings (`.gain`) are kept in the same folder and would be lost with it.
 
 #### Settings > Audio cache
 
-| Row | Values | Default |
-|---|---|---|
-| Jump point pre-decode | +-1 to 30 s | +-5 s |
-| Decoding window | 2:00 min up to what memory allows, in 15 s steps | 5:00 min |
-| Low-res backup audio | OFF / DISC PLAY ONLY / ALL LONG TRACKS | DISC PLAY ONLY |
-| Low-res in background | ON / OFF | ON |
-| Caching (long tracks) | ON / OFF (decode in full) | ON |
+| Row                   | Values                                           | Default        |
+| --------------------- | ------------------------------------------------ | -------------- |
+| Jump point pre-decode | +-1 to 30 s                                      | +-5 s          |
+| Decoding window       | 2:00 min up to what memory allows, in 15 s steps | 5:00 min       |
+| Low-res backup audio  | OFF / DISC PLAY ONLY / ALL LONG TRACKS           | DISC PLAY ONLY |
+| Low-res in background | ON / OFF                                         | ON             |
+| Caching (long tracks) | ON / OFF (decode in full)                        | ON             |
 
 Below the rows the page shows:
 
@@ -534,6 +550,7 @@ EmulationStation, stop it first (`sudo systemctl stop emulationstation`):
 in its menus it keeps the internal codec's PCM device open.
 
 ## What it does
+
 - **Decks and analysis:**
   - Two decks playing MP3, FLAC, WAV, AIFF and M4A (AAC and Apple Lossless).
   - Each track is analysed once (BPM from 60 to 260, beat grid, auto cue, key, loudness) and the result is cached.
@@ -578,15 +595,16 @@ in its menus it keeps the internal codec's PCM device open.
 The links below are **upstream** release builds of decks4all 1.420, which
 predate 1.5 and the features above. For 1.5.5, build from source; for the
 R36 Ultra, see [Installing on the R36 Ultra](#installing-on-the-r36-ultra).
-| Platform | Download | How to start |
-|---|---|---|
-| Handheld | [PortMaster ZIP](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-PortMaster.zip) | Extract into `roms/ports/` |
-| Mac with Apple Silicon | [Mac app ZIP](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-macOS-arm64.zip) | Extract and open decks4all.app. The app is ad hoc signed and unnotarized. |
-| Windows x64 | [Windows ZIP](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-Windows.zip) | Extract and run decks4all.exe |
-| Linux x86_64 | [Linux archive](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-Linux-x86_64.tar.gz) | Extract and run decks4all.sh |
-| Android | [Debug APK](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-Android-debug.apk) | Test build for arm64-v8a and x86_64 |
-| Mac build kit | [Source and build script](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-macOS.zip) | Extract and open Build on Mac.command |
-| Source | [ZIP](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-source.zip) or [tar.gz](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-source.tar.gz) | Build instructions are in docs/BUILDING.md |
+
+| Platform               | Download                                                                                                                                                                                                           | How to start                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| Handheld               | [PortMaster ZIP](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-PortMaster.zip)                                                                                                | Extract into `roms/ports/`                                                |
+| Mac with Apple Silicon | [Mac app ZIP](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-macOS-arm64.zip)                                                                                                  | Extract and open decks4all.app. The app is ad hoc signed and unnotarized. |
+| Windows x64            | [Windows ZIP](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-Windows.zip)                                                                                                      | Extract and run decks4all.exe                                             |
+| Linux x86_64           | [Linux archive](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-Linux-x86_64.tar.gz)                                                                                            | Extract and run decks4all.sh                                              |
+| Android                | [Debug APK](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-Android-debug.apk)                                                                                                  | Test build for arm64-v8a and x86_64                                       |
+| Mac build kit          | [Source and build script](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-macOS.zip)                                                                                            | Extract and open Build on Mac.command                                     |
+| Source                 | [ZIP](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-source.zip) or [tar.gz](https://github.com/kimschultzdev/decks4all/releases/download/1.420/decks4all-1.420-source.tar.gz) | Build instructions are in docs/BUILDING.md                                |
 
 On EmuELEC-based firmware (the stock system of the R36 Ultra X, for one) the
 Ports menu lists launchers from their own folder: keep the `decks4all` folder
@@ -595,14 +613,15 @@ in `roms/ports/` and put `decks4all.sh` in `roms/ports_scripts/`.
 How to play: [`port/decks4all/CONTROLS.md`](port/decks4all/CONTROLS.md).
 
 ## For developers
-| Document | What it covers |
-|--|--|
-| [`docs/BUILDING.md`](docs/BUILDING.md) | every platform's build, step by step |
+
+| Document                                       | What it covers                                                                                                      |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| [`docs/BUILDING.md`](docs/BUILDING.md)         | every platform's build, step by step                                                                                |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | source map, threads, audio path, screen layout, platform layer, how to add actions / settings / skins / FX, testing |
-| [`docs/CHANGELOG.md`](docs/CHANGELOG.md) | what changed |
-| [`docs/GOAL_STATUS.md`](docs/GOAL_STATUS.md) | implementation audit and remaining hardware validation |
-| [`THIRD_PARTY.md`](THIRD_PARTY.md) | libraries, fonts and their licences |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | reporting bugs, sending changes |
+| [`docs/CHANGELOG.md`](docs/CHANGELOG.md)       | what changed                                                                                                        |
+| [`docs/GOAL_STATUS.md`](docs/GOAL_STATUS.md)   | implementation audit and remaining hardware validation                                                              |
+| [`THIRD_PARTY.md`](THIRD_PARTY.md)             | libraries, fonts and their licences                                                                                 |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md)           | reporting bugs, sending changes                                                                                     |
 
 Quick start:
 
@@ -610,6 +629,7 @@ Quick start:
     make host && ./build/decks4all.host ~/Music
 
 ## Licence
+
 decks4all is free software: you can redistribute it and/or modify it under
 the terms of the **GNU General Public License version 3** (or any later
 version) as published by the Free Software Foundation. See [`LICENSE`](LICENSE).
