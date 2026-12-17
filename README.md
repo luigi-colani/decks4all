@@ -122,8 +122,8 @@ the vendored libraries.
   browser marks it with a yellow row and the tag
   `large file: disc play only`.
 - **Settings > Audio cache:** jump point pre-decode (+-1..30 s, default
-  5 s), decoding window (2:00 up to what memory allows, 15 s steps,
-  default 15:00), low-res backup audio (off / disc play only / all long
+  5 s), decoding window (2:00 min up to what memory allows, 15 s steps,
+  default 15:00 min), low-res backup audio (off / disc play only / all long
   tracks) and *Caching (long tracks)*: OFF decodes every track in full
   again, for platforms with plenty of memory (needs 3 GB free, or a system
   that does not report its memory). Below the rows: what two loaded decks
