@@ -8,15 +8,19 @@ A single- or double-deck DJ player written in C11 on SDL2.
 > drift-compensated two-device headphone cue have been merged upstream. On
 > top of 1.5.7 the fork adds **long-track support** (DJ mixes of up to about
 > four hours on a 1 GB device: windowed decoding, gap-free jumps, low-res
-> backup audio, disc play and the *Audio cache* settings page), which is not
-> upstream yet; see
+> backup audio, disc play and the *Audio cache* settings page), which is
+> proposed upstream as
+> [#22](https://github.com/kimschultzdev/decks4all/pull/22),
+> [#23](https://github.com/kimschultzdev/decks4all/pull/23) and
+> [#24](https://github.com/kimschultzdev/decks4all/pull/24); see
 > [Specific features of this fork](#specific-features-of-this-fork).
 >
 > Upstream's 1.5.6 and 1.5.7 additions (FN layer hot cues, the shared
 > browser for controllers, touch controls, Bonjour discovery) are included
-> unchanged. Of them, this fork has only run upstream's own checks; they
-> have not been tested on the R36 Ultra beyond normal use of the browser
-> and decks.
+> unchanged. Of them, this fork has only run upstream's own checks; on the
+> R36 Ultra the 1.5.7-based build has had one 2-minute headless run (library
+> scan, a long mix with jumps and a loop, the browser), not a test of the
+> new controller, touch or FN layer features.
 >
 > **Tested only on the Anbernic R36 Ultra**, running the arkos4clone 20261202
 > test image (Linux 7.3.7); see [Installing on the R36 Ultra](#installing-on-the-r36-ultra).
@@ -72,7 +76,8 @@ reported on this fork's issue tracker.
 
 ## Specific features of this fork
 
-The first section below, long tracks, exists only in this fork so far. The
+The first section below, long tracks, exists only in this fork so far and
+is proposed upstream (pull requests linked there). The
 four after it were developed in this fork and contributed upstream
 ([#14](https://github.com/kimschultzdev/decks4all/pull/14),
 [#15](https://github.com/kimschultzdev/decks4all/pull/15),
@@ -84,8 +89,13 @@ the vendored libraries.
 
 ### Long tracks: windowed decoding and the Audio cache
 
-Developed on the branch `long-tracks` and merged into this fork's `main`
-(not upstream yet).
+Developed on the branch `long-tracks` and merged into this fork's `main`.
+Proposed upstream in three pull requests on top of 1.5.7:
+[#22](https://github.com/kimschultzdev/decks4all/pull/22) (caching the
+analysis of tracks over 50 minutes),
+[#23](https://github.com/kimschultzdev/decks4all/pull/23) (exact seeking)
+and [#24](https://github.com/kimschultzdev/decks4all/pull/24) (everything
+else, depends on the other two).
 
 #### The problem
 
@@ -323,6 +333,11 @@ of eight two-hour mixes in the background unless noted.
   did not land either (the fault above, fixed since).
 - **First jump with the fix,** library idle, 5:00 window, no seek table
   yet: the table took 4.5 s, then the jump to 3000 s landed at 3004.5 s.
+- **After the merge with 1.5.7, 2 minutes:** library scan of the eight
+  mixes, *Carina Posse* in RAM with a 5:00 window; the first jump (seek
+  table 4.5 s) landed at target + elapsed, the next two 11.6 ms late; a
+  loop from 6030 to 6040 s wrapped; the browser opened; no out-of-memory
+  kill; the only silent blocks were the mix's own silence at its start.
 - **Low-res timing:** see the table above.
 - **SD card:** 65-69 MB/s, seek 1.6-1.9 ms typical and 8-17 ms worst
   (26 MB/s and 56 ms worst while two analyses ran).
@@ -474,6 +489,11 @@ otherwise.
   ROCKNIX RK3326 patches, Debian 13 userland, F2FS root, exFAT game
   partition mounted at `/roms`, ALSA (no PulseAudio), RK915 Wi-Fi and
   PortMaster preinstalled.
+- **No Bluetooth:** the RK915 is a Wi-Fi-only chip and the R36 Ultra has no
+  other radio. The image ships BlueZ 5.82 and the `btusb` driver, so a USB
+  Bluetooth dongle on the OTG port should be detected (untested). Bluetooth
+  audio output would additionally need bluez-alsa or PipeWire, which the
+  image does not have, and adds far too much latency for headphone cueing.
 - **Download:** three 7-Zip parts, `dArkOS4Clone-20261202.img.xz.7z.001`
   to `.003` (about 4.2 GB in total). Extract them with 7-Zip into
   `dArkOS4Clone-20261202.img.xz` and write that to a microSD card with
@@ -633,6 +653,14 @@ Quick start:
 
     sudo apt install build-essential libsdl2-dev
     make host && ./build/decks4all.host ~/Music
+
+`make checks` runs every test. Two upstream tests need a note: on a
+machine with a decimal-comma locale (for example German), run them with
+`LC_ALL=C`, or `test/touch.sh` fails because its awk reads `10.230` as 10;
+and `test/features.sh` fails on upstream as well since `2dc1fc8`, because
+its key-shift position check expects 8.0 s while the tone track now starts
+at its first beat (0.27 s). The pitch checks after it pass when run by
+hand.
 
 ## Licence
 
