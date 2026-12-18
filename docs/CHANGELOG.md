@@ -14,7 +14,13 @@
   dry on SDL's 20 ms buffer, which gave gaps on some runs. Not shown on
   macOS, Windows or with PulseAudio/PipeWire, which list Bluetooth devices
   themselves.
-- **ArkOS Options > Bluetooth** (`port/arkos/Bluetooth.sh`): a gamepad
+- **Ports > decks4all Bluetooth Setup** (R36 Ultra and other ArkOS-style
+  Debian systems): installs, updates or removes everything below from the
+  decks4all package, bluez-alsa included (its three Debian packages are
+  bundled, so no network is needed on dArkOS4Clone). It sets bluealsa's SBC
+  to medium quality: at the default only 93 % of the stream got through an
+  old Bluetooth 2.0 dongle, a gap with noise every ~3 s.
+- **ArkOS Options > Bluetooth** (`port/decks4all/bluetooth/Bluetooth.sh`): a gamepad
   menu to switch Bluetooth on or off, search and pair headphones, and
   connect, disconnect or forget paired devices. With `bt-reset` and
   `bt-watchdog.service`: an old dongle that stops answering (every HCI

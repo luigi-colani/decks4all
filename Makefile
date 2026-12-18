@@ -54,7 +54,7 @@ endif
 MUSIC   ?= $(HOME)/Music
 NAME    = decks4all-$(VERSION)
 
-.PHONY: host drawcount aarch64 port linux windows macos source dist test clean fetch-sdl-windows print-src sd
+.PHONY: host drawcount aarch64 port fetch-bt-debs linux windows macos source dist test clean fetch-sdl-windows print-src sd
 
 print-src:                     # used by platform/macos/build_macos.sh
 	@echo $(SRC)
@@ -113,14 +113,28 @@ sd: build/decks4all.aarch64
 	cp port/decks4all.sh "$(SDCARD)/"
 	@echo "installed on the SD card: $(SDCARD)/decks4all"
 
-port: build/decks4all.aarch64
+port: build/decks4all.aarch64 fetch-bt-debs
 	rm -rf build/port && mkdir -p build/port dist
 	cp -r port/. build/port/
 	cp LICENSE THIRD_PARTY.md assets/decks4all-splash.png build/port/decks4all/
 	cp build/decks4all.aarch64 build/port/decks4all/
-	chmod 755 "build/port/decks4all.sh" build/port/decks4all/decks4all.aarch64
-	cd build/port && rm -f ../../dist/$(NAME)-PortMaster.zip && zip -qrX ../../dist/$(NAME)-PortMaster.zip "decks4all.sh" decks4all
+	mkdir -p build/port/decks4all/bluetooth/debs && cp $(BT_DEBS:%=cross/bt-debs/%) build/port/decks4all/bluetooth/debs/
+	chmod 755 "build/port/decks4all.sh" "build/port/decks4all Bluetooth Setup.sh" build/port/decks4all/decks4all.aarch64 \
+	  build/port/decks4all/bluetooth/*.sh build/port/decks4all/bluetooth/bt-reset build/port/decks4all/bluetooth/bt-watchdog
+	cd build/port && rm -f ../../dist/$(NAME)-PortMaster.zip && zip -qrX ../../dist/$(NAME)-PortMaster.zip "decks4all.sh" "decks4all Bluetooth Setup.sh" decks4all
 	@echo "dist/$(NAME)-PortMaster.zip -- unzip into roms/ports/ (or install with PortMaster)"
+
+# bluez-alsa for "decks4all Bluetooth Setup" on the R36 Ultra (Debian 13, arm64): the
+# three packages dArkOS4Clone lacks, from Debian, checked against pinned checksums
+BT_DEB_URL = https://deb.debian.org/debian/pool/main
+BT_DEBS = bluez-alsa-utils_4.3.1-3_arm64.deb libasound2-plugin-bluez_4.3.1-3_arm64.deb libspandsp2t64_0.0.6+dfsg-2.2_arm64.deb
+fetch-bt-debs:
+	@mkdir -p cross/bt-debs
+	@cd cross/bt-debs && for f in $(BT_DEBS); do \
+	  [ -f "$$f" ] && continue; \
+	  case $$f in libspandsp*) d=s/spandsp;; *) d=b/bluez-alsa;; esac; \
+	  echo "fetching $$f"; curl -fsSLo "$$f.part" "$(BT_DEB_URL)/$$d/$$f" && mv "$$f.part" "$$f" || exit 1; \
+	done; sha256sum -c --quiet ../../port/bt-debs.sha256 || { echo "bluez-alsa packages: checksum mismatch"; exit 1; }
 
 # ---- Linux desktop x86_64 ----------------------------------------------------------
 # zig cc targets an old glibc (2.27) so the binary runs on most distributions.

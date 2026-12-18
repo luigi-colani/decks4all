@@ -397,6 +397,15 @@ on Linux systems with bare ALSA such as the R36 Ultra (`src/btout.c`).
   counting the plugin's restarts): 20 ms buffer 62-69, 40-60 ms about 10,
   90 ms and more none. BLUETOOTH (master or headphones) therefore opens
   with 2048-frame periods (93 ms buffer at 44.1 kHz).
+- **No gaps, part two: SBC at medium quality.** With the buffer fixed, the
+  headphones still had a gap with some noise every ~3 s. A `btmon`
+  recording, with the SBC stream decoded from it again, showed why:
+  bluealsa's default SBC quality (bitpool 53, 328 kbit/s) got across only
+  at 93 % of real time through the Bluetooth 2.0 dongle next to the R36's
+  2.4 GHz Wi-Fi, so the headphones' buffer ran dry every 2-3 s. At medium
+  (bitpool 35, 229 kbit/s) it was 100 % in every second and the sound was
+  clean. *decks4all Bluetooth Setup* sets it with a systemd drop-in
+  (`bluealsa.service.d/decks4all.conf`, `--sbc-quality=medium`).
 - **The delay:** the routing page shows the whole Bluetooth delay
   ("Bluetooth: connected · delay about 320 ms") or "no device connected":
   what bluealsa reports for the headphones plus what decks4all itself
@@ -414,7 +423,7 @@ on Linux systems with bare ALSA such as the R36 Ultra (`src/btout.c`).
 - **A stuck dongle:** the BCM2045 froze on a connection attempt after the
   headphones went away: every HCI command timed out (`hci0: command 0x0405
   tx timeout` in `dmesg`), and switching Bluetooth off and on did not help,
-  only unplugging. `port/arkos/bt-reset` re-plugs it in software (USB
+  only unplugging. `bt-reset` (`port/decks4all/bluetooth/`) re-plugs it in software (USB
   `authorized` off and on), waits until it answers and reconnects the
   paired, trusted devices (9 s on the R36 Ultra, the headphones came back);
   `bt-watchdog.service` runs it when the kernel logs such a timeout, and the
@@ -429,9 +438,12 @@ on Linux systems with bare ALSA such as the R36 Ultra (`src/btout.c`).
   start and whatever connects later; *Disconnect* and *Forget* in the menu
   drop a device, and the calling pauses while the menu is open (pairing).
   On the R36 Ultra the headphones were back 5-6 s after a disconnect, and
-  decks4all reopened the headphone cue on its own.
+  decks4all reopened the headphone cue on its own. Pulling the dongle out
+  in the middle of a set: decks4all kept playing on the master; plugged
+  back in, the dongle came up and the headphones reconnected by themselves.
 - **Pairing:** not in the app. On the R36 Ultra, ArkOS's Options list gets
-  a Bluetooth entry (below, [Installing on the R36 Ultra](#installing-on-the-r36-ultra)).
+  a Bluetooth entry, installed with Ports > *decks4all Bluetooth Setup*
+  (below, [Installing on the R36 Ultra](#installing-on-the-r36-ultra)).
 - **Tests:** `test/bt_reconnect.sh` also checks the 2048-frame block and
   the reported buffering; `test/bt_output.sh` (the ±400 ms range and its clamps, the
   entry only with bluez-alsa, wrapping, the 3 s watch with a stand-in
@@ -604,14 +616,32 @@ otherwise.
   untested); a Belkin stick (Broadcom BCM2045, Bluetooth 2.0, no Low Energy)
   on the OTG port was detected and scanned. ArkOS has no pairing menu
   (EmulationStation only has "Show Bluetooth icon", RetroArch is built
-  without a Bluetooth driver); this fork adds one:
-  - **bluez-alsa** for the audio, which the image does not have:
-    `sudo apt-get install --no-install-recommends bluez-alsa-utils
-    libasound2-plugin-bluez` (A2DP, SBC; ALSA device `bluealsa`; its
-    services start with Bluetooth).
-  - **Options > Bluetooth** (`port/arkos/Bluetooth.sh`):
-    `sudo cp port/arkos/Bluetooth.sh /opt/system/ && sudo chmod 755
-    /opt/system/Bluetooth.sh`, then restart EmulationStation. A gamepad
+  without a Bluetooth driver); this fork adds one, installed from the
+  decks4all package:
+  - **Ports > decks4all Bluetooth Setup** (`port/decks4all Bluetooth
+    Setup.sh`, which runs `decks4all/bluetooth/setup.sh`): a gamepad
+    dialog, *Install* (*Update* when installed), *Uninstall*, *Exit*. It
+    installs bluez-alsa, the Options > Bluetooth menu, `bt-reset` and
+    `bt-watchdog.service`, then restarts EmulationStation so the menu
+    appears. Run it again after updating decks4all to update the scripts.
+    From a shell: `bash /roms/ports/decks4all/bluetooth/setup.sh
+    install|uninstall|status` (no restart; the log is `setup.log` next to
+    it). It refuses, changing nothing, on systems without Debian's apt,
+    systemd, passwordless sudo and the ArkOS Options folder `/opt/system`
+    (ROCKNIX and others have Bluetooth audio of their own).
+  - **bluez-alsa** (A2DP, SBC at medium quality, see
+    [Bluetooth output](#bluetooth-output); ALSA device `bluealsa`; its
+    services start with Bluetooth): the image lacks only three Debian 13 packages
+    (`bluez-alsa-utils`, `libasound2-plugin-bluez`, `libspandsp2t64`,
+    480 KB), so the package carries them in `decks4all/bluetooth/debs/`
+    and the setup installs them without network. `make port` downloads
+    them from Debian and checks them against `port/bt-debs.sha256`. Where
+    they do not fit (another Debian), apt fetches bluez-alsa over Wi-Fi.
+    *Uninstall* purges them again (their config `20-bluealsa.conf` is what
+    makes decks4all offer BLUETOOTH). Tested on the R36 Ultra: uninstall,
+    then install with every download blocked (35 s), Bluetooth working
+    afterwards.
+  - **Options > Bluetooth** (`Bluetooth.sh`): a gamepad
     menu (A = select, SELECT = back): Bluetooth on/off (also at boot; off
     by default), *Search and pair* (20 s search with the headphones in
     pairing mode, then pair, trust and connect, no PIN), *Paired devices*
@@ -620,16 +650,12 @@ otherwise.
     answers and resets it if not (a failed connect on a stuck adapter is
     tried once more after the reset). EmulationStation leaves the
     console in graphics mode, where `dialog` draws into a hidden layer (a
-    black screen), so the script switches tty1 to text mode while it runs
-    and back to graphics mode on exit.
-  - **bt-reset and the watchdog** (for adapters that freeze, see
-    [Bluetooth output](#bluetooth-output)):
-    `sudo install -m 755 port/arkos/bt-reset port/arkos/bt-watchdog
-    /usr/local/bin/ && sudo install -m 644 port/arkos/bt-watchdog.service
-    /etc/systemd/system/ && sudo systemctl enable --now bt-watchdog`. The
-    watchdog resets a stuck adapter and calls known headphones back while
-    none are connected; `sudo bt-reset` resets by hand, `bt-reset check`
-    tells whether the adapter answers.
+    black screen), so the menu and the setup switch tty1 to text mode while
+    they run and back to graphics mode on exit.
+  - **bt-reset and bt-watchdog** (see [Bluetooth output](#bluetooth-output)):
+    the watchdog resets a stuck adapter and calls known headphones back
+    while none are connected; `sudo bt-reset` resets by hand, `bt-reset
+    check` tells whether the adapter answers.
   - In decks4all pick **BLUETOOTH** in Settings > Audio routing (see
     [Bluetooth output](#bluetooth-output)). The delay (typically 150-250 ms
     with SBC) makes it a poor cueing output unless the master is delayed to
