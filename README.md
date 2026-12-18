@@ -596,6 +596,29 @@ on Linux systems with bare ALSA such as the R36 Ultra (`src/btout.c`).
   - The sync setting applies only in **TWO DEVICES**, the mode whose menu
     shows it. Deck outputs are never delayed silently.
 
+- **Unplugging and plugging back in** (found on the R36 Ultra with a
+  KM-HIFI-384KHZ DAC as headphone cue): the headphones stayed silent after
+  a replug until the device was picked again in Settings, and the name
+  gained a "(2)", then "(3)".
+
+  - **Renumbered names:** SDL lists a device that comes back as a new one,
+    "KM-HIFI-384KHZ, USB Audio (2)", and the saved name no longer matched.
+    Saved names now find the device without SDL's " (N)" (an exact name
+    still wins, so two identical DACs stay apart; `src/audiodev.c`).
+  - **No event at all:** after a replug within about 2 s SDL sent no
+    "added" event. While a chosen output is missing, decks4all now looks
+    for it in SDL's device list every 2 s and opens it when it is back.
+  - **Only the headphones close:** unplugging the headphone device (TWO
+    DEVICES) used to reopen every output, a dropout on the master too; now
+    only the headphone output closes and the master keeps playing.
+  - **Silent after the replug:** the DAC comes back at its own default
+    volume, -52.5 dB on the KM-HIFI-384KHZ. ArkOS's DAC helper
+    (`checknswitchforusbdac.sh`) sets a new DAC to 100 % only while no game
+    runs: `perfmax` removes the `~/.asoundrc` it reads. So a USB card that
+    comes back during a set is set to 100 % by decks4all (`amixer`, the
+    card's playback controls; only for the device that came back, never at
+    start; the level is then decks4all's own headphone level).
+
 ## Installing on the R36 Ultra
 
 This is the only configuration the fork has been tested on. Every
@@ -702,7 +725,9 @@ otherwise.
   it finds the USB card twice, and `aplay -L` lists every USB PCM twice.
   SDL2's ALSA hotplug poll then reports a "new" device every few seconds,
   named `… (3)`, `(4)` and so on. Saved device names stop matching, and the
-  master and the cue can end up on the same card.
+  master and the cue can end up on the same card. (A replug numbers a
+  device again too; decks4all copes with that, see *Unplugging and plugging
+  back in* above.)
 
 - **The fix:** rename the marker to a name ALSA does not scan. The DAC
   auto-switch keeps working.

@@ -32,6 +32,7 @@
 #include "od2.h"
 #include "cuering.h"
 #include "btout.h"
+#include "audiodev.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdarg.h>
@@ -1347,7 +1348,24 @@ static void audio_cb(void *ud, Uint8 *stream, int len) {
     if ((g_eng.out_mode == OUT_TWO || g_eng.out_mode==OUT_DECK_TWO) && g_eng.cue_dev) cuering_push(g_cue, frames);
 }
 
+/* the saved name as SDL lists the device now: plugged back in, it can come
+ * back renumbered ("KM-HIFI-384KHZ, USB Audio (3)" for a saved "... (2)") */
+static const char *out_name_now(const char *name) {
+    static char now[256];
+    if (!name || !*name || bt_is(name)) return name;
+    const char *v[64];
+    int n = SDL_GetNumAudioDevices(0);
+    if (n > 64) n = 64;
+    for (int i = 0; i < n; i++) v[i] = SDL_GetAudioDeviceName(i, 0);
+    int k = audiodev_pick(name, v, n < 0 ? 0 : n);
+    if (k < 0 || !strcmp(v[k], name)) return name;
+    snprintf(now, sizeof now, "%s", v[k]);
+    od2_log("audio: \"%s\" is listed as \"%s\" now", name, now);
+    return now;
+}
+
 static SDL_AudioDeviceID open_out(const char *name, int channels, int block, SDL_AudioCallback cb, SDL_AudioSpec *have) {
+    name = out_name_now(name);
     SDL_AudioSpec want; SDL_zero(want);
     want.freq = g_eng.rate; want.format = AUDIO_F32SYS; want.channels = (Uint8)channels;
     want.samples = (Uint16)(block > 0 ? block : 512); want.callback = cb;

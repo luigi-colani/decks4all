@@ -2,6 +2,12 @@
 
 ## Unreleased (fork)
 
+- **Unplugging and plugging back in an output:** the device is found again
+  under SDL's new number ("... (2)", "(3)"); a missing chosen output is
+  looked for every 2 s, so a quick replug without an SDL event comes back
+  too; unplugging the headphone device (TWO DEVICES) no longer gives the
+  master a dropout; a USB DAC that returns during a set is set to 100 %
+  volume (it came back near silent, and ArkOS sets it only outside games).
 - **Master / headphone sync** goes to +/- 400 ms (was 150) on every
   platform, enough to line up Bluetooth headphones (245 ms on a 96 kHz
   device). The headphone ring's learned safety depth is capped, so a long

@@ -23,6 +23,7 @@ DrawCount g_drawcount;                          /* make drawcount: see test/draw
 #endif
 #include "plat.h"
 #include "btout.h"
+#include "audiodev.h"
 #include "../third_party/stb_image_write.h"
 #include <math.h>
 #include <stdarg.h>
@@ -31,6 +32,9 @@ DrawCount g_drawcount;                          /* make drawcount: see test/draw
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
+#ifdef __linux__
+#include <unistd.h>                     /* access(): amixer for a returning USB DAC */
+#endif
 
 double now_seconds(void) {
 #if defined(_WIN32)
@@ -1648,6 +1652,73 @@ static void bt_tick(void) {
     }
 }
 
+/* A chosen output that is missing is opened again once SDL lists it: after a
+ * quick unplug and replug SDL may send no "added" event at all, and a device
+ * that comes back can be renumbered ("... (2)"). Checked every 2 s; the list
+ * is SDL's own (its hotplug thread), so this costs nothing while it is away. */
+static int listed(const char *want) {
+    const char *v[64];
+    int n = SDL_GetNumAudioDevices(0);
+    if (n > 64) n = 64;
+    for (int i = 0; i < n; i++) v[i] = SDL_GetAudioDeviceName(i, 0);
+    return audiodev_pick(want, v, n < 0 ? 0 : n) >= 0;
+}
+/* A USB DAC plugged back in comes back at its own default volume (the
+ * KM-HIFI-384KHZ: -52.5 dB, near silent). ArkOS sets a new DAC to 100 % only
+ * while no game runs (perfmax removes the ~/.asoundrc its helper reads), so
+ * a DAC that returns during a set is set to 100 % here, as ArkOS would. Only
+ * for a device that came back, never at start, only USB cards, only with
+ * amixer; in the background so the screen does not stall. */
+static void usb_volume_full(const char *name) {
+#ifdef __linux__
+    char cards[4096] = "";
+    FILE *f = fopen("/proc/asound/cards", "r");
+    if (!f) return;
+    size_t n = fread(cards, 1, sizeof cards - 1, f);
+    fclose(f);
+    cards[n] = 0;
+    int card = audiodev_usb_card(cards, name);
+    if (card < 0 || access("/usr/bin/amixer", X_OK) != 0) return;
+    od2_log("audio: %s came back: USB card %d to 100 %% volume", name, card);
+    char cmd[512];
+    snprintf(cmd, sizeof cmd, "( amixer -c %d scontents | awk -F\"'\" '/^Simple mixer control/ {n=$2} /Capabilities:.*pvolume/ {print n}'"
+             " | while read -r c; do amixer -q -c %d sset \"$c\" 100%% unmute; done ) > /dev/null 2>&1 &", card, card);
+    if (system(cmd) != 0) od2_log("audio: amixer could not be started");
+#else
+    (void)name;
+#endif
+}
+
+static void audio_replug_tick(void) {
+    static double next; static int failed;
+    double now = now_seconds();
+    if (now < next || g_eng.offline) return;
+    next = now + (failed ? 10.0 : 2.0);
+    const char *what = NULL;
+    if (g_set.out_mode == OUT_TWO && g_eng.dev && !g_eng.cue_dev && g_set.cue_dev[0] && !bt_is(g_set.cue_dev)
+        && !audiodev_same(g_set.cue_dev, g_eng.dev_name) && listed(g_set.cue_dev)) {
+        od2_log("audio: the headphone output is back: %s", g_set.cue_dev);
+        if (engine_cue_open(g_set.cue_dev)) { usb_volume_full(g_set.cue_dev); ui_toast("AUDIO: headphones connected"); failed = 0; }
+        else failed = 1;
+        return;
+    }
+    if (split_decks(g_set.out_mode)) {
+        if (!g_eng.dev && (g_set.out_mode == OUT_DECK_QUAD ? !g_set.quad_dev[0] || listed(g_set.quad_dev)
+                           : listed(g_set.deck_dev[0]) && listed(g_set.deck_dev[1]))) what = "the deck outputs";
+    } else if (g_set.out_dev[0] && !bt_is(g_set.out_dev) && !audiodev_same(g_eng.dev_name, g_set.out_dev) && listed(g_set.out_dev))
+        what = g_set.out_dev;
+    if (!what) return;
+    od2_log("audio: %s is back -- reopening", what);
+    audio_apply_routing();
+    failed = !g_eng.dev || (!split_decks(g_set.out_mode) && !audiodev_same(g_eng.dev_name, g_set.out_dev));
+    if (!failed) {
+        /* split decks: which output came back is not known here, so no
+         * volume change (the "added" event names it and sets it) */
+        if (!split_decks(g_set.out_mode)) usb_volume_full(g_set.out_dev);
+        ui_toast("AUDIO: %s connected", what);
+    }
+}
+
 /* once analysis is known, park a freshly loaded deck on its auto cue */
 static void apply_pending_cues(void) {
     for (int k = 0; k < 2; k++) {
@@ -2153,6 +2224,7 @@ static int run_test(void) {
         mapping_midi_poll();
         acache_tick();
         bt_tick();
+        audio_replug_tick();
         sd_maybe_start();
         static int was_playing[2];
         engine_render(buf, 512);
@@ -2427,6 +2499,7 @@ int main(int argc, char **argv) {
     while (!g_quit) {
         acache_tick();
         bt_tick();
+        audio_replug_tick();
         sd_maybe_start();
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
@@ -2488,16 +2561,20 @@ int main(int argc, char **argv) {
                 if (e.type == SDL_AUDIODEVICEADDED) {
                     const char *nm = SDL_GetAudioDeviceName((int)e.adevice.which, 0);
                     od2_log("audio: device added: %s", nm ? nm : "?");
-                    int want_m = g_set.out_dev[0] && nm && !strcmp(nm, g_set.out_dev) && strcmp(g_eng.dev_name, g_set.out_dev);
-                    int want_c = g_set.out_mode == OUT_TWO && g_set.cue_dev[0] && nm && !strcmp(nm, g_set.cue_dev) && strcmp(g_eng.cue_name, g_set.cue_dev);
+                    /* renumbered names count as the same device ("... (2)") */
+                    int want_m = audiodev_same(nm, g_set.out_dev) && !audiodev_same(g_eng.dev_name, g_set.out_dev);
+                    int want_c = g_set.out_mode == OUT_TWO && audiodev_same(nm, g_set.cue_dev) && !g_eng.cue_dev;
                     if (split_decks(g_set.out_mode)) {
                         want_m=!g_eng.dev && nm && (g_set.out_mode==OUT_DECK_QUAD ?
-                            (!g_set.quad_dev[0] || !strcmp(nm,g_set.quad_dev)) :
-                            (!strcmp(nm,g_set.deck_dev[0]) || !strcmp(nm,g_set.deck_dev[1])));
+                            (!g_set.quad_dev[0] || audiodev_same(nm,g_set.quad_dev)) :
+                            (audiodev_same(nm,g_set.deck_dev[0]) || audiodev_same(nm,g_set.deck_dev[1])));
                     }
-                    if (want_m || want_c) {
+                    if (want_c && !want_m) {
+                        /* the headphones alone: the master keeps playing */
+                        if (engine_cue_open(g_set.cue_dev)) { usb_volume_full(nm); ui_toast("AUDIO: headphones connected"); }
+                    } else if (want_m || want_c) {
                         audio_apply_routing();
-                        if (g_eng.dev) ui_toast("AUDIO: %s connected", nm);
+                        if (g_eng.dev) { usb_volume_full(nm); ui_toast("AUDIO: %s connected", nm); }
                         else ui_toast("AUDIO: check output routing");
                     }
                     else if (nm) ui_toast("New audio output: %s -- pick it in SETTINGS > Audio routing", nm);
@@ -2506,6 +2583,13 @@ int main(int argc, char **argv) {
                      * opens them again when bluealsa has them back */
                     od2_log("audio: the Bluetooth headphone output went away -- closing it");
                     engine_cue_close();
+                } else if (g_eng.cue_dev && e.adevice.which == g_eng.cue_dev && g_set.out_mode == OUT_TWO) {
+                    /* the headphone output (TWO DEVICES) alone went away: close
+                     * only it, the master keeps playing; audio_replug_tick
+                     * opens it again when it is back */
+                    od2_log("audio: the headphone output went away -- closing it");
+                    engine_cue_close();
+                    ui_toast("AUDIO: headphones unplugged -- the master keeps playing");
                 } else if (e.adevice.which == g_eng.dev || (g_eng.cue_dev && e.adevice.which == g_eng.cue_dev)) {
                     od2_log("audio: our output device went away -- reopening");
                     audio_apply_routing();
