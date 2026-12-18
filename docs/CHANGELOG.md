@@ -2,6 +2,9 @@
 
 ## Unreleased (fork)
 
+- **Headphone level** (Settings > Audio routing) in 1 % steps instead of 5;
+  held LEFT/RIGHT keeps going after 500 ms, one step every 100 ms
+  (`test/cue_level.sh`).
 - **Unplugging and plugging back in an output:** the device is found again
   under SDL's new number ("... (2)", "(3)"); a missing chosen output is
   looked for every 2 s, so a quick replug without an SDL event comes back

@@ -238,6 +238,7 @@ checks: host tempo-test lowres-test acache-test track-valid-test cuering-test bt
 	sh test/remote_discplay.sh
 	sh test/bt_output.sh
 	sh test/bt_reconnect.sh
+	sh test/cue_level.sh
 
 .PHONY: audiodev-test
 audiodev-test: build/audiodev_test

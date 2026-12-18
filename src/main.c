@@ -1544,7 +1544,18 @@ static void continuous(float dt) {
     else if (g_ui.settings && g_ui.sub) {
         if (g_ui.map_wait && SDL_GetTicks() > g_ui.map_wait_until) { g_ui.map_wait = 0; ui_toast("No button pressed -- nothing changed"); }
         if (!g_ui.map_wait && mapping_midi_learning() <= 0)
-            for (int b = B_UP; b <= B_RIGHT; b++)
+            for (int b = B_UP; b <= B_RIGHT; b++) {
+                /* Headphone level (routing row 6), 1 % steps: held, one step
+                 * every 100 ms after 500 ms -- on a schedule, so the pace
+                 * does not drift with the frame rate */
+                if (g_ui.sub == 2 && g_ui.sub_sel == 6 && (b == B_LEFT || b == B_RIGHT)) {
+                    if (!g_held[b] || now - g_down_at[b] < 500) continue;
+                    if (g_repeat_at[b] == g_down_at[b]) g_repeat_at[b] = g_down_at[b] + 400;   /* first step at 500 ms */
+                    if ((int32_t)(now - g_repeat_at[b]) < 100) continue;
+                    g_repeat_at[b] += 100;
+                    audio_row_change(6, b == B_LEFT ? -1 : 1);
+                    continue;
+                }
                 if (g_held[b] && now - g_down_at[b] > 350 && now - g_repeat_at[b] > 90) {
                     g_repeat_at[b] = now;
                     int n = g_ui.sub == 1 ? NACT : g_ui.sub == 4 ? NGAINROWS : g_ui.sub == 5 ? NSTEMROWS : g_ui.sub == 6 ? NLAYOUTROWS : g_ui.sub == 7 ? LINK_ROWS : g_ui.sub == 8 ? DVS_ROWS : g_ui.sub == 9 ? NACACHEROWS : audio_row_count();
@@ -1554,6 +1565,7 @@ static void continuous(float dt) {
                     else if (g_ui.sub == 4) gain_row_change(g_ui.sub_sel, b == B_LEFT ? -1 : 1);
                     else if (g_ui.sub == 9 && g_ui.sub_sel <= 1) acache_row_change(g_ui.sub_sel, b == B_LEFT ? -1 : 1);
                 }
+            }
     } else if (g_ui.settings) {
         for (int b = B_UP; b <= B_RIGHT; b++)
             if (g_held[b] && now - g_down_at[b] > 350 && now - g_repeat_at[b] > 120) {

@@ -596,6 +596,12 @@ on Linux systems with bare ALSA such as the R36 Ultra (`src/btout.c`).
   - The sync setting applies only in **TWO DEVICES**, the mode whose menu
     shows it. Deck outputs are never delayed silently.
 
+- **Headphone level** in 1 % steps (was 5): a USB DAC set to 100 % by
+  ArkOS or after a replug is loud, and the level is how it gets turned down.
+  Held LEFT/RIGHT keeps going after 500 ms, one step every 100 ms, on a
+  fixed schedule so the pace does not depend on the frame rate
+  (`test/cue_level.sh`).
+
 - **Unplugging and plugging back in** (found on the R36 Ultra with a
   KM-HIFI-384KHZ DAC as headphone cue): the headphones stayed silent after
   a replug until the device was picked again in Settings, and the name
