@@ -22,6 +22,7 @@
 DrawCount g_drawcount;                          /* make drawcount: see test/drawcount.h */
 #endif
 #include "plat.h"
+#include "btout.h"
 #include "../third_party/stb_image_write.h"
 #include <math.h>
 #include <stdarg.h>
@@ -1597,6 +1598,56 @@ static void continuous(float dt) {
     g_ui.start_held = g_held[B_START] && g_start_armed && !g_held[B_SELECT];
 }
 
+/* BLUETOOTH chosen as an output: watch bluealsa for headphones coming and
+ * going (SDL reports neither) and reopen the outputs when they do */
+static int bt_routing(void) {
+    if (g_set.out_mode == OUT_DECK_TWO) return bt_is(g_set.deck_dev[0]) || bt_is(g_set.deck_dev[1]);
+    if (g_set.out_mode == OUT_DECK_QUAD) return bt_is(g_set.quad_dev);
+    return bt_is(g_set.out_dev) || (g_set.out_mode == OUT_TWO && bt_is(g_set.cue_dev));
+}
+/* only the headphone output (TWO DEVICES) is BLUETOOTH: it opens and closes
+ * on its own, the master never stops */
+static int bt_cue_only(void) {
+    return g_set.out_mode == OUT_TWO && bt_is(g_set.cue_dev) && !bt_is(g_set.out_dev);
+}
+/* every output set to BLUETOOTH is open on it (as=1), or none is (as=0) */
+static int bt_outputs_are(int as) {
+    int m = g_eng.dev && bt_is(g_eng.dev_name), c = g_eng.cue_dev && bt_is(g_eng.cue_name);
+    if (!as) return !m && !c;
+    if (g_set.out_mode == OUT_DECK_TWO) return (!bt_is(g_set.deck_dev[0]) || m) && (!bt_is(g_set.deck_dev[1]) || c);
+    return (!bt_is(g_set.out_dev) || m) && (g_set.out_mode != OUT_TWO || !bt_is(g_set.cue_dev) || c);
+}
+static void bt_tick(void) {
+    static double last_try;
+    int want = bt_available() && bt_routing();
+    if (want && !bt_polling()) bt_poll_start();
+    if (!want) { if (bt_polling()) bt_poll_stop(); return; }
+    if (!bt_ready()) return;                                    /* no answer yet: leave the outputs as opened */
+    int conn = bt_connected(), changed = bt_take_change();
+    if (changed) {
+        int d = bt_delay_ms();
+        if (conn) od2_log("bluetooth: connected, delay %d ms", d); else od2_log("bluetooth: disconnected");
+        /* the delay goes on the routing page: it includes decks4all's own
+         * buffering, known only once the output is open */
+        ui_toast(conn ? "BLUETOOTH connected" : "BLUETOOTH disconnected");
+    }
+    if (conn ? bt_outputs_are(1) : bt_outputs_are(0)) return;
+    if (bt_cue_only()) {
+        /* the headphone output alone: in line with the headphones, one try per
+         * 3 s at most (also after SDL dropped it when the headphones left) */
+        if (!conn) { od2_log("bluetooth: closing the headphone output"); engine_cue_close(); return; }
+        if (now_seconds() - last_try < 3.0) return;
+        last_try = now_seconds();
+        od2_log("bluetooth: opening the headphone output");
+        engine_cue_open(BT_DEV_NAME);
+    } else if (changed) {
+        /* the master or a deck output: reopening them all costs a dropout,
+         * so only when the headphones really came or went */
+        od2_log("bluetooth: reopening the outputs");
+        audio_apply_routing();
+    }
+}
+
 /* once analysis is known, park a freshly loaded deck on its auto cue */
 static void apply_pending_cues(void) {
     for (int k = 0; k < 2; k++) {
@@ -2101,6 +2152,7 @@ static int run_test(void) {
         if (!remote_library_client()) editor_poll();
         mapping_midi_poll();
         acache_tick();
+        bt_tick();
         sd_maybe_start();
         static int was_playing[2];
         engine_render(buf, 512);
@@ -2374,6 +2426,7 @@ int main(int argc, char **argv) {
     double next_mem = last + 15;
     while (!g_quit) {
         acache_tick();
+        bt_tick();
         sd_maybe_start();
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
@@ -2448,6 +2501,11 @@ int main(int argc, char **argv) {
                         else ui_toast("AUDIO: check output routing");
                     }
                     else if (nm) ui_toast("New audio output: %s -- pick it in SETTINGS > Audio routing", nm);
+                } else if (g_eng.cue_dev && e.adevice.which == g_eng.cue_dev && bt_cue_only() && bt_is(g_eng.cue_name)) {
+                    /* the Bluetooth headphones left: close only them, bt_tick
+                     * opens them again when bluealsa has them back */
+                    od2_log("audio: the Bluetooth headphone output went away -- closing it");
+                    engine_cue_close();
                 } else if (e.adevice.which == g_eng.dev || (g_eng.cue_dev && e.adevice.which == g_eng.cue_dev)) {
                     od2_log("audio: our output device went away -- reopening");
                     audio_apply_routing();

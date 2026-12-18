@@ -2,6 +2,26 @@
 
 ## Unreleased (fork)
 
+- **Master / headphone sync** goes to +/- 400 ms (was 150) on every
+  platform, enough to line up Bluetooth headphones (245 ms on a 96 kHz
+  device). The headphone ring's learned safety depth is capped, so a long
+  master stall with a large delay no longer leaves the headphones silent.
+- **Bluetooth output** on Linux with bluez-alsa (the R36 Ultra): a
+  BLUETOOTH entry in Settings > Audio routing for master, headphone cue or
+  a deck output; the app watches for headphones connecting and leaving and
+  shows their whole delay (bluealsa's plus the app's own buffering) on the
+  routing page. It opens with 2048-frame blocks: the bluealsa plugin ran
+  dry on SDL's 20 ms buffer, which gave gaps on some runs. Not shown on
+  macOS, Windows or with PulseAudio/PipeWire, which list Bluetooth devices
+  themselves.
+- **ArkOS Options > Bluetooth** (`port/arkos/Bluetooth.sh`): a gamepad
+  menu to switch Bluetooth on or off, search and pair headphones, and
+  connect, disconnect or forget paired devices. With `bt-reset` and
+  `bt-watchdog.service`: an old dongle that stops answering (every HCI
+  command timing out, seen on a Broadcom BCM2045 after the headphones went
+  away) is re-plugged in software and the headphones reconnect, without
+  unplugging it. Headphones switched off and on again are called back
+  by the R36 (the WH-1000XM4 never reconnects by itself).
 - **Long tracks:** DJ mixes up to about 4 hours play on a 1 GB device.
   Tracks longer than the decoding window keep the compressed file in
   memory and decode only around the playhead and the jump points

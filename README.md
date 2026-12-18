@@ -77,8 +77,9 @@ reported on this fork's issue tracker.
 ## Specific features of this fork
 
 The first section below, long tracks, exists only in this fork so far and
-is proposed upstream (pull requests linked there). The
-four after it were developed in this fork and contributed upstream
+is proposed upstream (pull requests linked there). The second, Bluetooth
+output, exists only in this fork. The
+four after them were developed in this fork and contributed upstream
 ([#14](https://github.com/kimschultzdev/decks4all/pull/14),
 [#15](https://github.com/kimschultzdev/decks4all/pull/15),
 [#16](https://github.com/kimschultzdev/decks4all/pull/16)); they were merged
@@ -301,6 +302,11 @@ Below the rows the page shows:
 - **`test/remote_discplay.sh`:** a host and a controller over loopback: the
   controller sees the host's disc-play flag on a long track, never on a
   short one, and again after the host raises its window.
+- **`test/device_discplay.c`:** the same check on two machines over Wi-Fi,
+  by hand: `device_discplay host <music folder>` on the handheld (it raises
+  its window to the largest it allows 15 s after a controller connects),
+  `device_discplay controller` on a computer in the same network. Build it
+  like `test/remote_discplay.sh` does, without `-DOD2_LOOPBACK_TEST`.
 - **`test/seek_test.sh`:** exact seeking for MP3 (CBR, VBR, mono, 48 kHz,
   without Xing header), FLAC (44.1 and 48 kHz), WAV, AIFF, AAC-LC and ALAC;
   saved seek tables; a stop request ends a seek table scan at once; one
@@ -345,9 +351,98 @@ of eight two-hour mixes in the background unless noted.
   table 4.5 s) landed at target + elapsed, the next two 11.6 ms late; a
   loop from 6030 to 6040 s wrapped; the browser opened; no out-of-memory
   kill; the only silent blocks were the mix's own silence at its start.
+- **Controller over Wi-Fi** (R36 as host, a Raspberry Pi 5 as controller,
+  `test/device_discplay.c`): *Carina Posse* (123.5 MB, 2:08 h, before the
+  analysis) arrived on the controller without the disc-play flag with the
+  5:00 window; when the R36 raised its window to 22:00 (the largest it
+  allowed, 682 MB free) the row turned yellow on the controller within the
+  same second; a 30 s track was never flagged.
 - **Low-res timing:** see the table above.
 - **SD card:** 65-69 MB/s, seek 1.6-1.9 ms typical and 8-17 ms worst
   (26 MB/s and 56 ms worst while two analyses ran).
+
+### Bluetooth output
+
+Bluetooth headphones or a speaker as the headphone cue output, or as master,
+on Linux systems with bare ALSA such as the R36 Ultra (`src/btout.c`).
+
+- **Why it needs its own entry:** with only ALSA (no PulseAudio or
+  PipeWire) Bluetooth audio goes through bluez-alsa, whose `bluealsa`
+  device SDL does not list. On macOS, Windows and Linux with PulseAudio or
+  PipeWire the system lists paired Bluetooth devices as ordinary outputs,
+  so nothing changes there and no extra entry appears.
+- **Choosing it:** Settings > Audio routing offers **BLUETOOTH** after the
+  other devices, for the master, the headphone cue (TWO DEVICES) or a
+  deck output. It appears on Linux only, and only when bluez-alsa is
+  installed (its ALSA config `20-bluealsa.conf`). The app opens it through
+  SDL with `AUDIODEV=bluealsa`, set for that one call; bluealsa plays to
+  the headphones that connected last.
+- **Connecting and disconnecting:** SDL reports nothing for Bluetooth, so
+  while BLUETOOTH is chosen the app asks `bluealsa-cli` every 3 s whether
+  headphones are connected (toast "BLUETOOTH connected" / "disconnected";
+  the answer at start is not a change).
+  - As the headphone cue (TWO DEVICES) only the headphone output opens and
+    closes, at most one try per 3 s; the master keeps playing without a
+    break, and DJ vinyl and the WiFi link are not touched. When SDL drops
+    the output because the headphones left, only it is closed.
+  - As master or a deck output all outputs are reopened, only when the
+    headphones really come or go (a master dropout is unavoidable there).
+  - A settings file naming BLUETOOTH on a machine without bluez-alsa plays
+    on the system default (master); a deck output says "BLUETOOTH not
+    available". The 4-channel output never offers it (bluealsa is stereo).
+- **No gaps: 2048-frame blocks.** The bluealsa ALSA plugin runs dry on a
+  short buffer and every restart is a gap in the sound. SDL's usual block
+  gave it 20 ms (two periods of 441 frames), which played cleanly or with
+  gaps depending on the run. Measured on the R36 Ultra with `aplay` (15 s,
+  counting the plugin's restarts): 20 ms buffer 62-69, 40-60 ms about 10,
+  90 ms and more none. BLUETOOTH (master or headphones) therefore opens
+  with 2048-frame periods (93 ms buffer at 44.1 kHz).
+- **The delay:** the routing page shows the whole Bluetooth delay
+  ("Bluetooth: connected · delay about 320 ms") or "no device connected":
+  what bluealsa reports for the headphones plus what decks4all itself
+  buffers on that output (SDL's two periods and, as headphone cue, the
+  cue ring: about 140 ms at 2048 frames, `engine_bt_buffer_ms()`). Whether
+  that is usable is the user's call: Master / headphone sync now goes to
+  +/- 400 ms on every platform, so delaying the master by the Bluetooth
+  delay lines the two up (at the cost of the master lagging the controls).
+- **Measured on the R36 Ultra** (Belkin BCM2045 dongle, Sony WH-1000XM4,
+  SBC at 44.1 kHz): paired from Options > Bluetooth; decks4all opened the
+  headphone cue on BLUETOOTH at start (master on the internal codec, TWO
+  DEVICES) and played; bluealsa reported a delay of 171.3 ms. Sometimes the
+  sound had gaps (the 20 ms buffer above, fixed), and after switching the
+  headphones off and on the dongle stopped answering altogether (below).
+- **A stuck dongle:** the BCM2045 froze on a connection attempt after the
+  headphones went away: every HCI command timed out (`hci0: command 0x0405
+  tx timeout` in `dmesg`), and switching Bluetooth off and on did not help,
+  only unplugging. `port/arkos/bt-reset` re-plugs it in software (USB
+  `authorized` off and on), waits until it answers and reconnects the
+  paired, trusted devices (9 s on the R36 Ultra, the headphones came back);
+  `bt-watchdog.service` runs it when the kernel logs such a timeout, and the
+  Bluetooth menu checks the adapter before connecting (below).
+- **Switched off and on again:** the WH-1000XM4 never connects back to the
+  R36 by itself. A Bluetooth trace (`btmon`) showed the R36 waiting for it
+  (page scan on) and no connection request from the headphones at all, while
+  the R36 calling them connected in 5 s. BlueZ's own reconnect only follows
+  a lost link, not a switch-off. So `bt-watchdog` calls the wanted devices
+  while Bluetooth is on and nothing is connected: every 5 s for 2 minutes
+  after a disconnect, then every 30 s. Wanted are the trusted devices at
+  start and whatever connects later; *Disconnect* and *Forget* in the menu
+  drop a device, and the calling pauses while the menu is open (pairing).
+  On the R36 Ultra the headphones were back 5-6 s after a disconnect, and
+  decks4all reopened the headphone cue on its own.
+- **Pairing:** not in the app. On the R36 Ultra, ArkOS's Options list gets
+  a Bluetooth entry (below, [Installing on the R36 Ultra](#installing-on-the-r36-ultra)).
+- **Tests:** `test/bt_reconnect.sh` also checks the 2048-frame block and
+  the reported buffering; `test/bt_output.sh` (the ±400 ms range and its clamps, the
+  entry only with bluez-alsa, wrapping, the 3 s watch with a stand-in
+  `bluealsa-cli` in `test/fake-bluealsa-cli.sh`, no watch when BLUETOOTH is
+  not chosen, not for 4 channels), `test/bt_reconnect.c` (real devices on
+  SDL's dummy driver: the master opens once, the headphone output opens and
+  closes with the headphones), `test/bt_test.c` (`AUDIODEV` restored, nothing opens without
+  bluez-alsa, the delay line parser, the first answer is no change),
+  `test/cuering_test.c` (the cue ring delays the headphones by the full
+  400 ms at 44.1 and 48 kHz, 245 ms at 96 kHz, and plays again after a
+  0.8 s stall).
 
 ### M4A playback: AAC and Apple Lossless
 
@@ -445,14 +540,21 @@ of eight two-hour mixes in the background unless noted.
     instantaneous spare dips below the smoothed fill, starting at 10 ms and
     grow-only, plus 2 ms per underrun. Because it never shrinks, the latency
     stays fixed for the session and a sync offset, once set, stays valid.
+    It is capped at an eighth of the ring (about 85 ms at 48 kHz): a long
+    stall of the master drains the ring while the smoothed fill lags, and
+    with a large headphone delay the learned "dip" would otherwise push the
+    target past the ring, so the headphones never restarted.
   - The headphone device opens with 256-frame blocks; the master keeps its
     period. That cuts the USB DAC's own buffering from 52 to 19 ms.
 
 - **Master / headphone sync** (Settings > Audio routing): delays the master
-  or the headphones by up to +/- 150 ms in 2 ms steps.
+  or the headphones by up to +/- 400 ms in 2 ms steps (150 ms before the
+  Bluetooth output: wireless headphones lag far more than a USB DAC).
 
   - The master is delayed through a 32768-frame history buffer.
-  - The headphones are delayed by moving the ring's read position.
+  - The headphones are delayed by moving the ring's read position, by up
+    to three quarters of the ring: the full 400 ms at 44.1 and 48 kHz,
+    about 245 ms on a 96 kHz device (the master at most about 256 ms there).
   - Each change is crossfaded over one block (6 to 21 ms), with no ramp and
     no dropout.
   - Config keys: `hp_sync_ms` (> 0 delays the master, < 0 the headphones)
@@ -496,11 +598,42 @@ otherwise.
   ROCKNIX RK3326 patches, Debian 13 userland, F2FS root, exFAT game
   partition mounted at `/roms`, ALSA (no PulseAudio), RK915 Wi-Fi and
   PortMaster preinstalled.
-- **No Bluetooth:** the RK915 is a Wi-Fi-only chip and the R36 Ultra has no
-  other radio. The image ships BlueZ 5.82 and the `btusb` driver, so a USB
-  Bluetooth dongle on the OTG port should be detected (untested). Bluetooth
-  audio output would additionally need bluez-alsa or PipeWire, which the
-  image does not have, and adds far too much latency for headphone cueing.
+- **Bluetooth with a USB dongle:** the RK915 is a Wi-Fi-only chip and the
+  R36 Ultra has no other radio. The image ships BlueZ 5.82 and the `btusb`
+  and `btrtl` drivers with Realtek firmware (RTL8761B/BU sticks should work,
+  untested); a Belkin stick (Broadcom BCM2045, Bluetooth 2.0, no Low Energy)
+  on the OTG port was detected and scanned. ArkOS has no pairing menu
+  (EmulationStation only has "Show Bluetooth icon", RetroArch is built
+  without a Bluetooth driver); this fork adds one:
+  - **bluez-alsa** for the audio, which the image does not have:
+    `sudo apt-get install --no-install-recommends bluez-alsa-utils
+    libasound2-plugin-bluez` (A2DP, SBC; ALSA device `bluealsa`; its
+    services start with Bluetooth).
+  - **Options > Bluetooth** (`port/arkos/Bluetooth.sh`):
+    `sudo cp port/arkos/Bluetooth.sh /opt/system/ && sudo chmod 755
+    /opt/system/Bluetooth.sh`, then restart EmulationStation. A gamepad
+    menu (A = select, SELECT = back): Bluetooth on/off (also at boot; off
+    by default), *Search and pair* (20 s search with the headphones in
+    pairing mode, then pair, trust and connect, no PIN), *Paired devices*
+    (connect, disconnect, forget), *Status* and *Reset the adapter*. Before
+    switching on, searching and connecting it checks that the adapter
+    answers and resets it if not (a failed connect on a stuck adapter is
+    tried once more after the reset). EmulationStation leaves the
+    console in graphics mode, where `dialog` draws into a hidden layer (a
+    black screen), so the script switches tty1 to text mode while it runs
+    and back to graphics mode on exit.
+  - **bt-reset and the watchdog** (for adapters that freeze, see
+    [Bluetooth output](#bluetooth-output)):
+    `sudo install -m 755 port/arkos/bt-reset port/arkos/bt-watchdog
+    /usr/local/bin/ && sudo install -m 644 port/arkos/bt-watchdog.service
+    /etc/systemd/system/ && sudo systemctl enable --now bt-watchdog`. The
+    watchdog resets a stuck adapter and calls known headphones back while
+    none are connected; `sudo bt-reset` resets by hand, `bt-reset check`
+    tells whether the adapter answers.
+  - In decks4all pick **BLUETOOTH** in Settings > Audio routing (see
+    [Bluetooth output](#bluetooth-output)). The delay (typically 150-250 ms
+    with SBC) makes it a poor cueing output unless the master is delayed to
+    match.
 - **Download:** three 7-Zip parts, `dArkOS4Clone-20261202.img.xz.7z.001`
   to `.003` (about 4.2 GB in total). Extract them with 7-Zip into
   `dArkOS4Clone-20261202.img.xz` and write that to a microSD card with

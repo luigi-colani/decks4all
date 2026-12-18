@@ -14,6 +14,7 @@
  */
 #include "od2.h"
 #include "cuering.h"
+#include "btout.h"
 #include "../third_party/stb_truetype.h"
 #include "../third_party/stb_image.h"
 #include <math.h>
@@ -3388,7 +3389,14 @@ static void draw_audio(void) {
         for (int k = 0; k < n && k < 3; k++) { const char *nm = SDL_GetAudioDeviceName(k, 0); if (nm) { strncat(devs, k ? ", " : ": ", sizeof devs - strlen(devs) - 1); strncat(devs, nm, sizeof devs - strlen(devs) - 1); } }
         devs_at = SDL_GetTicks();
     }
-    text_fit(F_SEMI, 13, 20, y + 76, SCREEN_W - 40, FAINT, devs);
+    if (bt_polling()) {                                  /* BLUETOOTH chosen: its state instead of the list */
+        int d = bt_delay_ms(), own = engine_bt_buffer_ms();
+        if (d >= 0) d += own;                            /* the headphones' delay plus decks4all's buffering */
+        if (!bt_connected()) snprintf(b, sizeof b, "Bluetooth: no device connected -- pair it in ArkOS Options > Bluetooth");
+        else if (d >= 0) snprintf(b, sizeof b, "Bluetooth: connected  \xC2\xB7  delay about %d ms  \xC2\xB7  line it up with Master / headphone sync", d);
+        else snprintf(b, sizeof b, "Bluetooth: connected");
+        text_fit(F_SEMI, 13, 20, y + 76, SCREEN_W - 40, bt_connected() ? GOOD : LOOPC, b);
+    } else text_fit(F_SEMI, 13, 20, y + 76, SCREEN_W - 40, FAINT, devs);
     draw_hints(SCREEN_H - 44);
 }
 

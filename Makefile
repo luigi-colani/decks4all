@@ -25,8 +25,8 @@ SRC = src/main.c src/engine.c src/track.c src/decoder.c src/analysis.c src/libra
       src/m4a.c $(wildcard third_party/faad2/libfaad/*.c) \
       third_party/alac/alac_dec.c third_party/alac/ag_dec.c third_party/alac/dp_dec.c \
       third_party/alac/matrix_dec.c third_party/alac/ALACBitUtilities.c \
-      src/cuering.c
-HDR = src/link_cache.inc third_party/stb_image.h src/od2.h src/tmpname.h src/cachesrc.h src/plat.h src/m4a.h src/cuering.h third_party/minimp4.h $(wildcard third_party/faad2/libfaad/*.h) $(wildcard third_party/alac/*.h) third_party/yxml/yxml.h $(wildcard third_party/xwax/*.h)
+      src/cuering.c src/btout.c
+HDR = src/link_cache.inc third_party/stb_image.h src/od2.h src/tmpname.h src/cachesrc.h src/plat.h src/m4a.h src/cuering.h src/btout.h third_party/minimp4.h $(wildcard third_party/faad2/libfaad/*.h) $(wildcard third_party/alac/*.h) third_party/yxml/yxml.h $(wildcard third_party/xwax/*.h)
 
 CFLAGS  ?= -O3
 CFLAGS  += -fno-math-errno -std=gnu11 -Wall -Wno-misleading-indentation -Wno-unused-function
@@ -204,7 +204,7 @@ android-tools:
 	sh platform/android/prepare.sh
 android:
 	sh platform/android/package.sh
-checks: host tempo-test lowres-test acache-test track-valid-test
+checks: host tempo-test lowres-test acache-test track-valid-test cuering-test bt-test
 	sh test/touch.sh
 	sh test/split_deck.sh
 	sh test/player_test.sh
@@ -222,6 +222,22 @@ checks: host tempo-test lowres-test acache-test track-valid-test
 	sh test/short_decode.sh
 	sh test/lowres_bg.sh
 	sh test/remote_discplay.sh
+	sh test/bt_output.sh
+	sh test/bt_reconnect.sh
+
+.PHONY: bt-test
+bt-test: build/bt_test
+	BT_FAKE_CONNECTED=/dev/null BT_TEST_CLI="sh test/fake-bluealsa-cli.sh" ./build/bt_test
+build/bt_test: test/bt_test.c src/btout.c src/btout.h
+	mkdir -p build
+	$(CC) $(CFLAGS) $$(sdl2-config --cflags) -o $@ test/bt_test.c src/btout.c $$(sdl2-config --libs)
+
+.PHONY: cuering-test
+cuering-test: build/cuering_test
+	./build/cuering_test
+build/cuering_test: test/cuering_test.c src/cuering.c src/cuering.h src/od2.h
+	mkdir -p build
+	$(CC) $(CFLAGS) $$(sdl2-config --cflags) -o $@ test/cuering_test.c src/cuering.c -lm
 
 .PHONY: track-valid-test
 track-valid-test: build/track_valid_test
