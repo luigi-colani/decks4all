@@ -2,6 +2,12 @@
 
 ## Unreleased (fork)
 
+- **Stick lights** (R36 Ultra): the RGB rings around the sticks show the
+  master deck (the deck heard most): deck A or B playing,
+  decks off (a track loaded, nothing playing), idle (nothing loaded), a loop or slip, a track ending within 30 s and hot cue
+  presses, each with a colour, black, breathing, scrolling or off in the new
+  Settings > Stick lights (`src/sticklight.c`). The launcher makes the LED
+  mode file writable and puts the earlier mode back after decks4all ends.
 - **Headphone level** (Settings > Audio routing) in 1 % steps instead of 5;
   held LEFT/RIGHT keeps going after 500 ms, one step every 100 ms
   (`test/cue_level.sh`).

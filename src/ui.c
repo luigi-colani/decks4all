@@ -2279,7 +2279,7 @@ static void draw_pane_hints(int y0, int browser) {
     } else if (g_ui.settings && g_ui.sub == 3) {
         t1 = "@UP / @DOWN scroll";
         t2 = "@B back    @SELECT + @START quit";
-    } else if (g_ui.settings && (g_ui.sub == 2 || g_ui.sub == 4 || g_ui.sub == 5 || g_ui.sub == 6 || g_ui.sub == 7 || g_ui.sub == 8 || g_ui.sub == 9)) {
+    } else if (g_ui.settings && (g_ui.sub == 2 || g_ui.sub == 4 || g_ui.sub == 5 || g_ui.sub == 6 || g_ui.sub == 7 || g_ui.sub == 8 || g_ui.sub == 9 || g_ui.sub == 10)) {
         t1 = "@UP / @DOWN choose    @LEFT / @RIGHT change (applies at once)";
         t2 = "@B back (saves)    @SELECT + @START quit";
     } else if (g_ui.settings) {
@@ -3546,6 +3546,11 @@ static void draw_settings(void) {
     if (g_ui.sub == 2) { draw_audio(); return; }
     if (g_ui.sub == 4) { draw_gain(); return; }
     if (g_ui.sub == 9) { draw_acache(); return; }
+    if (g_ui.sub == 10) {
+        const char *info[] = { "Both rings show one picture: the master deck, the deck you hear most.",
+            "OFF: ignored, the next line down decides. BLACK: the rings go dark." };
+        draw_rows_page("STICK LIGHTS", NSTICKROWS, stick_row_name, stick_row_value, info, 2); return;
+    }
     if (g_ui.sub == 5) { draw_stems_page(); return; }
     if (g_ui.sub == 8) {
         const char *info[]={"Connect stereo line-level timecode to inputs 1 and 2. Turn direct monitoring off.",

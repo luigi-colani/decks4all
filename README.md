@@ -77,8 +77,8 @@ reported on this fork's issue tracker.
 ## Specific features of this fork
 
 The first section below, long tracks, exists only in this fork so far and
-is proposed upstream (pull requests linked there). The second, Bluetooth
-output, exists only in this fork. The
+is proposed upstream (pull requests linked there). The second and third,
+Bluetooth output and stick lights, exist only in this fork. The
 four after them were developed in this fork and contributed upstream
 ([#14](https://github.com/kimschultzdev/decks4all/pull/14),
 [#15](https://github.com/kimschultzdev/decks4all/pull/15),
@@ -455,6 +455,53 @@ on Linux systems with bare ALSA such as the R36 Ultra (`src/btout.c`).
   `test/cuering_test.c` (the cue ring delays the headphones by the full
   400 ms at 44.1 and 48 kHz, 245 ms at 96 kHz, and plays again after a
   0.8 s stall).
+
+### Stick lights
+
+The R36 Ultra has RGB LED rings around both sticks. decks4all drives them
+from the set (`src/sticklight.c`), configured in Settings > Stick lights
+(how to use it: [`CONTROLS.md`](port/decks4all/CONTROLS.md)).
+
+- **What the hardware allows** (measured on dArkOS4Clone 20261202; the
+  stock EmuELEC card has the same controller as `udt_led/led_ctrl`): one
+  mode for both rings through `/sys/class/leds/joyled/mode`, from `off red
+  green blue red_green green_blue blue_red red_green_blue breathing
+  scrolling`. No single pixels, no brightness. A write takes about 1 ms,
+  but the driver (`arkos4clone-led`) then sends the mode to the LED
+  controller as a count of pulses, bit-banged on a GPIO from a work queue
+  (a 7 ms start pulse, then one 1 ms pulse per step: 1 for red, 5 for blue,
+  7 for white), and the controller shows the modes in between while
+  counting. The timing varies: the start comes 0.5-4.5 ms after the write,
+  and a gap between pulses stretched from 1 to 2.7 ms when the kernel was
+  busy. On the rings this shows as changes that come late, go missing or
+  pass through another colour: an 80 ms white flash twice a second, and even
+  one colour change every 0.5 s (blue/white or red/green, also with the CPU
+  at full speed), looked uneven. So the lights show no beat; they change
+  only when the state does. The controller also drops a command now and
+  then (a crossfader move showed up 3 s late, written on time per the log),
+  so after each change decks4all sends the mode three more times, 100 ms
+  apart; repeating the shown mode does not flicker. The
+  `joy-red/green/blue` LEDs next to it do not drive the rings.
+- **What they show:** the master deck, the playing deck heard most (channel
+  fader times crossfader gain; a tie keeps the current one). From the top:
+  a 120 ms hot cue flash, a 2 Hz blink while less than 30 s are left (at the
+  current tempo; not while a loop holds the playhead, nor before the length
+  is known), loop or slip, the master's playing colour (deck A or B); with
+  nothing playing, "decks off" (a track loaded) or idle (nothing loaded). Each
+  has OFF (ignored), BLACK, a colour, BREATHING or SCROLLING.
+- **Permissions:** the mode file is root-only after every boot; the
+  launcher makes it writable with `$ESUDO chmod a+w`, so decks4all itself
+  needs no root. It writes only on a change (plus its three repeats), restores the earlier mode on
+  quit and when the lights are switched off, and stays silent (one log
+  line) if it cannot write. The launcher also notes the mode before the
+  start and writes it back after decks4all ends, so a crash or a kill does
+  not leave the rings lit. `OD2_LED_LOG=1` logs every change.
+- **Tests:** `test/sticklight_test.c` (the picker: priorities, black and
+  off, master and ties, blink, flash, time left),
+  `test/sticklight_settings.sh` (rows, defaults, saving, the page only with
+  the LED file) and `test/sticklight_run.sh` (modes written while a deck
+  plays, restore at the end and on switching off, a read-only file);
+  `OD2_LED_DIR` stands in for `/sys/class/leds/joyled`.
 
 ### M4A playback: AAC and Apple Lossless
 

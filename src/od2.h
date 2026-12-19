@@ -22,6 +22,7 @@
 
 #include "acache.h"
 #include "lowres.h"
+#include "sticklight.h"
 #include <SDL2/SDL.h>
 #include <stdint.h>
 #include <stdatomic.h>
@@ -995,6 +996,9 @@ typedef struct {
     int acache_lowres;            /* low-res backup audio: ACACHE_LOWRES_OFF / _DISC / _ALL */
     int acache_lowres_bg;         /* the library makes low-res backup audio in the background (default on) */
     int acache_off;               /* caching off: every track decoded into RAM in full (needs ACACHE_OFF_MIN_MB free) */
+    /* Settings > Stick lights (sticklight.h) */
+    int led_on;                   /* the rings follow the set */
+    int led_cfg[SLS_N];           /* per scenario: SL_OFF, SL_BLACK or a colour */
 } Settings;
 enum { BC_ARTIST = 1, BC_BPM = 2, BC_KEY = 4, BC_TIME = 8, BC_ALBUM = 16, BC_GENRE = 32, BC_LUFS = 64, BC_TAGS = 128, BC_FILE = 256 };
 #define BC_DEFAULT (BC_ARTIST | BC_BPM | BC_KEY | BC_TIME | BC_ALBUM | BC_GENRE | BC_TAGS)
@@ -1112,11 +1116,16 @@ enum {
     SET_PLAYED, SET_KEYSRC,
     SET_BPM_RANGE,                     /* the folder on screen (folder_range) */
     SET_ACACHE,                        /* page: Audio cache (long tracks, memory) */
+    SET_STICKLIGHT,                    /* page: Stick lights (R36 Ultra LED rings; only where they exist) */
     NSETTINGS
 };
 /* stems and layout submenu rows (settings.c) */
 #define NSTEMROWS 3
 #define NLAYOUTROWS 14
+#define NSTICKROWS (1 + SLS_N)         /* Stick lights: on / off, then one row per scenario */
+const char *stick_row_name(int i);
+void        stick_row_value(int i, char *buf, size_t n);
+void        stick_row_change(int i, int dir);
 const char *stem_row_name(int i);
 void        stem_row_value(int i, char *buf, size_t n);
 void        stem_row_change(int i, int dir);

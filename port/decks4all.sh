@@ -44,6 +44,11 @@ mkdir -p "$OD2_DATA"
 export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
 
 $ESUDO chmod +x "$GAMEDIR/$BINARY"
+# R36 Ultra stick lights: the LED mode file is root-only after every boot;
+# the mode before the start is put back after decks4all ends, killed or not
+LEDMODE=/sys/class/leds/joyled/mode
+[ -e $LEDMODE ] && $ESUDO chmod a+w $LEDMODE
+LED0=$(sed -n 's/^current: //p' $LEDMODE 2>/dev/null)
 # gptokeyb only as the Select+Start kill switch; every key is unassigned.
 [ -n "$GPTOKEYB2" ] && $GPTOKEYB2 "$BINARY" -c "$GAMEDIR/decks4all.gptk" > /dev/null 2>&1 &
 pm_platform_helper "$GAMEDIR/$BINARY"
@@ -55,4 +60,8 @@ APP=$!
     [ -n "$r" ] && echo "[mem] decks4all RSS $((r/1024)) MB, MemAvailable $((a/1024)) MB"; done ) &
 wait $APP
 echo "[launcher] exit $?"
+if [ -w $LEDMODE ] && [ -n "$LED0" ]; then
+  [ "$LED0" = unknown ] && LED0=off
+  echo "$LED0" > $LEDMODE
+fi
 pm_finish

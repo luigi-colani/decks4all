@@ -29,12 +29,13 @@ static char g_path[1100];
 /* Main settings view order. Theme colour controls live under Layout, so they
  * remain valid settings keys but are intentionally omitted from this list. */
 static const int SETTINGS_ORDER[] = {
-    SET_LINK, SET_LAYOUT, SET_MAPPING, SET_AUDIO, SET_ACACHE, SET_GAIN, SET_STEMS, SET_DVS, SET_CREDITS,
+    SET_LINK, SET_LAYOUT, SET_MAPPING, SET_AUDIO, SET_STICKLIGHT, SET_ACACHE, SET_GAIN, SET_STEMS, SET_DVS, SET_CREDITS,
     SET_FPS, SET_HPF, SET_MASTER_GAIN, SET_KEYLOCK, SET_RANGE, SET_QUANTIZE,
     SET_QUANT_DIV, SET_STATS, SET_ZOOM, SET_XCURVE, SET_FX_AU, SET_FX_AD, SET_FX_BU, SET_FX_BD,
     SET_PLAY_QUANT, SET_SYNC_LOCK, SET_PLAYED, SET_KEYSRC, SET_BPM_RANGE
 };
 static int fx_row_hidden(int setting) {
+    if (setting == SET_STICKLIGHT) return !sticklight_available();   /* only where the LED rings are */
     if (!layout_single_deck()) return 0;
     if (setting < SET_FX_AU || setting > SET_FX_BD) return 0;
     return (setting - SET_FX_AU) / 2 != assigned_deck_b();
@@ -81,6 +82,7 @@ static const char *NAMES[NSETTINGS] = {       /* the list's labels, by row (od2.
     [SET_STEMS] = "Stems", [SET_DVS] = "DVS decoder", [SET_LINK] = "Sync over WiFi", [SET_LAYOUT] = "Layout", [SET_MAPPING] = "Button & MIDI mapping",
     [SET_AUDIO] = "Audio routing & headphone cue", [SET_CREDITS] = "Credits",
     [SET_ACACHE] = "Audio cache (long tracks, memory)",
+    [SET_STICKLIGHT] = "Stick lights",
 };
 const char *BACKDROP_NAMES[NBACKDROPS] = { "GRADIENT", "BUBBLES", "PILLS", "BEACH", "UNDERWATER", "SMILEY" };
 const char *settings_name(int i) { return i >= 0 && i < NSETTINGS ? NAMES[i] : ""; }
@@ -121,7 +123,7 @@ void settings_value(int i, char *b, size_t n) {
         if (from[0]) snprintf(b, n, "%s  (from %s)", v, from); else snprintf(b, n, "%s", v);
         break;
     }
-    case SET_MAPPING: case SET_AUDIO: case SET_CREDITS: case SET_GAIN: case SET_STEMS: case SET_DVS: case SET_LINK: case SET_LAYOUT: case SET_ACACHE: snprintf(b, n, "OPEN"); break;
+    case SET_MAPPING: case SET_AUDIO: case SET_CREDITS: case SET_GAIN: case SET_STEMS: case SET_DVS: case SET_LINK: case SET_LAYOUT: case SET_ACACHE: case SET_STICKLIGHT: snprintf(b, n, "OPEN"); break;
     default: b[0] = 0;
     }
 }
@@ -199,17 +201,38 @@ void settings_change(int i, int dir) {
         folder_range_set(g_lib.root, k);
         g_set.bpm_range = k; g_ui.reanalyse = 1; break;
     }
-    case SET_MAPPING: case SET_AUDIO: case SET_CREDITS: case SET_GAIN: case SET_STEMS: case SET_DVS: case SET_LINK: case SET_LAYOUT: case SET_ACACHE:
-        g_ui.sub = i == SET_MAPPING ? 1 : i == SET_AUDIO ? 2 : i == SET_GAIN ? 4 : i == SET_STEMS ? 5 : i == SET_LAYOUT ? 6 : i == SET_LINK ? 7 : i == SET_DVS ? 8 : i == SET_ACACHE ? 9 : 3;
+    case SET_MAPPING: case SET_AUDIO: case SET_CREDITS: case SET_GAIN: case SET_STEMS: case SET_DVS: case SET_LINK: case SET_LAYOUT: case SET_ACACHE: case SET_STICKLIGHT:
+        g_ui.sub = i == SET_MAPPING ? 1 : i == SET_AUDIO ? 2 : i == SET_GAIN ? 4 : i == SET_STEMS ? 5 : i == SET_LAYOUT ? 6 : i == SET_LINK ? 7 : i == SET_DVS ? 8 : i == SET_ACACHE ? 9 : i == SET_STICKLIGHT ? 10 : 3;
         g_ui.sub_sel = 0; g_ui.sub_scroll = 0; g_ui.map_confirm = 0; return;
     }
     apply(i);
+}
+
+/* Settings > Stick lights (sticklight.h): keys and rows in SLS_* order */
+static const char *const LED_KEYS[SLS_N] = { "led_a_play", "led_b_play", "led_stop", "led_loop", "led_idle", "led_end", "led_hot" };
+static const char *const STICK_NAMES[NSTICKROWS] = { "Stick lights", "Deck A playing",
+    "Deck B playing", "Decks off", "Loop or slip active", "Idle (nothing loaded)",
+    "Track ends in 30 s", "Hot cue pressed" };
+static int led_key(const char *k) {
+    for (int i = 0; i < SLS_N; i++) if (!strcmp(k, LED_KEYS[i])) return i;
+    return -1;
+}
+const char *stick_row_name(int i) { return i >= 0 && i < NSTICKROWS ? STICK_NAMES[i] : ""; }
+void stick_row_value(int i, char *b, size_t n) {
+    if (i == 0) snprintf(b, n, "%s", g_set.led_on ? "ON" : "OFF");
+    else if (i > 0 && i < NSTICKROWS) snprintf(b, n, "%s", sticklight_choice_name(g_set.led_cfg[i - 1]));
+    else if (n) b[0] = 0;
+}
+void stick_row_change(int i, int dir) {
+    if (i == 0) g_set.led_on = !g_set.led_on;
+    else if (i > 0 && i < NSTICKROWS) g_set.led_cfg[i - 1] = (g_set.led_cfg[i - 1] + (dir < 0 ? -1 : 1) + SL_NCHOICES) % SL_NCHOICES;
 }
 
 void settings_load(const char *data_dir) {
     snprintf(g_path, sizeof g_path, "%s/settings.conf", data_dir);
     g_set.bcols = BC_DEFAULT;
     g_set.acache_pre_s = 5; g_set.acache_window_s = 5 * 60;  g_set.acache_lowres = ACACHE_LOWRES_DISC; g_set.acache_lowres_bg = 1;
+    g_set.led_on = 1; memcpy(g_set.led_cfg, sticklight_defaults, sizeof g_set.led_cfg);
     const char *e = getenv("OD2_FPS");
     if (e && *e) g_set.fps = atoi(e) >= 45 ? 60 : 30;
     FILE *f = fopen(g_path, "r");
@@ -256,6 +279,8 @@ void settings_load(const char *data_dir) {
             else if (!strcmp(k, "cue_mix")) g_set.cue_mix = v < 0 ? 0 : v > 100 ? 100 : v;
             else if (!strcmp(k, "cue_level")) g_set.cue_level = v < 0 ? 0 : v > 100 ? 100 : v;
             else if (!strcmp(k, "hp_auto_master")) g_set.hp_auto = v != 0;
+            else if (!strcmp(k, "led_on")) g_set.led_on = v != 0;
+            else if (!strncmp(k, "led_", 4) && led_key(k) >= 0) g_set.led_cfg[led_key(k)] = clampi(v, 0, SL_NCHOICES - 1);
             else if (!strcmp(k, "acache_pre_s")) g_set.acache_pre_s = clampi(v, 1, 30);
             else if (!strcmp(k, "acache_window_s")) g_set.acache_window_s = clampi(v / ACACHE_WINDOW_STEP * ACACHE_WINDOW_STEP, ACACHE_WINDOW_MIN_S, 4 * 3600);
             else if (!strcmp(k, "acache_off")) g_set.acache_off = v ? 1 : 0;
@@ -334,6 +359,8 @@ void settings_save(void) {
     fprintf(f, "out_mode = %d\nmaster_mono = %d\ncue_mix = %d\ncue_level = %d\nhp_auto_master = %d\n", g_set.out_mode, g_set.master_mono, g_set.cue_mix, g_set.cue_level, g_set.hp_auto);
     fprintf(f, "# Audio cache (long tracks): jump points +- s, decoding window s, low-res backup audio 0 off / 1 disc play / 2 all long tracks\n"
                "acache_pre_s = %d\nacache_window_s = %d\nacache_lowres = %d\nacache_lowres_bg = %d\nacache_off = %d\n", g_set.acache_pre_s, g_set.acache_window_s, g_set.acache_lowres, g_set.acache_lowres_bg, g_set.acache_off);
+    fprintf(f, "# Stick lights: per scenario 0 off (ignored), 1 black, 2 red, 3 green, 4 blue, 5 yellow, 6 cyan, 7 purple, 8 white\nled_on = %d\n", g_set.led_on);
+    for (int i = 0; i < SLS_N; i++) fprintf(f, "%s = %d\n", LED_KEYS[i], g_set.led_cfg[i]);
     fprintf(f, "# TWO DEVICES: hp_sync_ms > 0 delays the master, < 0 the headphones; cue_buffer_ms = spare headphone buffer\nhp_sync_ms = %d\ncue_buffer_ms = %d\n", g_set.hp_sync, g_set.cue_margin);
     fprintf(f, "autogain = %d\nautogain_target = %d\nautogain_measure = %d\nautogain_max_boost = %d\n"
                "autogain_max_cut = %d\nautogain_wait_for_stop = %d\nmanual_gain_mode = %d\n",
