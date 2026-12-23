@@ -87,13 +87,35 @@ reported on this fork's issue tracker.
 
 ## Specific features of this fork
 
-The first section below, long tracks, exists only in this fork so far and
-is proposed upstream (pull requests linked there). The second and third,
-Bluetooth output and stick lights, exist only in this fork. The
-four after them were developed in this fork and contributed upstream
-([#14](https://github.com/kimschultzdev/decks4all/pull/14),
+**Only in this fork**
+
+- [Long tracks](#long-tracks-windowed-decoding-and-the-audio-cache): mixes of
+  an hour and more on 1 GB of RAM, with an audio cache (proposed upstream,
+  partly merged)
+- [Bluetooth output](#bluetooth-output): headphones or a speaker as master or
+  headphone cue
+- [Stick lights](#stick-lights): the LED rings of the R36 Ultra show what the
+  decks do
+
+**Developed here, in upstream since 1.5**
+
+- [M4A playback](#m4a-playback-aac-and-apple-lossless): AAC and Apple Lossless
+- [Decoder hardening](#decoder-hardening)
+- [Damaged-file detection](#damaged-file-detection)
+- [Headphone/master cue sync](#headphonemaster-cue-sync-on-a-second-output):
+  lines up two sound cards
+
+**Also here**
+
+- [What the merge with 1.6.1 changed](#what-the-merge-with-161-changed)
+- [Installing on the R36 Ultra](#installing-on-the-r36-ultra), with
+  [two-device routing](#4-two-device-routing) and the
+  [USB hub](#5-usb-hub-on-the-otg-port)
+
+The features already in upstream were contributed in pull requests
+[#14](https://github.com/kimschultzdev/decks4all/pull/14),
 [#15](https://github.com/kimschultzdev/decks4all/pull/15),
-[#16](https://github.com/kimschultzdev/decks4all/pull/16)); they were merged
+[#16](https://github.com/kimschultzdev/decks4all/pull/16). They were merged
 on 2026-12-16 and ship with upstream since decks4all 1.5, and are kept here
 as technical documentation. Each commit message records its own test
 results. [`THIRD_PARTY.md`](THIRD_PARTY.md) documents every change made to
