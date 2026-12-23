@@ -888,7 +888,9 @@ The OTG port takes a USB hub, so several devices can be connected at once.
   Bluetooth stick (`0bda:a729`). decks4all played through both interfaces
   and over Bluetooth. Both interfaces also played silence at 44.1 kHz for
   25 s during a Bluetooth scan without an underrun, and all three devices
-  came back after a short standby.
+  came back after a short standby. After a restart with everything connected
+  they were there about 3 s after the kernel started, without USB errors,
+  and the paired Bluetooth device connected by itself.
 - **Not working:** a Selore SEUC4308 (USB-C hub with 10 Gbit/s USB, video and
   100 W charging pass-through). The port saw it for a moment, then it was
   gone. The cause is not known. A plain USB 2.0 hub is the better choice.
@@ -901,8 +903,10 @@ The OTG port takes a USB hub, so several devices can be connected at once.
   sudo udevadm trigger --action=add --subsystem-match=usb
   ```
 
-  Without it, plug the devices into the hub before connecting the hub. A new
-  OS image needs the rule again.
+  The rule is applied at every start (checked after a restart; plugging a
+  device into an empty hub after a restart has not been tried). Without it,
+  plug the devices into the hub before connecting the hub. A new OS image
+  needs the rule again.
 - **Two interfaces of the same model** have the same name except for the
   "(2)" SDL adds, so they can swap places after a restart or a replug:
   check which one is the master. decks4all ignores that number when it looks
