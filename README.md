@@ -13,11 +13,13 @@ A single- or double-deck DJ player written in C11 on SDL2.
 > four hours on a 1 GB device: windowed decoding, gap-free jumps, low-res
 > backup audio, disc play and the *Audio cache* settings page), which is
 > proposed upstream as
-> [#23](https://github.com/kimschultzdev/decks4all/pull/23) and
-> [#24](https://github.com/kimschultzdev/decks4all/pull/24)
+> [#32](https://github.com/kimschultzdev/decks4all/pull/32) and
+> [#33](https://github.com/kimschultzdev/decks4all/pull/33)
 > ([#22](https://github.com/kimschultzdev/decks4all/pull/22), the analysis
-> cache for long tracks, is merged). **Bluetooth output** and **stick
-> lights** are only in this fork; see
+> cache for long tracks, is merged). **Bluetooth output**
+> ([#34](https://github.com/kimschultzdev/decks4all/pull/34)) and **stick
+> lights** ([#35](https://github.com/kimschultzdev/decks4all/pull/35)) are
+> proposed upstream too; see
 > [Specific features of this fork](#specific-features-of-this-fork).
 >
 > Upstream's additions from 1.5.6 to 1.6.1 (FN layer hot cues, the shared
@@ -87,15 +89,17 @@ reported on this fork's issue tracker.
 
 ## Specific features of this fork
 
-**Only in this fork**
+**In this fork, not (fully) in upstream yet**
 
 - [Long tracks](#long-tracks-windowed-decoding-and-the-audio-cache): mixes of
   an hour and more on 1 GB of RAM, with an audio cache (proposed upstream,
   partly merged)
 - [Bluetooth output](#bluetooth-output): headphones or a speaker as master or
-  headphone cue
+  headphone cue (proposed upstream, [#34](https://github.com/kimschultzdev/decks4all/pull/34))
 - [Stick lights](#stick-lights): the LED rings of the R36 Ultra show what the
-  decks do
+  decks do (proposed upstream, [#35](https://github.com/kimschultzdev/decks4all/pull/35))
+- Cue level in 1 % steps that keep going while held (proposed upstream,
+  [#36](https://github.com/kimschultzdev/decks4all/pull/36))
 
 **Developed here, in upstream since 1.5**
 
@@ -146,9 +150,11 @@ Developed on the branch `long-tracks` and merged into this fork's `main`.
 Proposed upstream in three pull requests:
 [#22](https://github.com/kimschultzdev/decks4all/pull/22) (caching the
 analysis of tracks over 50 minutes; merged 2026-12-18),
-[#23](https://github.com/kimschultzdev/decks4all/pull/23) (exact seeking)
-and [#24](https://github.com/kimschultzdev/decks4all/pull/24) (everything
-else, depends on the other two).
+[#32](https://github.com/kimschultzdev/decks4all/pull/32) (exact seeking)
+and [#33](https://github.com/kimschultzdev/decks4all/pull/33) (everything
+else, depends on #32). They replace the closed
+[#23](https://github.com/kimschultzdev/decks4all/pull/23) and
+[#24](https://github.com/kimschultzdev/decks4all/pull/24).
 
 #### The problem
 
