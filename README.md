@@ -25,9 +25,11 @@ A single- or double-deck DJ player written in C11 on SDL2.
 > discovery, the Wi-Fi hotspot, the client headphone cue and local grid
 > preview, the tabbed settings) are included; see
 > [What the merge with 1.6.1 changed](#what-the-merge-with-161-changed).
-> The 1.6.1-based build has passed the checks on a Raspberry Pi 5, but has
-> **not run on the R36 Ultra yet**: the device results below come from the
-> earlier builds.
+> The 1.6.1-based build has passed the checks on a Raspberry Pi 5 and has had
+> one 40 s headless run on the R36 Ultra (a short track and a 2:08 h mix with
+> a jump, no out-of-memory kill). Its audio outputs, stick lights and
+> multiplayer have not been tried there yet: the device results below come
+> from the earlier builds.
 >
 > **Tested only on the Anbernic R36 Ultra**, running the arkos4clone 20261202
 > test image (Linux 7.3.7); see [Installing on the R36 Ultra](#installing-on-the-r36-ultra).
