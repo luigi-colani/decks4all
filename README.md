@@ -25,11 +25,13 @@ A single- or double-deck DJ player written in C11 on SDL2.
 > discovery, the Wi-Fi hotspot, the client headphone cue and local grid
 > preview, the tabbed settings) are included; see
 > [What the merge with 1.6.1 changed](#what-the-merge-with-161-changed).
-> The 1.6.1-based build has passed the checks on a Raspberry Pi 5 and has had
-> one 40 s headless run on the R36 Ultra (a short track and a 2:08 h mix with
-> a jump, no out-of-memory kill). Its audio outputs, stick lights and
-> multiplayer have not been tried there yet: the device results below come
-> from the earlier builds.
+> The 1.6.1-based build has passed the checks on a Raspberry Pi 5. On the R36
+> Ultra it has had a 40 s headless run (a short track and a 2:08 h mix with a
+> jump, no out-of-memory kill), and playback through two USB audio interfaces
+> and over Bluetooth, all on one
+> [USB 2.0 hub](#5-usb-hub-on-the-otg-port), has been tested. Its stick
+> lights and multiplayer have not been tried there yet, and the
+> measurements below come from the earlier builds.
 >
 > **Tested only on the Anbernic R36 Ultra**, running the arkos4clone 20261202
 > test image (Linux 7.3.7); see [Installing on the R36 Ultra](#installing-on-the-r36-ultra).
@@ -719,8 +721,8 @@ otherwise.
   PortMaster preinstalled.
 - **Bluetooth with a USB dongle:** the RK915 is a Wi-Fi-only chip and the
   R36 Ultra has no other radio. The image ships BlueZ 5.82 and the `btusb`
-  and `btrtl` drivers with Realtek firmware (RTL8761B/BU sticks should work,
-  untested); a Belkin stick (Broadcom BCM2045, Bluetooth 2.0, no Low Energy)
+  and `btrtl` drivers with Realtek firmware (an RTL8761BU stick, USB ID
+  `0bda:a729`, works); a Belkin stick (Broadcom BCM2045, Bluetooth 2.0, no Low Energy)
   on the OTG port was detected and scanned. ArkOS has no pairing menu
   (EmulationStation only has "Show Bluetooth icon", RetroArch is built
   without a Bluetooth driver); this fork adds one, installed from the
@@ -848,6 +850,36 @@ The status line underneath should read about 19 ms buffer, a drift of a
 few hundred ppm, and 0 dropouts. If you run decks4all over SSH outside
 EmulationStation, stop it first (`sudo systemctl stop emulationstation`):
 in its menus it keeps the internal codec's PCM device open.
+
+### 5. USB hub on the OTG port
+
+The OTG port takes a USB hub, so several devices can be connected at once.
+
+- **Tested:** a USB 2.0 hub with a VIA Labs chip (`2109:2813`) carrying two
+  KM-HIFI-384KHZ audio interfaces (`06cb:1594`) and a Realtek RTL8761BU
+  Bluetooth stick (`0bda:a729`). decks4all played through both interfaces
+  and over Bluetooth. Both interfaces also played silence at 44.1 kHz for
+  25 s during a Bluetooth scan without an underrun, and all three devices
+  came back after a short standby.
+- **Not working:** a Selore SEUC4308 (USB-C hub with 10 Gbit/s USB, video and
+  100 W charging pass-through). The port saw it for a moment, then it was
+  gone. The cause is not known. A plain USB 2.0 hub is the better choice.
+- **Keep hubs awake:** the kernel suspends an empty hub, and on this port
+  devices plugged into it then go unnoticed. This udev rule prevents that:
+
+  ```bash
+  echo 'ACTION=="add|change", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{bDeviceClass}=="09", TEST=="power/control", ATTR{power/control}="on"' | sudo tee /etc/udev/rules.d/90-usb-hub-awake.rules
+  sudo udevadm control --reload
+  sudo udevadm trigger --action=add --subsystem-match=usb
+  ```
+
+  Without it, plug the devices into the hub before connecting the hub. A new
+  OS image needs the rule again.
+- **Two interfaces of the same model** have the same name except for the
+  "(2)" SDL adds, so they can swap places after a restart or a replug:
+  check which one is the master. decks4all ignores that number when it looks
+  for an output that came back, so with two of the same model it may pick
+  the wrong one or not reopen it (from the code, not tested).
 
 ## What it does
 
