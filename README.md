@@ -29,8 +29,8 @@ A single- or double-deck DJ player written in C11 on SDL2.
 > Ultra it has had a 40 s headless run (a short track and a 2:08 h mix with a
 > jump, no out-of-memory kill), and playback through two USB audio interfaces
 > and over Bluetooth, all on one
-> [USB 2.0 hub](#5-usb-hub-on-the-otg-port), has been tested. Its stick
-> lights and multiplayer have not been tried there yet, and the
+> [USB 2.0 hub](#5-usb-hub-on-the-otg-port), has been tested. The stick
+> lights work there too. Multiplayer has not been tried there yet, and the
 > measurements below come from the earlier builds.
 >
 > **Tested only on the Anbernic R36 Ultra**, running the arkos4clone 20261202
@@ -551,6 +551,12 @@ Stick lights
   line) if it cannot write. The launcher also notes the mode before the
   start and writes it back after decks4all ends, so a crash or a kill does
   not leave the rings lit. `OD2_LED_LOG=1` logs every change.
+- **Rings dark although a deck plays:** the LED controller can get stuck. It
+  happened once on the R36 Ultra: the driver took every mode and reported it
+  as current, but the rings stayed dark, also when the mode file was written
+  by hand. Shutting the device down with the charger and the USB hub
+  unplugged, waiting about 30 s and starting it again brought them back. The
+  cause is not known (the device had been in standby shortly before).
 - **Tests:** `test/sticklight_test.c` (the picker: priorities, black and
   off, master and ties, blink, flash, time left),
   `test/sticklight_settings.sh` (rows, defaults, saving, the page only with
