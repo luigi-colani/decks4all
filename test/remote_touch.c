@@ -57,6 +57,33 @@ static void controller(int side) {
     tap(HIT_ROW,1,side);
     Deck *d=&remote_decks[side];
     WAIT_FOR(!g_ui.browser && deck_ready(d) && d->track->wave_cols>0);
+    if (g_set.single==2 || (g_set.single==3 && side==1)) {
+        int local_deck=assigned_deck_b();
+        WAIT_FOR(g_eng.deck[local_deck].track);
+        assert(strstr(g_eng.deck[local_deck].track->path,"/remote/") != NULL);
+        g_eng.pfl[local_deck]=1;
+        deck_play(&g_eng.deck[local_deck]);
+        float master[480*2];
+        engine_render(master,480);
+        const float *cue=engine_cue_buffer();
+        double master_level=0, cue_level=0;
+        for (int i=0;i<480*2;i++) { master_level+=fabs(master[i]); cue_level+=fabs(cue[i]); }
+        /* On the library-sharing client, the stereo device output is the
+         * local headphone cue bus; the host remains the master renderer. */
+        assert(master_level > 0.001 && cue_level > 0.001);
+        g_ui.browser=1; g_ui.sel=1; browser_press(B_L2);
+        assert(g_ed.open && !g_ed.remote && g_ed.t && local_grid_preview);
+        int editor_was_playing=g_eng.ed_playing;
+        press(B_START); release(B_START);
+        assert(g_ed.open && !g_ed.remote && g_eng.ed_playing != editor_was_playing);
+        float preview_out[480*2];
+        engine_render(preview_out,480);
+        cue=engine_cue_buffer(); cue_level=0; master_level=0;
+        for (int i=0;i<480*2;i++) { master_level+=fabs(preview_out[i]); cue_level+=fabs(cue[i]); }
+        assert(master_level > 0.001 && cue_level > 0.001);
+        editor_toggle_play();
+        editor_close(); local_grid_preview=0; g_ui.browser=0;
+    }
     assert(!remote_decks[!side].track);
     screenshot("wave.png");
     int y=0, slot=layout_single_deck()?0:side;
@@ -101,7 +128,19 @@ int main(int argc,char **argv) {
     load_settings();
     g_ui.zoom=6;
     g_set.single=layout;
-    g_set.wifi_topology=g_touch?side+2:1;
+    if (layout==2) {
+        /* Legacy two-device single-deck multiplayer with library sharing:
+         * topology stays 0, device A (role 0) is the implicit host, device B
+         * (role 1) is the remote controller. This is the path that broke in
+         * 1.5.8 when serve_cache() started reading per-client snapshots that
+         * were never seeded outside the three-device host loop. */
+        g_set.sharing=3;
+        g_set.wifi_topology=0;
+        g_set.role=g_touch?side:0;
+    } else {
+        g_set.wifi_topology=g_touch?side+2:1;
+        configure_host_layout();
+    }
     configure_host_layout();
     map_single=layout_single_deck();
     ui_apply_look(); mapping_load(g_data);
@@ -109,9 +148,22 @@ int main(int argc,char **argv) {
     g_ui.browser=1;
     link_change(3,1);
     assert(link_active());
-    int status=0;
+    int status=0, host_deck_b_loaded=0;
     if (!pid) controller(side);
-    else while(waitpid(pid,&status,WNOHANG)==0) pump();
+    else {
+        while(waitpid(pid,&status,WNOHANG)==0) {
+            pump();
+            if (layout==2 && g_eng.deck[1].track) host_deck_b_loaded=1;
+        }
+        if (layout==2) {
+            /* The host must retain the loaded Deck B locally: its UI preview
+             * cannot use peer_guide because the controller sends library rows
+             * in that packet slot. */
+            assert(host_deck_b_loaded || g_eng.deck[1].track);
+            g_ui.browser=0;
+            screenshot("host-deck-b.png");
+        }
+    }
     link_stop();
     library_close();
     engine_close();

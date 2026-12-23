@@ -1,4 +1,4 @@
-# decks4all — 1.3 alpha 2
+# decks4all — 1.6.1
 
 One or two decks with WiFi control/library sync. Runs on PortMaster handhelds
 and on Windows, macOS and Linux computers (see *On a computer*).
@@ -86,7 +86,7 @@ Local transport is mapped to Deck A even on network player B.
 
 ## Split Deck audio routing
 
-On the computer or device playing the audio, open Settings → Audio routing.
+On the computer or device playing the audio, open Settings → AUDIO OUTPUTS.
 Use a double-deck layout for independent A and B playback.
 
 - **SPLIT DECK / 4 OUT** uses one interface. Select it, then change either
@@ -128,6 +128,37 @@ previewing because audio goes directly to that pair regardless of deck volume.
    possible gaps on packet loss and a transition when connecting or dropping
    a peer. Switching beat master keeps audio output on A. Check Audio gaps / drops on A for remote starvation and queue overflow.
    Counters reset when you reconnect. Monitor your audio on A during this test.
+
+## WiFi hotspot (no router)
+
+Two handhelds can connect directly without a router. One device creates a
+WiFi hotspot and the other joins it. decks4all's UDP broadcast discovery
+works automatically on the hotspot subnet.
+
+**On the HOST device** (the one with the music):
+
+Option A — automatic: add `D4A_HOTSPOT=1` to `pad.conf`. The launcher
+creates the hotspot before starting decks4all and tears it down on exit.
+
+Option B — manual: run the script from a terminal or SSH session:
+```
+./d4a-hotspot.sh start
+```
+
+The default network name is `Decks4All` with password `djset2026`.
+Customise with `D4A_HOTSPOT_SSID` and `D4A_HOTSPOT_PASS` in `pad.conf`.
+
+**On the OTHER device**: connect to the `Decks4All` WiFi network in your
+system settings, then start decks4all normally and select the matching role.
+
+**Requirements**: the host device needs `nmcli` (NetworkManager, used by
+ROCKNIX and ArkOS) or `connmanctl`. Not all WiFi chipsets support AP mode;
+if `d4a-hotspot.sh start` fails, your adapter may not support it.
+
+To stop the hotspot manually:
+```
+./d4a-hotspot.sh stop
+```
 
 ## DVS, XML and external beats
 
@@ -198,7 +229,7 @@ the playhead and a few seconds around every cue point, hot cue, memory cue,
 loop and slip position are decoded, so jumping to those is instant. A jump
 anywhere else keeps playing until the audio there is ready (a few
 milliseconds) and then lands where it would have been, in time. Settings >
-Audio cache sets it up:
+ADVANCED > Audio cache sets it up:
 
 - **Jump point pre-decode** (+-1..30 s): how much is kept around each jump point.
 - **Decoding window** (2:00 up to what the memory allows, 15 s steps):
@@ -567,7 +598,7 @@ both sides).
 - While all three bands sit at 0 dB the EQ is switched out and costs no CPU;
   the sound is exactly the same as without it.
 
-## Audio routing & headphone cue (Settings > Audio routing & headphone cue)
+## Audio routing & headphone cue (Settings > AUDIO OUTPUTS and CUE & HEADPHONES)
 - **Output mode**
   - **STEREO MASTER** -- one output, as before.
   - **SPLIT CUE** -- one jack + a stereo-to-two-mono splitter: left = master
@@ -583,7 +614,7 @@ both sides).
 - **Deck A / Deck B headphone cue** -- which decks you hear in the headphones
   (after the stick FX, before the channel fader). Also mappable to buttons.
 - **Headphone cue / master mix** -- what you hear while a deck cue is on
-  (cue only ... master only), **Headphone level** (1 % steps; hold LEFT or
+  (cue only ... master only), **Cue level** (1 % steps; hold LEFT or
   RIGHT and after half a second it keeps going, one step every 0.1 s),
   **Master channel** (stereo / mono).
 - **Master in headphones when no cue** (default **ON**, for the three
@@ -592,13 +623,13 @@ both sides).
   both decks); release both and the master comes back. The switch glides over
   20 ms, so it never clicks. **OFF**: the headphones stay silent until you cue.
 
-A deck in the headphones shows **HP CUE**. The bottom of the page shows the
-device that is actually in use and what the headphones are hearing right now
-(and `log.txt` has it too).
+A deck in the headphones shows **HP CUE**. A line at the bottom of both
+tabs shows the outputs that are really open, or the Bluetooth headphones and
+their delay (and `log.txt` has it too).
 
 ## Stick lights (R36 Ultra)
-The RGB rings around the sticks follow the set. Settings > **Stick lights**
-(only on devices with these rings) has a row per situation; LEFT / RIGHT
+The RGB rings around the sticks follow the set. Settings > APPEARANCE >
+**Stick lights** (only on devices with these rings) has a row per situation; LEFT / RIGHT
 picks **OFF** (ignored: the next situation down decides), **BLACK** (rings
 dark), a colour (red, green, blue, yellow, cyan, purple, white) or the
 rings' own **BREATHING** or **SCROLLING** animation. Both rings

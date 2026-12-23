@@ -1,26 +1,33 @@
-# decks4all 1.5.7 enhanced features fork (R36 ULTRA tested)
+# decks4all 1.6.1 enhanced features fork (R36 ULTRA tested)
+
+Use 1.6.1 on the host and controllers for client headphone cue and local
+grid preview in library sharing. See the [multiplayer setup](platform/ios/README.md#connect-to-a-mac-host).
 
 A single- or double-deck DJ player written in C11 on SDL2.
 
 > **This is a fork of [kimschultzdev/decks4all](https://github.com/kimschultzdev/decks4all),
-> based on upstream 1.5.7 (commit `156c02a`).** Its M4A (AAC and Apple
+> based on upstream 1.6.1 (commit `629266b`).** Its M4A (AAC and Apple
 > Lossless) playback, decoder hardening, damaged-file detection and
 > drift-compensated two-device headphone cue have been merged upstream. On
-> top of 1.5.7 the fork adds **long-track support** (DJ mixes of up to about
+> top of 1.6.1 the fork adds **long-track support** (DJ mixes of up to about
 > four hours on a 1 GB device: windowed decoding, gap-free jumps, low-res
 > backup audio, disc play and the *Audio cache* settings page), which is
 > proposed upstream as
-> [#22](https://github.com/kimschultzdev/decks4all/pull/22),
 > [#23](https://github.com/kimschultzdev/decks4all/pull/23) and
-> [#24](https://github.com/kimschultzdev/decks4all/pull/24); see
+> [#24](https://github.com/kimschultzdev/decks4all/pull/24)
+> ([#22](https://github.com/kimschultzdev/decks4all/pull/22), the analysis
+> cache for long tracks, is merged). **Bluetooth output** and **stick
+> lights** are only in this fork; see
 > [Specific features of this fork](#specific-features-of-this-fork).
 >
-> Upstream's 1.5.6 and 1.5.7 additions (FN layer hot cues, the shared
-> browser for controllers, touch controls, Bonjour discovery) are included
-> unchanged. Of them, this fork has only run upstream's own checks; on the
-> R36 Ultra the 1.5.7-based build has had one 2-minute headless run (library
-> scan, a long mix with jumps and a loop, the browser), not a test of the
-> new controller, touch or FN layer features.
+> Upstream's additions from 1.5.6 to 1.6.1 (FN layer hot cues, the shared
+> browser with independent browsing per controller, touch controls, Bonjour
+> discovery, the Wi-Fi hotspot, the client headphone cue and local grid
+> preview, the tabbed settings) are included; see
+> [What the merge with 1.6.1 changed](#what-the-merge-with-161-changed).
+> The 1.6.1-based build has passed the checks on a Raspberry Pi 5, but has
+> **not run on the R36 Ultra yet**: the device results below come from the
+> earlier builds.
 >
 > **Tested only on the Anbernic R36 Ultra**, running the arkos4clone 20261202
 > test image (Linux 7.3.7); see [Installing on the R36 Ultra](#installing-on-the-r36-ultra).
@@ -88,12 +95,31 @@ as technical documentation. Each commit message records its own test
 results. [`THIRD_PARTY.md`](THIRD_PARTY.md) documents every change made to
 the vendored libraries.
 
+### What the merge with 1.6.1 changed
+
+Upstream 1.6 replaced the settings submenus with 13 tabs (L1 / R1). The
+fork's settings moved with them:
+
+- **Audio cache** is a page in the ADVANCED tab, **Stick lights** one in the
+  APPEARANCE tab (only where the LED rings exist). BLUETOOTH is among the
+  devices in AUDIO OUTPUTS.
+- **Cue level** (CUE & HEADPHONES) keeps its 1 % steps and the timed repeat
+  while held (`test/cue_level.sh` covers the tab).
+- The old routing page had a status panel, which the tabs do not. One line in
+  the help panel of AUDIO OUTPUTS and CUE & HEADPHONES now says what is
+  really open: the Bluetooth state and its whole delay, else the master and
+  headphone outputs with drift and dropouts.
+- **Library client:** upstream plays a controller's cue copy in stereo on the
+  headphone device. The fork's checks for outputs that come back follow that
+  routing, and leave the outputs alone while the link is up, because
+  reopening them ends it. Not tested with real devices.
+
 ### Long tracks: windowed decoding and the Audio cache
 
 Developed on the branch `long-tracks` and merged into this fork's `main`.
-Proposed upstream in three pull requests on top of 1.5.7:
+Proposed upstream in three pull requests:
 [#22](https://github.com/kimschultzdev/decks4all/pull/22) (caching the
-analysis of tracks over 50 minutes),
+analysis of tracks over 50 minutes; merged 2026-12-18),
 [#23](https://github.com/kimschultzdev/decks4all/pull/23) (exact seeking)
 and [#24](https://github.com/kimschultzdev/decks4all/pull/24) (everything
 else, depends on the other two).
@@ -168,8 +194,10 @@ again.
     from the file size alone (as 16-bit stereo at 44.1 kHz).
   - **Controllers** (two-player Wi-Fi) show the host's yellow rows: the
     host sends the remote library flag `RL_DISCPLAY` (32; 1.5.7 took 16 for
-    `RL_NEW`), worked out from the host's memory and window, and sends the
-    rows again when its window changes.
+    `RL_NEW`), worked out from the host's memory and window. Since 1.5.8
+    each controller has a library view of its own, so the flag is set when
+    that view is read, and worked out again 0.3 s after the last change of
+    the host's window; the rows are sent again only if a flag changed.
 
 - **Memory guard:** every 2 s, and whenever a deck gets a track, the
   windows are fitted into the free memory (160 MB reserve). Only decks that
@@ -247,7 +275,7 @@ The whole folder can be deleted while decks4all is not running; everything
 in it is rebuilt. Hot cues (`.cues`), grid edits (`.grid`) and gain
 settings (`.gain`) are kept in the same folder and would be lost with it.
 
-#### Settings > Audio cache
+#### Settings > ADVANCED > Audio cache
 
 | Row                   | Values                                           | Default        |
 | --------------------- | ------------------------------------------------ | -------------- |
@@ -371,7 +399,7 @@ on Linux systems with bare ALSA such as the R36 Ultra (`src/btout.c`).
   device SDL does not list. On macOS, Windows and Linux with PulseAudio or
   PipeWire the system lists paired Bluetooth devices as ordinary outputs,
   so nothing changes there and no extra entry appears.
-- **Choosing it:** Settings > Audio routing offers **BLUETOOTH** after the
+- **Choosing it:** Settings > AUDIO OUTPUTS offers **BLUETOOTH** after the
   other devices, for the master, the headphone cue (TWO DEVICES) or a
   deck output. It appears on Linux only, and only when bluez-alsa is
   installed (its ALSA config `20-bluealsa.conf`). The app opens it through
@@ -459,7 +487,8 @@ on Linux systems with bare ALSA such as the R36 Ultra (`src/btout.c`).
 ### Stick lights
 
 The R36 Ultra has RGB LED rings around both sticks. decks4all drives them
-from the set (`src/sticklight.c`), configured in Settings > Stick lights
+from the set (`src/sticklight.c`), configured in Settings > APPEARANCE >
+Stick lights
 (how to use it: [`CONTROLS.md`](port/decks4all/CONTROLS.md)).
 
 - **What the hardware allows** (measured on dArkOS4Clone 20261202; the
@@ -606,7 +635,7 @@ from the set (`src/sticklight.c`), configured in Settings > Stick lights
   - The headphone device opens with 256-frame blocks; the master keeps its
     period. That cuts the USB DAC's own buffering from 52 to 19 ms.
 
-- **Master / headphone sync** (Settings > Audio routing): delays the master
+- **Master / cue timing offset** (Settings > CUE & HEADPHONES): delays the master
   or the headphones by up to +/- 400 ms in 2 ms steps (150 ms before the
   Bluetooth output: wireless headphones lag far more than a USB DAC).
 
@@ -732,7 +761,7 @@ otherwise.
     the watchdog resets a stuck adapter and calls known headphones back
     while none are connected; `sudo bt-reset` resets by hand, `bt-reset
     check` tells whether the adapter answers.
-  - In decks4all pick **BLUETOOTH** in Settings > Audio routing (see
+  - In decks4all pick **BLUETOOTH** in Settings > AUDIO OUTPUTS (see
     [Bluetooth output](#bluetooth-output)). The delay (typically 150-250 ms
     with SBC) makes it a poor cueing output unless the master is delayed to
     match.
@@ -756,7 +785,7 @@ otherwise.
 ### 2. decks4all
 
 - **Build** on a Linux host with `aarch64-linux-gnu-gcc` (or `zig`):
-  `make port`. It produces `dist/decks4all-1.5.7-PortMaster.zip`. The
+  `make port`. It produces `dist/decks4all-1.6.1-PortMaster.zip`. The
   upstream release links further down predate 1.5 and do **not** contain
   the features above.
 - **Install:** extract the ZIP into `/roms/ports/` (over SSH/SFTP, Samba, or
@@ -800,7 +829,8 @@ otherwise.
 
 ### 4. Two-device routing
 
-In decks4all, open **Settings > Audio routing & headphone cue**:
+In decks4all, open **Settings > AUDIO OUTPUTS** (levels and timing are in the
+next tab, **CUE & HEADPHONES**):
 
 1. **Output mode:** TWO DEVICES.
 2. **Master output:** the internal codec,
@@ -864,7 +894,7 @@ The links below lead to **upstream** releases, which do not contain this
 fork's features. For the R36 Ultra, build from source; see
 [Installing on the R36 Ultra](#installing-on-the-r36-ultra).
 
-The [release archive](https://github.com/kimschultzdev/decks4all/releases) contains published versions. For a local 1.5.7 build, use the matching files in the release folder.
+The [release archive](https://github.com/kimschultzdev/decks4all/releases) contains published versions. For a local 1.6.1 build, use the matching files in the release folder.
 
 | Platform | Package | How to start |
 |---|---|---|
@@ -898,13 +928,14 @@ Quick start:
     sudo apt install build-essential libsdl2-dev
     make host && ./build/decks4all.host ~/Music
 
-`make checks` runs every test. Two upstream tests need a note: on a
+`make checks` runs every test. Three upstream tests need a note: on a
 machine with a decimal-comma locale (for example German), run them with
 `LC_ALL=C`, or `test/touch.sh` fails because its awk reads `10.230` as 10;
 and `test/features.sh` fails on upstream as well since `2dc1fc8`, because
 its key-shift position check expects 8.0 s while the tone track now starts
 at its first beat (0.27 s). The pitch checks after it pass when run by
-hand.
+hand. `test/sync_test.sh` does not compile on upstream 1.6.1 either: its
+stub of `remote_grid_open` still has the signature from before 1.5.8.
 
 ## Licence
 

@@ -7,9 +7,10 @@ export LC_ALL=C
 mkdir -p build
 base=$(mktemp -d build/cue-level.XXXXXX)
 mkdir "$base/data" "$base/music"
+where="0:sub=2,0:subsel=6"          # the routing page; below: the CUE & HEADPHONES tab
 run() {   # run <script> <log name>
   env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy OD2_TEST=1 OD2_PACE=1 OD2_DATA="$base/data" OD2_MUSIC="$base/music" \
-    OD2_SECONDS=3 OD2_SCRIPT="0:stickAx=0,0:settings=1,0:sub=2,0:subsel=6,$1,2.6:press=B,2.6:release=B" build/decks4all.host >"$base/$2.log" 2>&1
+    OD2_SECONDS=3 OD2_SCRIPT="0:stickAx=0,0:settings=1,$where,$1,2.6:press=B,2.6:release=B" build/decks4all.host >"$base/$2.log" 2>&1
 }
 level() {  # level <start> <script> <expected> <what>
   printf 'out_mode = 0\ncue_level = %s\n' "$1" > "$base/data/settings.conf"
@@ -24,5 +25,9 @@ level 50 "1:press=LEFT,1.05:release=LEFT" 49 tap-down
 level 50 "1:press=RIGHT,2.05:release=RIGHT" 57 hold-up
 level 50 "1:press=LEFT,2.05:release=LEFT" 43 hold-down
 level 99 "1:press=RIGHT,2.05:release=RIGHT" 100 top
+where="0:settab=2,0:setsel=3"
+level 50 "1:press=RIGHT,1.05:release=RIGHT" 51 tab-tap-up
+level 50 "1:press=RIGHT,2.05:release=RIGHT" 57 tab-hold-up
+level 50 "1:press=LEFT,2.05:release=LEFT" 43 tab-hold-down
 echo "cue_level: ok"
 rm -rf "$base"

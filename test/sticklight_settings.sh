@@ -41,12 +41,12 @@ for kv in "led_on 1" "led_a_play 4" "led_b_play 2" \
 done
 # out-of-range values are clamped
 page 'led_idle = 42\nled_end = -3\n' 0 DOWN clamp; check led_idle 10 clamp; check led_end 0 clamp
-# the Stick lights row is the 5th of the list (after Audio routing) only with the LED file
+# the Stick lights row is the 5th of the APPEARANCE tab (11) only with the LED file
 printf '' > "$base/data/settings.conf"
-run "$base/led" "0:setsel=4,0.2:press=A,0.3:release=A,0.4:press=RIGHT,0.5:release=RIGHT" row
+run "$base/led" "0:settab=11,0:setsel=4,0.2:press=A,0.3:release=A,0.4:press=RIGHT,0.5:release=RIGHT" row
 check led_on 0 row
 printf '' > "$base/data/settings.conf"
-run "$base/missing" "0:setsel=4,0.2:press=A,0.3:release=A,0.4:press=RIGHT,0.5:release=RIGHT" no-led
+run "$base/missing" "0:settab=11,0:setsel=4,0.2:press=A,0.3:release=A,0.4:press=RIGHT,0.5:release=RIGHT" no-led
 check led_on 1 no-led
 if grep -q "] sticklight:" "$base/no-led.log"; then echo "sticklight_settings: no-led: the log mentions sticklight"; exit 1; fi
 echo "sticklight_settings: ok"

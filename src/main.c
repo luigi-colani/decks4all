@@ -110,6 +110,8 @@ int g_touch = 1;
 int g_touch;
 #endif
 static int g_pad_native;                   /* raw joystick indices (ROCKNIX map / pad.conf) */
+static int local_grid_preview;
+int editor_local_preview_active(void) { return local_grid_preview; }
 static int pad_native(void) {
     const char *p = getenv("OD2_PAD");
     if (p && !strcmp(p, "native")) return 1;
@@ -233,31 +235,50 @@ static void load_to(int k) {
     ui_toast("DECK %c: %s", 'A' + k, e->title);
 }
 static void service_remote_library_request(void) {
-    if (g_set.sharing != 3 || remote_library_client()) return;
-    int tab=link_take_tab_request();
-    if (tab>=0) {
-        if (g_bd.open || g_bd.move>=0) return;
-        browser_tab(tab);
+    if (g_set.sharing != 3) return;
+    if (remote_library_client()) {
+        char path[1024]; int dk=-1;
+        if(remote_copy_take(path,sizeof path,&dk) && dk>=0 && dk<2) {
+            Track *t=track_load(path,g_eng.rate,g_cache,1);
+            if (t) {
+                deck_load(&g_eng.deck[dk],t);
+                g_pending_cue[dk]=1;
+                ui_toast("CUE COPY: %s",path);
+            }
+        }
         return;
     }
+    /* tab changes are now handled directly in receive_controls via
+     * client_lib_tab, so link_take_tab_request is no longer polled here. */
     int ix=link_remote_library_take_request(); if (ix<0) return;
-    if(ix>=g_lib.n) return;
-    if(g_lib.e[ix].kind!=LIB_TRACK) {
-        char dir[1024];
-        snprintf(dir,sizeof dir,"%s",g_lib.e[ix].path);
-        if (!strcmp(dir, VROOT_NEW)) return;           /* making a playlist needs the host's keyboard */
-        if (library_view()==VIEW_FAV && !is_virtual(dir))
-            snprintf(g_ui.fav_base,sizeof g_ui.fav_base,"%s",dir);
-        browse_to(dir,NULL);
+    int owner=link_remote_library_request_client();
+    if (owner<0 || owner>1) return;
+    if(ix>=client_lib_count(owner)) return;
+    const RemoteLibEntry *re=client_lib_entry(owner,ix);
+    const char *path=client_lib_path(owner,ix);
+    if(!re || !path) return;
+    if(re->kind!=LIB_TRACK) {
+        if (!strcmp(path, VROOT_NEW)) return;           /* making a playlist needs the host's keyboard */
+        client_lib_navigate(owner,path);
         return;
     }
-    int saved=g_ui.sel, browser=g_ui.browser;
-    g_ui.sel=ix; load_to(link_remote_library_request_deck());
-    g_ui.sel=saved; g_ui.browser=browser;
+    /* load the requested track onto the target deck */
+    int dk=link_remote_library_request_deck();
+    Deck *d=&g_eng.deck[dk];
+    if (d->playing) return;
+    Track *t=track_load(path,g_eng.rate,g_cache,1);
+    if (t) {
+        deck_load(d,t);
+        g_pending_cue[dk]=1;
+        char title[96]; snprintf(title,sizeof title,"%.95s",re->title);
+        ui_toast("DECK %c: %s",'A'+dk,title);
+    }
 }
-void remote_grid_open(int row) {
-    if (!library_host() || row<0 || row>=g_lib.n || g_lib.e[row].kind!=LIB_TRACK) return;
-    editor_open(g_lib.e[row].path,g_cache);
+const char *od2_music_dir(void) { return g_music; }
+void remote_grid_open(const char *path) {
+    if (!serves_library() || !path) return;
+    editor_open(path,g_cache);
+    g_ed.remote=1;
 }
 
 static int list_view(void) { int v = library_view(); return v == VIEW_PL || v == VIEW_PREP || v == VIEW_HIST; }
@@ -745,8 +766,15 @@ static void browser_press(int b) {
         else if (b == B_R1) g_ui.sel+=ui_browser_rows();
         else if (b == B_L2 && g_ui.sel>=0 && g_ui.sel<n &&
                  link_remote_library_entry(g_ui.sel)->kind==LIB_TRACK) {
-            link_remote_command(LINK_CMD_GRID_OPEN,(float)g_ui.sel);
-            ui_toast("OPENING HOST GRID EDITOR");
+            int local_deck=assigned_deck_b();
+            if (layout_single_multiplayer() && assigned_deck_b() && g_eng.deck[local_deck].track) {
+                editor_open(g_eng.deck[local_deck].track->path,g_lib.cache);
+                local_grid_preview = g_ed.open;
+                ui_toast("OPENING LOCAL CUE GRID PREVIEW");
+            } else {
+                link_remote_command(LINK_CMD_GRID_OPEN,(float)g_ui.sel);
+                ui_toast("OPENING HOST GRID EDITOR");
+            }
         }
         else if (b==B_LEFT && n && link_remote_library_entry(0)->kind==LIB_UP)
             link_remote_library_request(0,assigned_deck_b());
@@ -1022,6 +1050,12 @@ static void settings_press(int b) {
         return;
     }
     switch (b) {
+    case B_L1:
+        g_ui.set_tab = (g_ui.set_tab + settings_tab_count() - 1) % settings_tab_count();
+        g_ui.set_sel = g_ui.set_scroll = 0; break;
+    case B_R1:
+        g_ui.set_tab = (g_ui.set_tab + 1) % settings_tab_count();
+        g_ui.set_sel = g_ui.set_scroll = 0; break;
     case B_UP:    g_ui.set_sel = (g_ui.set_sel + settings_visible_count() - 1) % settings_visible_count(); break;
     case B_DOWN:  g_ui.set_sel = (g_ui.set_sel + 1) % settings_visible_count(); break;
     case B_LEFT:  settings_change(settings_row_at(g_ui.set_sel), -1); break;
@@ -1032,7 +1066,6 @@ static void settings_press(int b) {
 
 /* ---- grid editor input ---------------------------------------------------- */
 static const float ED_ZOOMS[] = { 1, 2, 4, 8, 16 };
-
 static void editor_bpm_step(double d) {
     Track *t = g_ed.t; if (!t) return;
     double b = t->bpm > 0 && atomic_load(&t->analysed) == 1 ? t->bpm : 120;
@@ -1040,7 +1073,7 @@ static void editor_bpm_step(double d) {
 }
 
 static void editor_press(int b) {
-    if (remote_library_client()) {
+    if (remote_library_client() && !local_grid_preview) {
         if (g_held[B_START] && b != B_START) {
             int slot=mapping_hotcue_slot(LAYER_START,b);
             if (slot>=0) {
@@ -1096,7 +1129,7 @@ static void editor_press(int b) {
     }
     switch (b) {
     case B_START: editor_toggle_play(); break;
-    case B_B:     editor_close(); break;
+    case B_B:     editor_close(); local_grid_preview=0; break;
     case B_A:     editor_set_downbeat(); ui_toast("BEAT 1 HERE"); break;
     case B_Y:     editor_beat_here(); ui_toast("BEAT ON THE PLAYHEAD"); break;
     case B_X:     g_eng.ed_metro = !g_eng.ed_metro; ui_toast("METRONOME %s", g_eng.ed_metro ? "ON" : "OFF"); break;
@@ -1111,7 +1144,7 @@ static void editor_press(int b) {
     }
 }
 void remote_grid_button(int encoded) {
-    if (!library_host() || !g_ed.open) return;
+    if (!serves_library() || !g_ed.open) return;
     int b=encoded&255;
     if (b<0 || b>=B_COUNT) return;
     int sel=g_held[B_SELECT], start=g_held[B_START];
@@ -1122,7 +1155,7 @@ void remote_grid_button(int encoded) {
 
 /* held buttons repeat, getting faster; sticks scrub */
 static void editor_continuous(float dt, const float *st) {
-    if (remote_library_client()) {
+    if (remote_library_client() && !local_grid_preview) {
         Uint32 now=SDL_GetTicks();
         for(int b=B_UP;b<=B_RIGHT;b++)
             if(g_held[b] && now-g_down_at[b]>300 && now-g_repeat_at[b]>90) {
@@ -1295,7 +1328,7 @@ static void press(int b) {
          * toggle preview on START-down: wait until release so a held START can
          * expose and edit the hotcue layer. */
         if (b == B_START && !g_held[B_SELECT]) {
-            g_start_armed = 1; g_start_used = 0; g_ui.start_held = 1; return;
+            g_start_armed = 1; g_start_used = 0; return;
         }
         editor_press(b); return;
     }
@@ -1324,7 +1357,7 @@ static void release(int b) {
     g_held[b] = 0; g_ui.pad_held[b] = 0;
     if (g_hc_btn[b]) { g_hc_btn[b] = 0; return; }
     if (g_ed.open && b != B_START && g_editor_hot_pending[b]) {
-        if (remote_library_client()) link_remote_command(
+        if (remote_library_client() && !local_grid_preview) link_remote_command(
             SDL_GetTicks()-g_down_at[b]>=650 ? LINK_CMD_GRID_HOT_DELETE:LINK_CMD_GRID_HOT_SET,
             (float)g_editor_hot_slot[b]);
         else if (!g_editor_hot_deleted[b]) editor_hotcue(g_editor_hot_slot[b]);
@@ -1346,7 +1379,7 @@ static void release(int b) {
         g_ui.start_held = 0;
         if (!g_start_used && !g_ui.settings && (!g_ui.browser || g_ed.open)) {   /* the editor opens over the browser */
             if (g_ed.open) {
-                if(remote_library_client()) link_remote_command(LINK_CMD_GRID_BUTTON,B_START);
+                if(remote_library_client() && !local_grid_preview) link_remote_command(LINK_CMD_GRID_BUTTON,B_START);
                 else editor_toggle_play();
             }
             else mapping_pad_press(B_START, LAYER_PLAIN), mapping_pad_release(B_START);
@@ -1458,6 +1491,19 @@ static void wave_cancel(void) {
 }
 
 /* continuous controls, every frame */
+/* Headphone level, 1 % steps: held LEFT / RIGHT, one step every 100 ms after
+ * 500 ms -- on a schedule, so the pace does not drift with the frame rate.
+ * Returns 1 when b is one of the two (no other repeat applies then). */
+static int cue_level_hold(int b, Uint32 now) {
+    if (b != B_LEFT && b != B_RIGHT) return 0;
+    if (!g_held[b] || now - g_down_at[b] < 500) return 1;
+    if (g_repeat_at[b] == g_down_at[b]) g_repeat_at[b] = g_down_at[b] + 400;   /* first step at 500 ms */
+    if ((int32_t)(now - g_repeat_at[b]) < 100) return 1;
+    g_repeat_at[b] += 100;
+    audio_row_change(6, b == B_LEFT ? -1 : 1);
+    return 1;
+}
+
 static void continuous(float dt) {
     Uint32 now = SDL_GetTicks();
     float st[4] = { axis(0), axis(1), axis(2), axis(3) };
@@ -1465,7 +1511,27 @@ static void continuous(float dt) {
     for (int k = 0; k < 2; k++) {
         Deck *d = &g_eng.deck[k];
         int dragging = drags[k].active && wave_active(k);
-        if (k && layout_single_deck()) { d->jog = 0; continue; }
+        if (k && layout_single_deck()) {
+            /* Two-device library sharing: the host's UI is single-deck
+             * (deck A), but deck B still runs its audio and is driven by the
+             * remote controller. There are no local controls for deck B, so
+             * apply the controller's jog and FX (link_sticks) and skip the
+             * local stick handling. */
+            if (serves_library()) {
+                float tg[2] = {0, 0}, jog = 0;
+                link_sticks(k, &jog, tg);
+                d->jog = jog;
+                float a = dt * 18; if (a > 1) a = 1;
+                for (int i = 0; i < 2; i++) {
+                    d->fx_amt[i] += (tg[i] - d->fx_amt[i]) * a;
+                    if (d->fx_amt[i] < 0.002f) d->fx_amt[i] = 0;
+                }
+                d->filter = d->fx_amt[0] - d->fx_amt[1];
+            } else {
+                d->jog = 0;
+            }
+            continue;
+        }
         float x = st[k * 2], y = st[k * 2 + 1];
         float ftarget = 0;                             /* stick FX: + up effect, - down effect */
         if (g_stick_used[k]) {                         /* a gesture was made: wait for the centre */
@@ -1546,17 +1612,7 @@ static void continuous(float dt) {
         if (g_ui.map_wait && SDL_GetTicks() > g_ui.map_wait_until) { g_ui.map_wait = 0; ui_toast("No button pressed -- nothing changed"); }
         if (!g_ui.map_wait && mapping_midi_learning() <= 0)
             for (int b = B_UP; b <= B_RIGHT; b++) {
-                /* Headphone level (routing row 6), 1 % steps: held, one step
-                 * every 100 ms after 500 ms -- on a schedule, so the pace
-                 * does not drift with the frame rate */
-                if (g_ui.sub == 2 && g_ui.sub_sel == 6 && (b == B_LEFT || b == B_RIGHT)) {
-                    if (!g_held[b] || now - g_down_at[b] < 500) continue;
-                    if (g_repeat_at[b] == g_down_at[b]) g_repeat_at[b] = g_down_at[b] + 400;   /* first step at 500 ms */
-                    if ((int32_t)(now - g_repeat_at[b]) < 100) continue;
-                    g_repeat_at[b] += 100;
-                    audio_row_change(6, b == B_LEFT ? -1 : 1);
-                    continue;
-                }
+                if (g_ui.sub == 2 && g_ui.sub_sel == 6 && cue_level_hold(b, now)) continue;
                 if (g_held[b] && now - g_down_at[b] > 350 && now - g_repeat_at[b] > 90) {
                     g_repeat_at[b] = now;
                     int n = g_ui.sub == 1 ? NACT : g_ui.sub == 4 ? NGAINROWS : g_ui.sub == 5 ? NSTEMROWS : g_ui.sub == 6 ? NLAYOUTROWS : g_ui.sub == 7 ? LINK_ROWS : g_ui.sub == 8 ? DVS_ROWS : g_ui.sub == 9 ? NACACHEROWS : g_ui.sub == 10 ? NSTICKROWS : audio_row_count();
@@ -1569,7 +1625,8 @@ static void continuous(float dt) {
             }
     } else if (g_ui.settings) {
         for (int b = B_UP; b <= B_RIGHT; b++)
-            if (g_held[b] && now - g_down_at[b] > 350 && now - g_repeat_at[b] > 120) {
+            if (settings_is_cue_level(settings_row_at(g_ui.set_sel)) && cue_level_hold(b, now)) continue;
+            else if (g_held[b] && now - g_down_at[b] > 350 && now - g_repeat_at[b] > 120) {
                 g_repeat_at[b] = now;
                 /* set_sel is a display-row index.  The visible list is a
                  * filtered/reordered projection of the setting enum, so it
@@ -1615,24 +1672,29 @@ static void continuous(float dt) {
     g_ui.start_held = g_held[B_START] && g_start_armed && !g_held[B_SELECT];
 }
 
+/* The outputs as they are really routed: a library client plays its cue copy
+ * in stereo on the headphone device (audio_apply_routing) and has no master. */
+static int out_mode_now(void) { return client_cue_routed() ? OUT_STEREO : g_set.out_mode; }
+static const char *master_dev_now(void) { return client_cue_routed() ? g_set.cue_dev : g_set.out_dev; }
+
 /* BLUETOOTH chosen as an output: watch bluealsa for headphones coming and
  * going (SDL reports neither) and reopen the outputs when they do */
 static int bt_routing(void) {
-    if (g_set.out_mode == OUT_DECK_TWO) return bt_is(g_set.deck_dev[0]) || bt_is(g_set.deck_dev[1]);
-    if (g_set.out_mode == OUT_DECK_QUAD) return bt_is(g_set.quad_dev);
-    return bt_is(g_set.out_dev) || (g_set.out_mode == OUT_TWO && bt_is(g_set.cue_dev));
+    if (out_mode_now() == OUT_DECK_TWO) return bt_is(g_set.deck_dev[0]) || bt_is(g_set.deck_dev[1]);
+    if (out_mode_now() == OUT_DECK_QUAD) return bt_is(g_set.quad_dev);
+    return bt_is(master_dev_now()) || (out_mode_now() == OUT_TWO && bt_is(g_set.cue_dev));
 }
 /* only the headphone output (TWO DEVICES) is BLUETOOTH: it opens and closes
  * on its own, the master never stops */
 static int bt_cue_only(void) {
-    return g_set.out_mode == OUT_TWO && bt_is(g_set.cue_dev) && !bt_is(g_set.out_dev);
+    return out_mode_now() == OUT_TWO && bt_is(g_set.cue_dev) && !bt_is(master_dev_now());
 }
 /* every output set to BLUETOOTH is open on it (as=1), or none is (as=0) */
 static int bt_outputs_are(int as) {
     int m = g_eng.dev && bt_is(g_eng.dev_name), c = g_eng.cue_dev && bt_is(g_eng.cue_name);
     if (!as) return !m && !c;
-    if (g_set.out_mode == OUT_DECK_TWO) return (!bt_is(g_set.deck_dev[0]) || m) && (!bt_is(g_set.deck_dev[1]) || c);
-    return (!bt_is(g_set.out_dev) || m) && (g_set.out_mode != OUT_TWO || !bt_is(g_set.cue_dev) || c);
+    if (out_mode_now() == OUT_DECK_TWO) return (!bt_is(g_set.deck_dev[0]) || m) && (!bt_is(g_set.deck_dev[1]) || c);
+    return (!bt_is(master_dev_now()) || m) && (out_mode_now() != OUT_TWO || !bt_is(g_set.cue_dev) || c);
 }
 static void bt_tick(void) {
     static double last_try;
@@ -1733,28 +1795,29 @@ static void audio_replug_tick(void) {
     static double next; static int failed;
     double now = now_seconds();
     if (now < next || g_eng.offline) return;
+    if (client_cue_routed() && link_active()) return;   /* reopening would end the link */
     next = now + (failed ? 10.0 : 2.0);
     const char *what = NULL;
-    if (g_set.out_mode == OUT_TWO && g_eng.dev && !g_eng.cue_dev && g_set.cue_dev[0] && !bt_is(g_set.cue_dev)
+    if (out_mode_now() == OUT_TWO && g_eng.dev && !g_eng.cue_dev && g_set.cue_dev[0] && !bt_is(g_set.cue_dev)
         && !audiodev_same(g_set.cue_dev, g_eng.dev_name) && listed(g_set.cue_dev)) {
         od2_log("audio: the headphone output is back: %s", g_set.cue_dev);
         if (engine_cue_open(g_set.cue_dev)) { usb_volume_full(g_set.cue_dev); ui_toast("AUDIO: headphones connected"); failed = 0; }
         else failed = 1;
         return;
     }
-    if (split_decks(g_set.out_mode)) {
-        if (!g_eng.dev && (g_set.out_mode == OUT_DECK_QUAD ? !g_set.quad_dev[0] || listed(g_set.quad_dev)
+    if (split_decks(out_mode_now())) {
+        if (!g_eng.dev && (out_mode_now() == OUT_DECK_QUAD ? !g_set.quad_dev[0] || listed(g_set.quad_dev)
                            : listed(g_set.deck_dev[0]) && listed(g_set.deck_dev[1]))) what = "the deck outputs";
-    } else if (g_set.out_dev[0] && !bt_is(g_set.out_dev) && !audiodev_same(g_eng.dev_name, g_set.out_dev) && listed(g_set.out_dev))
-        what = g_set.out_dev;
+    } else if (master_dev_now()[0] && !bt_is(master_dev_now()) && !audiodev_same(g_eng.dev_name, master_dev_now()) && listed(master_dev_now()))
+        what = master_dev_now();
     if (!what) return;
     od2_log("audio: %s is back -- reopening", what);
     audio_apply_routing();
-    failed = !g_eng.dev || (!split_decks(g_set.out_mode) && !audiodev_same(g_eng.dev_name, g_set.out_dev));
+    failed = !g_eng.dev || (!split_decks(out_mode_now()) && !audiodev_same(g_eng.dev_name, master_dev_now()));
     if (!failed) {
         /* split decks: which output came back is not known here, so no
          * volume change (the "added" event names it and sets it) */
-        if (!split_decks(g_set.out_mode)) usb_volume_full(g_set.out_dev);
+        if (!split_decks(out_mode_now())) usb_volume_full(master_dev_now());
         ui_toast("AUDIO: %s connected", what);
     }
 }
@@ -2022,6 +2085,7 @@ static void run_cmd(const char *c) {
     else if (IS("dsel")) g_bd.sel = (int)v;
     else if (IS("played")) { for (int i = 0, c = 0; i < g_lib.n; i++) if (g_lib.e[i].kind == LIB_TRACK && c++ == (int)v) library_mark_played(g_lib.e[i].path); }
     else if (IS("setsel")) g_ui.set_sel = (int)v;
+    else if (IS("settab")) { g_ui.set_tab = (int)v; g_ui.set_sel = g_ui.set_scroll = 0; }
     else if (IS("xcurve")) { g_set.xcurve = (int)v; g_eng.xcurve = (int)v; }
     else if (IS("pq")) { g_set.play_quant = (int)v; g_eng.play_quant = (int)v; }
     else if (IS("outmode")) { g_set.out_mode = (int)v; audio_apply_routing(); }
@@ -2605,10 +2669,10 @@ int main(int argc, char **argv) {
                     const char *nm = SDL_GetAudioDeviceName((int)e.adevice.which, 0);
                     od2_log("audio: device added: %s", nm ? nm : "?");
                     /* renumbered names count as the same device ("... (2)") */
-                    int want_m = audiodev_same(nm, g_set.out_dev) && !audiodev_same(g_eng.dev_name, g_set.out_dev);
-                    int want_c = g_set.out_mode == OUT_TWO && audiodev_same(nm, g_set.cue_dev) && !g_eng.cue_dev;
-                    if (split_decks(g_set.out_mode)) {
-                        want_m=!g_eng.dev && nm && (g_set.out_mode==OUT_DECK_QUAD ?
+                    int want_m = audiodev_same(nm, master_dev_now()) && !audiodev_same(g_eng.dev_name, master_dev_now());
+                    int want_c = out_mode_now() == OUT_TWO && audiodev_same(nm, g_set.cue_dev) && !g_eng.cue_dev;
+                    if (split_decks(out_mode_now())) {
+                        want_m=!g_eng.dev && nm && (out_mode_now()==OUT_DECK_QUAD ?
                             (!g_set.quad_dev[0] || audiodev_same(nm,g_set.quad_dev)) :
                             (audiodev_same(nm,g_set.deck_dev[0]) || audiodev_same(nm,g_set.deck_dev[1])));
                     }
@@ -2620,13 +2684,13 @@ int main(int argc, char **argv) {
                         if (g_eng.dev) { usb_volume_full(nm); ui_toast("AUDIO: %s connected", nm); }
                         else ui_toast("AUDIO: check output routing");
                     }
-                    else if (nm) ui_toast("New audio output: %s -- pick it in SETTINGS > Audio routing", nm);
+                    else if (nm) ui_toast("New audio output: %s -- pick it in SETTINGS > AUDIO OUTPUTS", nm);
                 } else if (g_eng.cue_dev && e.adevice.which == g_eng.cue_dev && bt_cue_only() && bt_is(g_eng.cue_name)) {
                     /* the Bluetooth headphones left: close only them, bt_tick
                      * opens them again when bluealsa has them back */
                     od2_log("audio: the Bluetooth headphone output went away -- closing it");
                     engine_cue_close();
-                } else if (g_eng.cue_dev && e.adevice.which == g_eng.cue_dev && g_set.out_mode == OUT_TWO) {
+                } else if (g_eng.cue_dev && e.adevice.which == g_eng.cue_dev && out_mode_now() == OUT_TWO) {
                     /* the headphone output (TWO DEVICES) alone went away: close
                      * only it, the master keeps playing; audio_replug_tick
                      * opens it again when it is back */
@@ -2708,7 +2772,16 @@ int main(int argc, char **argv) {
                     int x=e.button.x,y=e.button.y,down=e.type==SDL_MOUSEBUTTONDOWN;
                     if (!second && g_ui.settings && down) {
                         int sub=g_ui.sub;
-                        if (y<54) settings_press(B_B);
+                        int tab_cols = SCREEN_W >= 1100 ? settings_tab_count() : 7;
+                        int tab_rows = (settings_tab_count() + tab_cols - 1) / tab_cols;
+                        if (y<42) settings_press(B_B);
+                        else if (y >= 42 && y < 42 + tab_rows * 28 && !g_ui.sub) {
+                            int tc = x * tab_cols / SCREEN_W;
+                            int tr = (y - 42) / 28;
+                            g_ui.set_tab = tr * tab_cols + tc;
+                            if (g_ui.set_tab >= settings_tab_count()) g_ui.set_tab = settings_tab_count() - 1;
+                            g_ui.set_sel = g_ui.set_scroll = 0;
+                        }
                         else if (y>SCREEN_H-48) settings_press(x<SCREEN_W/2?B_UP:B_DOWN);
                         else if (!sub) {
                             int i=ui_settings_row_at(y);

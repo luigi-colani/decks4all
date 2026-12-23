@@ -758,7 +758,10 @@ static void sync_update(Deck *d, Deck *lead) {
     d->pll = 1.0;
     d->phase_err = 0;
     if (!d->sync || d->reverse || d->slipping) return;
-    int remote = layout_single_deck();
+    /* In single-deck mode only deck A follows the remote peer; a library
+     * host rendering deck B in the background still syncs deck B to deck A
+     * locally. So "remote" applies to deck 0, never to deck 1. */
+    int remote = layout_single_deck() && d == &g_eng.deck[0];
     if (!analysed(d->track) || (remote ? g_eng.peer_bpm<=0 : !analysed(lead->track))) return;
     double lead_bpm = remote ? g_eng.peer_bpm : lead->track->bpm * (1 + lead->tempo);
     double r = lead_bpm / d->track->bpm, best = r, mult = 1;
@@ -956,18 +959,24 @@ void engine_render(float *out, int frames) {
     /* A connected dual controller has no local audio owner. Skip duplicate
      * DSP but keep publishing the display clock below. */
     int controller=layout_double_multiplayer() && remote_library_client() && link_connected();
+    /* The legacy two-device path can assign either controller side while the
+     * temporary copy is still parked on its requested deck. */
+    int local_cue=remote_library_client() && g_set.sharing==3 &&
+                  (g_eng.deck[0].track || g_eng.deck[1].track);
     float db[SUB * 2];
     /* the fader is smoothed (~12 ms) and its gains ramped per sample, so
      * D-pad steps and fast cuts glide instead of stepping */
     float sa = 1.f - fast_expf(-(float)SUB / (0.012f * g_eng.rate));
     float pa, pb; xfade_gains(g_eng.xcurve, g_eng.xf_s, &pa, &pb);
-    if (layout_single_deck()) { pa = 1; pb = 0; }
+    /* A library host renders both decks even with a single-deck layout, so it
+     * keeps the crossfader instead of forcing deck A only. */
+    if (layout_single_deck() && !serves_library()) { pa = 1; pb = 0; }
     for (int off = 0; off < frames; off += SUB) {
         int n = frames - off < SUB ? frames - off : SUB;
         g_eng.xf_s += (g_eng.xfade - g_eng.xf_s) * sa;
         if (fabsf(g_eng.xfade - g_eng.xf_s) < 1e-4f) g_eng.xf_s = g_eng.xfade;
         float na, nb; xfade_gains(g_eng.xcurve, g_eng.xf_s, &na, &nb);
-        if (layout_single_deck()) { na = 1; nb = 0; }
+        if (layout_single_deck() && !serves_library()) { na = 1; nb = 0; }
         float *o = out + off * 2, *q = g_cue + off * 2;
         memset(o, 0, sizeof(float) * 2 * n);
         memset(q, 0, sizeof(float) * 2 * n);
@@ -982,6 +991,10 @@ void engine_render(float *out, int frames) {
                 jump_to(&g_eng.deck[0], fmin(total_frames(g_eng.deck[0].track),
                     g_eng.deck[0].pos + g_eng.deck[0].phase_err * beat_frames(&g_eng.deck[0])));
             remote_sync_seen = g_eng.deck[0].sync;
+            /* A library host still renders deck B (below), so sync it to
+             * deck A locally instead of leaving its PLL floating. */
+            if (serves_library())
+                sync_update(&g_eng.deck[1], &g_eng.deck[0]);
         }
         if (!layout_single_deck()) {
             sync_update(&g_eng.deck[0], &g_eng.deck[1]);
@@ -991,7 +1004,7 @@ void engine_render(float *out, int frames) {
         for (int k = 0; k < 2; k++) phs[k] = deck_has_grid(&g_eng.deck[k]) ? deck_beat_phase(&g_eng.deck[k]) : -1e9;
         for (int k = 0; k < 2; k++) {
             Deck *d = &g_eng.deck[k];
-            if (k && layout_single_deck()) break;
+            if (k && layout_single_deck() && !serves_library() && !local_cue) break;
             double ph0 = phs[k];
             if (d->play_wait && !d->playing) {
                 double f = quant_start_frames(d, &g_eng.deck[!k], phs[k], phs[!k]);
@@ -1089,7 +1102,10 @@ void engine_render(float *out, int frames) {
             else if (g_set.wifi_topology == 3) suppress_local = 1;
             else if (g_set.wifi_topology == 0 && g_set.role == 1) suppress_local = 1;
         }
-        if (suppress_local) { memset(o, 0, sizeof(float) * 2 * n); memset(q, 0, sizeof(float) * 2 * n); }
+        if (suppress_local) {
+            memset(o, 0, sizeof(float) * 2 * n);
+            if (!local_cue) memset(q, 0, sizeof(float) * 2 * n);
+        }
         if (split) {
             /* No shared loudness detector: gain on one deck must never
              * pump the other deck. Limit each sample independently. */
@@ -1115,6 +1131,13 @@ void engine_render(float *out, int frames) {
             if (ax > mpk) mpk = ax;
         }
         if (mpk > g_eng.master_vu) g_eng.master_vu = mpk;
+        /* The library-sharing client has no local master.  Its temporary copy
+         * is nevertheless rendered into q for the headphone cue path.  In the
+         * normal stereo device mode, make that cue bus the device output; the
+         * host remains the only master renderer. */
+        if (local_cue && suppress_local && g_set.client_cue_output && g_eng.out_mode == OUT_STEREO)
+            memcpy(o, q, sizeof(float) * 2 * n);
+
         /* cue output = cue bus blended with the master, at the headphone level.
          * With no deck cue on, the headphones simply play the master; pressing
          * any deck's cue switches to cue listening (blended by the cue / master
@@ -1386,6 +1409,10 @@ void engine_routing_apply(const char *master, const char *cue) {
     if (g_eng.dev) { SDL_CloseAudioDevice(g_eng.dev); g_eng.dev = 0; }
     if (g_eng.cue_dev) { SDL_CloseAudioDevice(g_eng.cue_dev); g_eng.cue_dev = 0; }
     g_eng.out_mode=g_set.out_mode;
+    /* A library-sharing client has no master bus of its own.  Its explicit
+     * client-cue setting sends the temporary cue copy to the selected master
+     * device (system default or out_dev), while the host remains authoritative. */
+    if (client_cue_routed()) g_eng.out_mode=OUT_STEREO;
     g_eng.pair_swap=g_set.pair_swap;
     engine_set_sync(g_set.hp_sync);                  /* off outside TWO DEVICES */
     g_eng.dev_name[0]=g_eng.cue_name[0]=0;

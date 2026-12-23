@@ -2283,7 +2283,7 @@ static void draw_pane_hints(int y0, int browser) {
         t1 = "@UP / @DOWN choose    @LEFT / @RIGHT change (applies at once)";
         t2 = "@B back (saves)    @SELECT + @START quit";
     } else if (g_ui.settings) {
-        t1 = "@DPAD @UP / @DOWN choose    @LEFT / @RIGHT change (applies live)";
+        t1 = "@L1 / @R1 switch tab    @UP / @DOWN choose    @LEFT / @RIGHT change (applies live)";
         t2 = "@B or @R2 back to BROWSE (saves)    @SELECT + @START quit";
     } else if (browser && g_bd.open == BD_KEYS) {
         if (g_ui.kb_hints) { t1 = "type    BACKSPACE delete"; t2 = "ENTER done    ESC cancel"; }
@@ -3115,8 +3115,10 @@ static void draw_editor(void) {
     text_c(F_SEMI, 15, SCREEN_W / 2, 612 + dy, DIM, tip);
     snprintf(b, sizeof b, "Saved by itself for this track only. Other tracks are not touched.");
     text_c(F_SEMI, 13, SCREEN_W / 2, 640 + dy, FAINT, b);
-    if (g_ui.start_held || g_desktop) draw_editor_hotcue_row(SCREEN_H - 58, 56);
-    else draw_hints(SCREEN_H - 44);
+    /* START is an editor transport modifier, not the deck performance panel.
+     * Keep the entire editor play area available while START is held; the
+     * input path still commits START alone on release and maps START+hotcue. */
+    draw_hints(SCREEN_H - 44);
 }
 
 /* little plot of a crossfader curve: deck A and deck B gain across the travel */
@@ -3323,6 +3325,32 @@ int audio_row_height(void) {
     int avail=(SCREEN_H-44-8-100-56)/audio_row_count();
     return avail<36?36:avail>50?50:avail;
 }
+/* BLUETOOTH chosen as an output: connected or not, and the whole delay */
+static void bt_status(char *b, size_t n) {
+    int d = bt_delay_ms();
+    if (d >= 0) d += engine_bt_buffer_ms();              /* the headphones' delay plus decks4all's buffering */
+    if (!bt_connected()) snprintf(b, n, "Bluetooth: no device connected -- pair it in ArkOS Options > Bluetooth");
+    else if (d >= 0) snprintf(b, n, "Bluetooth: connected  \xC2\xB7  delay about %d ms  \xC2\xB7  line it up with Master / cue timing offset", d);
+    else snprintf(b, n, "Bluetooth: connected");
+}
+/* One line on what is really open, for the AUDIO OUTPUTS and CUE &
+ * HEADPHONES tabs: Bluetooth, else the headphone output, else the master. */
+static int routing_status(char *b, size_t n, int *good) {
+    if (bt_polling()) { bt_status(b, n); *good = bt_connected(); return 1; }
+    if (g_eng.offline) return 0;
+    *good = g_eng.dev != 0;
+    if (!g_eng.dev) { snprintf(b, n, "No audio output open -- check the devices"); return 1; }
+    const char *m = g_eng.dev_name[0] ? g_eng.dev_name : "system default";
+    if (g_eng.out_mode != OUT_TWO) snprintf(b, n, "Now on: %s  \xC2\xB7  %d ch  \xC2\xB7  %d Hz", m, g_eng.out_channels, g_eng.rate);
+    else if (!g_eng.cue_dev) { *good = 0; snprintf(b, n, "Master on %s  \xC2\xB7  headphone output not open", m); }
+    else {
+        CueRingStats st; cuering_stats(&st);
+        snprintf(b, n, "Master on %s  \xC2\xB7  headphones on %s  \xC2\xB7  drift %+d ppm, %d dropout%s", m,
+                 g_eng.cue_name[0] ? g_eng.cue_name : "system default", st.ppm, st.underruns, st.underruns == 1 ? "" : "s");
+    }
+    return 1;
+}
+
 static void draw_audio(void) {
     char b[300];
     backdrop();
@@ -3390,11 +3418,7 @@ static void draw_audio(void) {
         devs_at = SDL_GetTicks();
     }
     if (bt_polling()) {                                  /* BLUETOOTH chosen: its state instead of the list */
-        int d = bt_delay_ms(), own = engine_bt_buffer_ms();
-        if (d >= 0) d += own;                            /* the headphones' delay plus decks4all's buffering */
-        if (!bt_connected()) snprintf(b, sizeof b, "Bluetooth: no device connected -- pair it in ArkOS Options > Bluetooth");
-        else if (d >= 0) snprintf(b, sizeof b, "Bluetooth: connected  \xC2\xB7  delay about %d ms  \xC2\xB7  line it up with Master / headphone sync", d);
-        else snprintf(b, sizeof b, "Bluetooth: connected");
+        bt_status(b, sizeof b);
         text_fit(F_SEMI, 13, 20, y + 76, SCREEN_W - 40, bt_connected() ? GOOD : LOOPC, b);
     } else text_fit(F_SEMI, 13, 20, y + 76, SCREEN_W - 40, FAINT, devs);
     draw_hints(SCREEN_H - 44);
@@ -3559,22 +3583,37 @@ static void draw_settings(void) {
         draw_rows_page("DVS DECODER",DVS_ROWS,dvs_name,dvs_value,info,3); return;
     }
     if (g_ui.sub == 7) {
-        const char *info[] = {"Use the same WiFi network and session on every device.",
-            g_set.single>=3 ? "Choose HOST on the computer, DECK A and DECK B on the controllers." :
-                "Choose different players and matching mixer settings.",
-            g_set.single>=3 ? "Select CONNECT on the host and each controller. The host plays both decks." :
-                "Select CONNECT on both players."};
-        draw_rows_page("SYNC OVER WIFI",LINK_ROWS,link_name,link_value,info,3); return;
+        const char *info[] = {
+            "NETWORK: Wi-Fi SSID is managed by the handheld OS, not decks4all. Put every device on the same SSID / network first.",
+            "SESSION: choose the same Session ID on every device, then choose the correct role / device.",
+            "LIBRARY SHARING: the host owns the master. A client downloads a temporary track copy for CUE and grid preview; load the track, wait for CUE COPY, then press CUE B.",
+            "CONNECTION: CONNECT starts the decks4all link. Peer status and Network drops show whether the link is usable."
+        };
+        draw_rows_page("SYNC OVER WIFI",LINK_ROWS,link_name,link_value,info,4); return;
     }
     if (g_ui.sub == 6) { draw_layout_page(); return; }
     if (g_ui.sub == 3) { draw_credits(); return; }
     backdrop();
-    surface(0, 0, SCREEN_W, 50);
-    text(F_BOLD, 24, 14, 10, TEXT, "SETTINGS");
-    text_r(F_SEMI, 15, SCREEN_W - 14, 16, DIM, "decks4all " OD2_VERSION);
+    surface(0, 0, SCREEN_W, 96);
+    text(F_BOLD, SCREEN_W >= 900 ? 24 : 20, 14, 8, TEXT, "SETTINGS");
+    text_r(F_SEMI, 13, SCREEN_W - 14, 12, DIM, "decks4all " OD2_VERSION);
+    /* Browser-style category tabs. They stay on one compact strip on handhelds
+     * and gain generous spacing on desktop resolutions. */
+    int tab_cols = SCREEN_W >= 1100 ? settings_tab_count() : 7;
+    int tab_rows = (settings_tab_count() + tab_cols - 1) / tab_cols;
+    int tabs_y = 42, tabs_h = 28, tabs_w = SCREEN_W / tab_cols;
+    for (int t = 0; t < settings_tab_count(); t++) {
+        int tr = t / tab_cols, tc = t % tab_cols;
+        int x = tc * tabs_w, w = tc == tab_cols - 1 ? SCREEN_W - x : tabs_w;
+        int y = tabs_y + tr * tabs_h, active = t == g_ui.set_tab;
+        if (active) { col(LOOPC); fill(x + 4, y + tabs_h - 3, w - 8, 3); }
+        text_c(F_BOLD, SCREEN_W >= 1100 ? 14 : 10,
+               x + w / 2, y + 5, active ? TEXT : DIM, settings_tab_name(t));
+    }
     /* A scrolling list: the visible row count comes from the screen height,
      * so other resolutions only change how many rows show at once. */
-    const int top = 56, row_h = 52, hint_y = SCREEN_H - 44, bottom = hint_y - 22;
+    const int top = 42 + tab_rows * 28 + 8, row_h = SCREEN_H >= 700 ? 52 : SCREEN_H >= 500 ? 46 : 40, hint_y = SCREEN_H - 44;
+    const int help_h = SCREEN_H >= 600 ? 104 : 76, help_y = hint_y - help_h, bottom = help_y - 8;
     int nsettings = settings_visible_count();
     int rows = (bottom - top) / row_h; if (rows < 1) rows = 1; if (rows > nsettings) rows = nsettings;
     if (g_ui.set_sel < g_ui.set_scroll) g_ui.set_scroll = g_ui.set_sel;
@@ -3621,7 +3660,29 @@ static void draw_settings(void) {
         col(DIM); fill(SCREEN_W - 6, by, 4, bh);
     }
     snprintf(b, sizeof b, "%d / %d   \xC2\xB7   saved to data/settings.conf", g_ui.set_sel + 1, nsettings);
-    text_c(F_SEMI, 13, SCREEN_W / 2, bottom + 3, FAINT, b);
+    text_c(F_SEMI, 13, SCREEN_W / 2, bottom - 10, FAINT, b);
+    surface(8, help_y, SCREEN_W - 16, help_h);
+    col(LOOPC); fill(8, help_y, SCREEN_W - 16, 3);
+    const char *help = "Choose a setting with UP / DOWN. LEFT / RIGHT changes it immediately.";
+    switch (g_ui.set_tab) {
+    case 0: help = "Multiplayer controls role, session, sharing and peer status. Wi-Fi association stays in the handheld OS; client cue copies play through the selected physical output."; break;
+    case 1: help = "Audio Outputs selects the physical master device, output mode, cue devices, and the library-client cue output."; break;
+    case 2: help = "Cue & Headphones controls cue buttons, cue mix, level, and master-in-headphones behavior."; break;
+    case 3: help = "Gain & Safety controls auto-gain, manual trim, the leveler and the soft limiter."; break;
+    case 4: help = "Decks controls the deck mode, screen arrangement and per-deck display options."; break;
+    case 5: help = "Playback controls beat grids, quantization, pitch range, key lock and sync behavior."; break;
+    case 6: help = "Controls includes pad / MIDI mapping and the FX actions for each deck."; break;
+    case 7: help = "Library controls played marks, key display source and the BPM analysis range for this folder."; break;
+    case 8: help = "Stems settings apply when a track has a Stems folder or sibling stem files."; break;
+    case 9: help = "DVS decodes line-level timecode. Connect inputs, disable direct monitoring, then enable capture."; break;
+    case 10: help = "Advanced settings affect DSP locks, master trim, crossfader behavior, the audio cache for long tracks and diagnostics."; break;
+    case 11: help = "Appearance controls the skin, colours, waveform, background, text size and, on the R36 Ultra, the stick lights."; break;
+    case 12: help = "decks4all " OD2_VERSION " · Kim Schultz · @kimschultz.jpg · kimschultz.com.br"; break;
+    }
+    text_fit(F_SEMI, 15, 20, help_y + 14, SCREEN_W - 40, TEXT, help);
+    char st[300]; int good = 1, status = (g_ui.set_tab == 1 || g_ui.set_tab == 2) && routing_status(st, sizeof st, &good);
+    if (status) text_fit(F_SEMI, 13, 20, help_y + (help_h > 90 ? 64 : 39), SCREEN_W - 40, good ? GOOD : LOOPC, st);
+    if (!status || help_h > 90) text(F_SEMI, 13, 20, help_y + 39, DIM, "A / RIGHT changes the selected row · B backs out and saves · L1 / R1 changes tab");
     draw_hints(hint_y);
 }
 
@@ -3679,7 +3740,10 @@ static void draw_single_mixer_status(int x, int y, int w, int h, const Deck *d, 
 }
 
 int ui_settings_row_at(int y) {
-    const int top = 56, row_h = 52, hint_y = SCREEN_H - 44, bottom = hint_y - 22;
+    int tab_cols = SCREEN_W >= 1100 ? settings_tab_count() : 7;
+    int tab_rows = (settings_tab_count() + tab_cols - 1) / tab_cols;
+    const int top = 42 + tab_rows * 28 + 8, row_h = SCREEN_H >= 700 ? 52 : SCREEN_H >= 500 ? 46 : 40, hint_y = SCREEN_H - 44;
+    const int help_h = SCREEN_H >= 600 ? 104 : 76, bottom = hint_y - help_h - 8;
     int rows = (bottom - top) / row_h;
     if (rows < 1) rows = 1;
     if (rows > settings_visible_count()) rows = settings_visible_count();
@@ -3812,6 +3876,15 @@ static void draw_guide(int y,int h,int other) {
             bpm=deck_bpm(d); phase=(pos-d->track->first_beat)*d->track->bpm/60;
             title=d->track->title;
         }
+    } else if (serves_library() && g_set.single==2 && g_eng.deck[other].track) {
+        /* The two-device library host owns Deck B locally. Its controller
+         * packet is occupied by the shared-library cache, so peer_guide is
+         * intentionally unavailable; draw the host's real Deck B instead. */
+        Deck *d=&g_eng.deck[other];
+        wave=d->track->wave; cols=atomic_load(&d->track->wave_cols);
+        speed=deck_view_speed(d); pos=g_disp[other]; bpm=deck_bpm(d);
+        phase=(pos-d->track->first_beat)*d->track->bpm/60;
+        title=d->track->title;
     } else if (layout_single_multiplayer() && peer_guide.valid) {
         remote=1; title=peer_guide.title; bpm=peer_guide.bpm;
         age=peer_guide.playing?fmax(0,now-peer_guide.when):0;
@@ -3920,7 +3993,7 @@ static void track_header(int side,int role,int height) {
      * share the remaining half, including in paired play. */
     int x=side*SCREEN_W/4,end=(side+1)*SCREEN_W/4;
     int local=side==role, badge=height*2/5, square=height-12;
-    const Deck *deck=remote_library_client()?&remote_decks[side]:local?&g_eng.deck[screen_index]:g_set.dual==1?&g_eng.deck[side]:NULL;
+    const Deck *deck=remote_library_client()?&remote_decks[side]:local?&g_eng.deck[screen_index]:(serves_library() && g_set.single==2)?&g_eng.deck[side]:g_set.dual==1?&g_eng.deck[side]:NULL;
     const Track *track=deck?deck->track:NULL;
     const CoverArt *art=NULL;
     const char *title="No track",*artist="Open BROWSE";
@@ -4156,7 +4229,7 @@ void ui_draw(SDL_Renderer *r) {
     g_halo = 0;                                     /* backdrop() turns it on for the busy scenes */
     if (!screen_index && g_ui.settings) { draw_settings(); }
     else if (screen_index && g_set.dual==2) {
-        if (g_ed.open) draw_editor();
+        if (g_ed.open && !g_ed.remote) draw_editor();
         else {
             g_sh -= mix;
             draw_browser();
@@ -4164,7 +4237,7 @@ void ui_draw(SDL_Renderer *r) {
             if (mix) draw_mixer(g_sh-mix);
         }
     }
-    else if (!screen_index && g_set.dual!=2 && g_ed.open) { draw_editor(); }
+    else if (!screen_index && g_set.dual!=2 && g_ed.open && !g_ed.remote) { draw_editor(); }
     else if (!screen_index && g_set.dual!=2 && g_ui.browser) { draw_browser(); }
     else if (player) draw_player();
     else draw_double_deck();

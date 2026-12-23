@@ -13,7 +13,7 @@ typedef struct {
 _Static_assert(sizeof(CachePacket)<sizeof(AudioPacket) && sizeof(CachePacket)!=4*WORDS,"cache packet size");
 _Static_assert(sizeof(View)<=CHUNK*NBANDS && sizeof(RemoteLibEntry)<=CHUNK*NBANDS,"payload size");
 static CachePacket incoming[DEPTH];
-static unsigned head,cache_tail,folder,stamp[3],served[2],served_id[2];
+static unsigned head,cache_tail,stamp[3],served[2],served_id[2];
 static int total=-1;
 static double updated[3];
 static Track mirrors[3];
@@ -31,6 +31,18 @@ typedef struct {
 _Static_assert(sizeof(BrowserRow)<=(WORDS-GUIDE-1)*4 && CTRL_INPUT+DUAL+6<WORDS,"browser control payload");
 static BrowserRow browser_rows[2];
 static int remote_tab;
+
+/* ---------- per-client library (host only) ---------- */
+typedef struct {
+    RemoteLibEntry *entries;
+    char (*paths)[1024];
+    int    count;
+    unsigned revision;
+    int    tab;
+    char   root[1024];
+    char   folder_dir[1024];   /* last physical folder (for FOLDERS tab) */
+} ClientLib;
+static ClientLib client_libs[2];
 int link_remote_tab(void) { return remote_tab; }
 static void add_browser_row(uint32_t *p,int owner) {
     SDL_LockMutex(mail);
@@ -58,6 +70,7 @@ static void reset_cache(void) {
     free(g_remote_lib); g_remote_lib=NULL;
     g_remote_lib_n=folder=0; total=queued=-1;
     remote_tab=0; requested_tab=-1;
+    client_lib_clear_all();
     if (mail) SDL_LockMutex(mail);
     memset(browser_rows,0,sizeof browser_rows);
     if (mail) SDL_UnlockMutex(mail);
@@ -67,6 +80,66 @@ double remote_seconds(int k) {
     double age=fmin(.12,fmax(0,now_seconds()-updated[k]));
     return d->pos/1000.+age*d->cur_speed;
 }
+void client_lib_navigate(int j, const char *path) {
+    if (j < 0 || j > 1 || !path) return;
+    ClientLib *cl = &client_libs[j];
+    /* Copy the path up front: callers pass client_lib_path(j,i), which points
+     * into cl->paths. Freeing cl->paths below would leave `path` dangling and
+     * library_scan_remote would read freed memory (use-after-free). */
+    char root_copy[1024];
+    snprintf(root_copy, sizeof root_copy, "%s", path);
+    free(cl->entries); cl->entries = NULL;
+    free(cl->paths);   cl->paths   = NULL;
+    cl->count = 0;
+    snprintf(cl->root, sizeof cl->root, "%s", root_copy);
+    library_scan_remote(root_copy, g_lib.cache, g_lib.rate,
+                        &cl->entries, &cl->paths, &cl->count);
+    cl->revision++;
+}
+void client_lib_tab(int j, int tab) {
+    if (j < 0 || j > 1 || tab < 0 || tab > 4) return;
+    static const char *R[5] = { NULL, VROOT_FAV, VROOT_PLS, VROOT_PREP, VROOT_HIST };
+    /* remember current physical folder before switching away */
+    if (client_libs[j].tab == 0 && library_view_of(client_libs[j].root) == VIEW_FOLDER)
+        snprintf(client_libs[j].folder_dir, sizeof client_libs[j].folder_dir,
+                 "%s", client_libs[j].root);
+    const char *root;
+    if (tab == 0) root = client_libs[j].folder_dir[0] ? client_libs[j].folder_dir : od2_music_dir();
+    else root = R[tab];
+    client_libs[j].tab = tab;
+    client_lib_navigate(j, root);
+}
+void client_lib_clear_all(void) {
+    for (int j = 0; j < 2; j++) {
+        free(client_libs[j].entries); free(client_libs[j].paths);
+        memset(&client_libs[j], 0, sizeof client_libs[j]);
+    }
+}
+/* The host's decoding window changed: which rows are disc play may have too.
+ * Done from link_tick once the window has been still for a moment (a held
+ * button steps it many times a second, and this looks at every file). */
+static double discplay_due;
+void client_lib_refresh_discplay(void) { discplay_due = now_seconds() + .3; }
+static void client_lib_discplay_tick(double now) {
+    if (discplay_due <= 0 || now < discplay_due) return;
+    discplay_due = 0;
+    for (int j = 0; j < 2; j++) {
+        ClientLib *cl = &client_libs[j];
+        int changed = 0;
+        for (int i = 0; i < cl->count; i++) {
+            RemoteLibEntry *r = &cl->entries[i];
+            if (r->kind != LIB_TRACK || (r->flags & RL_DAMAGED)) continue;
+            uint32_t f = (r->flags & ~(uint32_t)RL_DISCPLAY) | (library_row_discplay(cl->paths[i], (int)r->dur) ? RL_DISCPLAY : 0);
+            if (f != r->flags) { r->flags = f; changed = 1; }
+        }
+        if (changed) cl->revision++;                    /* the controller fetches the rows again */
+    }
+}
+int client_lib_count(int j)                       { return (j>=0&&j<2) ? client_libs[j].count : 0; }
+unsigned client_lib_revision(int j)                { return (j>=0&&j<2) ? client_libs[j].revision : 0; }
+const RemoteLibEntry *client_lib_entry(int j,int i){ return (j>=0&&j<2&&i>=0&&i<client_libs[j].count) ? &client_libs[j].entries[i] : NULL; }
+const char *client_lib_path(int j,int i)           { return (j>=0&&j<2&&i>=0&&i<client_libs[j].count) ? client_libs[j].paths[i] : NULL; }
+
 static void transmit(CachePacket *p,const Control *to,int n) {
 #ifdef OD2_TEST_DROP_ROWS
     if (ntohl(p->type)==ROW) return;
@@ -79,32 +152,18 @@ static void transmit(CachePacket *p,const Control *to,int n) {
 static void serve_cache(const Control *to,int owner) {
     const uint32_t *q=to->p+GUIDE+1;
     if(q[0]!=CACHE_MAGIC || to->p[ACK]!=id) return;
+    ClientLib *cl = &client_libs[owner];
     CachePacket p={htonl(CACHE_MAGIC),htonl(id),htonl(to->p[ID]),htonl(ROW),
-                   htonl(library_revision),0,htonl(g_lib.n),0,htonl(to->p[SEQ]),{0}};
-    unsigned row=q[1]==library_revision?q[2]:0;
+                   htonl(cl->revision),0,htonl(cl->count),0,htonl(to->p[SEQ]),{0}};
+    unsigned row=q[1]==cl->revision?q[2]:0;
     BrowserRow b={.marker=to->p[CTRL_INPUT+DUAL+6],.target=to->p[ID],
-        .revision=library_revision,.index=row,.count=g_lib.n,.tab=g_ui.tab};
-    if(!g_lib.n) transmit(&p,to,0);
-    for(int i=0;i<6 && row<(unsigned)g_lib.n;i++,row++) {
-        const LibEntry *e=&g_lib.e[row];
-        RemoteLibEntry r={0};
-        r.kind=htonl(e->kind);
-        snprintf(r.title,sizeof r.title,"%.95s",e->title[0]?e->title:e->rel);
-        snprintf(r.artist,sizeof r.artist,"%.95s",e->artist);
-        snprintf(r.rel,sizeof r.rel,"%.255s",e->rel);
-        if(e->kind==LIB_TRACK) {
-            int key=key_resolve(e->key,e->key_det);
-            r.bpm100=htonl(e->state==1&&e->bpm>0?(uint32_t)lround(e->bpm*100):0);
-            r.key=htonl((uint32_t)(key<0?-1:key));
-            r.dur=htonl(e->duration>0?(uint32_t)e->duration:0);
-            r.flags=htonl((fav_is(e->path)?RL_FAV:0)|(e->stems?RL_STEMS:0)|(e->user_grid?RL_GRID:0)|
-                          (e->damaged>0?RL_DAMAGED:0)|
-                          (e->damaged<=0&&acache_is_discplay(e->fsize,e->duration>0?e->duration:e->est_dur)?RL_DISCPLAY:0)|   /* as the host's own browser shows it */
-                          ((uint32_t)(library_played(e->path)&0xfff)<<8));
-        } else {
-            r.key=htonl(0xffffffffu);
-            if (!strcmp(e->path,VROOT_NEW)) r.flags=htonl(RL_NEW);
-        }
+        .revision=cl->revision,.index=row,.count=cl->count,.tab=cl->tab};
+    if(!cl->count) transmit(&p,to,0);
+    for(int i=0;i<6 && row<(unsigned)cl->count;i++,row++) {
+        RemoteLibEntry r = cl->entries[row];
+        /* convert host-order fields to network byte order for transmission */
+        r.kind=htonl(r.kind); r.bpm100=htonl(r.bpm100);
+        r.key=htonl(r.key); r.dur=htonl(r.dur); r.flags=htonl(r.flags);
         if (!i) b.row=r;
         p.index=htonl(row); memcpy(p.bytes,&r,sizeof r); transmit(&p,to,sizeof r);
     }
@@ -112,10 +171,10 @@ static void serve_cache(const Control *to,int owner) {
     browser_rows[owner]=b;
     SDL_UnlockMutex(mail);
     { unsigned ri=q[8]&0xFFFF, rd=(q[8]>>16)&1;
-    if(q[1]==library_revision && q[7] && ri<(unsigned)g_lib.n &&
+    if(q[1]==cl->revision && q[7] && ri<(unsigned)cl->count &&
        (served_id[owner]!=to->p[ID] || (int32_t)(q[7]-served[owner])>0)) {
         served_id[owner]=to->p[ID]; served[owner]=q[7];
-        request_revision[owner]=library_revision;
+        request_revision[owner]=cl->revision;
         lib_request_in[owner]=ri; request_deck_in[owner]=rd;
     } }
     for(int k=0;k<3;k++) {
@@ -224,7 +283,7 @@ static void accept_cache(CachePacket *p,double now) {
         d->tempo=fmin(3,fmax(.25,ntohl(v.speed)*.000001))-1;
         d->cur_speed=fmin(20,fmax(-20,(int32_t)ntohl(v.motion)*.000001));
         unsigned flags=ntohl(v.playing);
-        if(k==2) {
+        if(k==2 && !editor_local_preview_active()) {
             g_ed.t=t; g_ed.open=1; g_ed.zoom=g_ed.zoom>0?g_ed.zoom:4;
             /* The host owns playback for this mirrored editor. Mark the
              * client view parked so editor_poll cannot snap it back to the
@@ -239,7 +298,7 @@ static void accept_cache(CachePacket *p,double now) {
         d->loop_start=ntohl(v.loop_start); d->loop_end=ntohl(v.loop_end);
         d->cues.mask=ntohl(v.mask)&255;
         for(int i=0;i<8;i++) d->cues.hot[i]=ntohl(v.hot[i])*.001;
-        if(k==2) g_ed.cues=d->cues;
+        if(k==2 && !editor_local_preview_active()) g_ed.cues=d->cues;
         d->sync=!!(flags&2); d->keylock=!!(flags&4); d->loop_on=!!(flags&32);
         d->hpf_lock=!!(flags&128);
         if(k<2 && (layout_double_multiplayer() || k==assigned_deck_b())) {

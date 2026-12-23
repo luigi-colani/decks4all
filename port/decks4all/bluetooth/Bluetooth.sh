@@ -143,7 +143,7 @@ connect() {
     out=$(timeout 20 bluetoothctl connect "$1" 2>&1)
   fi
   if bluetoothctl info "$1" | grep -q "Connected: yes"; then
-    msg "Connected.\n\nIn decks4all pick BLUETOOTH in Settings > Audio routing."
+    msg "Connected.\n\nIn decks4all pick BLUETOOTH in Settings > AUDIO OUTPUTS."
   else
     msg "Could not connect:\n\n$(tail -n 3 <<< "$out")"
   fi

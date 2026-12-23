@@ -26,9 +26,10 @@
 #include <SDL2/SDL.h>
 #include <stdint.h>
 #include <stdatomic.h>
+struct sockaddr_in;
 
 #ifndef OD2_VERSION
-#define OD2_VERSION "1.5.7"
+#define OD2_VERSION "1.6.1"
 #endif
 
 /* ---- fast math for the audio callback ----------------------------------
@@ -669,6 +670,11 @@ typedef struct { char title[96], artist[96], rel[256]; int kind; uint32_t bpm100
 enum { RL_FAV = 1, RL_STEMS = 2, RL_GRID = 4, RL_DAMAGED = 8, RL_NEW = 16, RL_DISCPLAY = 32 };
 extern Deck remote_decks[3];
 extern unsigned library_revision;
+int  library_scan_remote(const char *root, const char *cache, int rate,
+                         RemoteLibEntry **out, char (**out_paths)[1024], int *count);
+const char *library_played_path(int i);
+int  library_row_discplay(const char *path, int duration);
+void client_lib_refresh_discplay(void);
 double remote_seconds(int side);
 int link_remote_total(void);
 int link_remote_tab(void);
@@ -680,14 +686,31 @@ void link_remote_library_request(int i, int deck);
 int  link_remote_library_request_deck(void);
 int  link_remote_library_take_request(void);
 void link_remote_command(int command, float argument);
+int  link_remote_library_request_client(void);
 enum { LINK_CMD_PLAY=1, LINK_CMD_CUE_DOWN, LINK_CMD_CUE_UP, LINK_CMD_JUMP,
        LINK_CMD_SYNC, LINK_CMD_RESET, LINK_CMD_PFL, LINK_CMD_MT, LINK_CMD_HPF, LINK_CMD_HOT,
        LINK_CMD_SCALE, LINK_CMD_TEMPO, LINK_CMD_QUANTIZE, LINK_CMD_LOOP,
        LINK_CMD_GRID_OPEN, LINK_CMD_GRID_BUTTON, LINK_CMD_GRID_CLOSE,
        LINK_CMD_GRID_SEEK, LINK_CMD_GRID_HOT_SET, LINK_CMD_GRID_HOT_DELETE,
        LINK_CMD_SEEK, LINK_CMD_TAB };
-void remote_grid_open(int row);
+void remote_grid_open(const char *path);
+int editor_local_preview_active(void);
 void remote_grid_button(int encoded);
+void remote_copy_start(int host);
+void remote_copy_stop(void);
+void remote_copy_set_cache(const char *cache);
+void remote_copy_request(const struct sockaddr_in *peer,int slot,int index,unsigned revision,int deck);
+int  remote_copy_take(char *path,size_t n,int *deck);
+const char *link_remote_copy_path(int slot,int index,unsigned revision);
+/* per-client library for multiplayer host */
+void client_lib_navigate(int j, const char *path);
+void client_lib_tab(int j, int tab);
+void client_lib_clear_all(void);
+int  client_lib_count(int j);
+unsigned client_lib_revision(int j);
+const RemoteLibEntry *client_lib_entry(int j, int i);
+const char *client_lib_path(int j, int i);
+const char *od2_music_dir(void);
 float mapping_jog(int k);
 void link_sticks(int k, float *jog, float fx[2]);
 void imported_grid_save(const char *,const char *,double,double);
@@ -776,6 +799,7 @@ typedef struct {
     CueBank cues;
     int    cues_dirty;
     Uint32 hot_clear_until;          /* confirmation window for CLEAR ALL */
+    int    remote;                /* opened by a remote client -- hide on host display */
 } Editor;
 extern Editor g_ed;
 void   editor_open(const char *path, const char *cache_dir);
@@ -891,6 +915,7 @@ typedef struct {
     int   settings;               /* settings page open (from the browser) */
     int   set_sel;
     int   set_scroll;             /* first visible settings row */
+    int   set_tab;                /* browser-style settings category tab */
     int   mixer_open, hot_open, bank, mix_sel;
     int   mixmode;                /* double deck: mixer mode (shoulders pick, sticks set) */
     int   mixmode_sel[2];         /* each deck's selected strip control, see mixmode_control() */
@@ -999,6 +1024,7 @@ typedef struct {
     /* Settings > Stick lights (sticklight.h) */
     int led_on;                   /* the rings follow the set */
     int led_cfg[SLS_N];           /* per scenario: SL_OFF, SL_BLACK or a colour */
+    int client_cue_output;        /* library-sharing client sends the temporary cue to its selected physical output */
 } Settings;
 enum { BC_ARTIST = 1, BC_BPM = 2, BC_KEY = 4, BC_TIME = 8, BC_ALBUM = 16, BC_GENRE = 32, BC_LUFS = 64, BC_TAGS = 128, BC_FILE = 256 };
 #define BC_DEFAULT (BC_ARTIST | BC_BPM | BC_KEY | BC_TIME | BC_ALBUM | BC_GENRE | BC_TAGS)
@@ -1078,6 +1104,14 @@ static inline int remote_library_client(void) {
     return g_set.sharing==3 && !library_host() &&
            (g_set.wifi_topology>=2 || ((!g_desktop || g_touch) && g_set.role));
 }
+/* True on any device that owns and serves the shared library: the
+ * three-device host (topology 1) or, in the legacy two-device mode, the
+ * role-0 player (device A).  library_host() alone misses the two-device
+ * case, where wifi_topology stays 0 and the deck B device is the only
+ * remote client. */
+static inline int serves_library(void) {
+    return g_set.sharing==3 && !remote_library_client();
+}
 static inline int layout_single_deck(void) {
     return g_set.single==1 || g_set.single==2 ||
            (g_set.single==3 && g_set.wifi_topology!=1);
@@ -1139,6 +1173,11 @@ enum { MIXC_HI, MIXC_MID, MIXC_LOW, MIXC_VOC, MIXC_DRM, MIXC_BAS, MIXC_INS, MIXC
 int         mixmode_count(int k);      /* deck k's controls: HI MID LOW (or its stems), then VOL */
 int         mixmode_control(int k, int i);   /* the i-th (clamped), MIXC_* */
 const char *settings_name(int i);
+const char *settings_tab_name(int tab);
+int         settings_tab_count(void);
+int         settings_tab_of(int setting);
+int         settings_is_cue_level(int setting);
+int         client_cue_routed(void);   /* library client: the temporary cue copy plays on cue_dev, in stereo */
 int         settings_visible_count(void);
 int         settings_row_at(int row);
 void        settings_value(int i, char *buf, size_t n);
@@ -1188,7 +1227,7 @@ void        gain_row_value(int i, char *buf, size_t n);
 void        gain_row_change(int i, int dir);
 void        gain_apply(void);
 /* audio routing submenu rows (settings.c) */
-#define NAUDIO 10
+#define NAUDIO 11
 int audio_row_count(void);
 int audio_row_height(void);
 const char *audio_row_name(int i);

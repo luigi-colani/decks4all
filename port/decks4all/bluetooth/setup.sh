@@ -174,7 +174,7 @@ while true; do
       info "$doing...\n\nThis takes up to a minute."
       if do_install >> "$LOG" 2>&1; then
         restart_es=1
-        msg "Done.\n\nEmulationStation restarts now. Then:\n- Options > Bluetooth: switch it on, pair the headphones\n- decks4all: Settings > Audio routing > BLUETOOTH"
+        msg "Done.\n\nEmulationStation restarts now. Then:\n- Options > Bluetooth: switch it on, pair the headphones\n- decks4all: Settings > AUDIO OUTPUTS > BLUETOOTH"
         exit 0
       fi
       msg "That did not work. Without the network, bluez-alsa may be missing packages this system does not have.\n\nDetails: $LOG"
