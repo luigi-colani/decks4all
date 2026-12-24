@@ -1,4 +1,4 @@
-# decks4all — 1.6.1
+# decks4all — 1.6.2
 
 One or two decks with WiFi control/library sync. Runs on PortMaster handhelds
 and on Windows, macOS and Linux computers (see *On a computer*).
@@ -648,7 +648,7 @@ only says that recording is off).
 The record button is **SELECT, pressed twice quickly** on the deck screen or in
 BROWSE. Holding SELECT for its layer works as before. Another button can be
 chosen in Settings > Button & MIDI mapping ("Record start / stop"). While
-recording, a red dot and the time are shown.
+recording, a red `REC` and the time stand under the crossfader.
 
 Changes to format, rate, directory and name count from the next file. If the
 directory is missing or a write fails, the recording goes on in RECORDINGS in

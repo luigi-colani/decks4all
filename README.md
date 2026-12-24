@@ -1,15 +1,15 @@
-# decks4all 1.6.1 enhanced features fork (R36 ULTRA tested)
+# decks4all 1.6.2 enhanced features fork (R36 ULTRA tested)
 
-Use 1.6.1 on the host and controllers for client headphone cue and local
+Use 1.6.2 on the host and controllers for client headphone cue and local
 grid preview in library sharing. See the [multiplayer setup](platform/ios/README.md#connect-to-a-mac-host).
 
 A single- or double-deck DJ player written in C11 on SDL2.
 
 > **This is a fork of [kimschultzdev/decks4all](https://github.com/kimschultzdev/decks4all),
-> based on upstream 1.6.1 (commit `629266b`).** Its M4A (AAC and Apple
+> based on upstream 1.6.2 (commit `552a737`).** Its M4A (AAC and Apple
 > Lossless) playback, decoder hardening, damaged-file detection and
 > drift-compensated two-device headphone cue have been merged upstream. On
-> top of 1.6.1 the fork adds **long-track support** (DJ mixes of up to about
+> top of 1.6.2 the fork adds **long-track support** (DJ mixes of up to about
 > four hours on a 1 GB device: windowed decoding, gap-free jumps, low-res
 > backup audio, disc play and the *Audio cache* settings page), which is
 > proposed upstream as
@@ -19,20 +19,25 @@ A single- or double-deck DJ player written in C11 on SDL2.
 > cache for long tracks, is merged). **Bluetooth output**
 > ([#34](https://github.com/kimschultzdev/decks4all/pull/34)) and **stick
 > lights** ([#35](https://github.com/kimschultzdev/decks4all/pull/35)) are
-> proposed upstream too; see
+> proposed upstream too. In this fork only: **recording the set** to WAV,
+> FLAC or MP3, **USB sticks and a Samba share** as music folders, a limit for
+> the background analysis, and the system time in the settings. See
 > [Specific features of this fork](#specific-features-of-this-fork).
 >
-> Upstream's additions from 1.5.6 to 1.6.1 (FN layer hot cues, the shared
+> Upstream's additions from 1.5.6 to 1.6.2 (FN layer hot cues, the shared
 > browser with independent browsing per controller, touch controls, Bonjour
 > discovery, the Wi-Fi hotspot, the client headphone cue and local grid
-> preview, the tabbed settings) are included; see
-> [What the merge with 1.6.1 changed](#what-the-merge-with-161-changed).
-> The 1.6.1-based build has passed the checks on a Raspberry Pi 5. On the R36
-> Ultra it has had a 40 s headless run (a short track and a 2:08 h mix with a
+> preview, the tabbed settings, the repaired client library sharing) are
+> included; see
+> [What the merges with 1.6.1 and 1.6.2 changed](#what-the-merges-with-161-and-162-changed).
+> The 1.6.2-based build has passed the checks on a Raspberry Pi 5, except
+> `test/features.sh`, which fails upstream as well
+> ([For developers](#for-developers)); it has not run on the R36 Ultra yet.
+> The 1.6.1-based build had a 40 s headless run (a short track and a 2:08 h mix with a
 > jump, no out-of-memory kill), and playback through two USB audio interfaces
 > and over Bluetooth, all on one
 > [USB 2.0 hub](#5-usb-hub-on-the-otg-port), has been tested. The stick
-> lights work there too. Multiplayer has not been tried there yet, and the
+> lights, the recording and the USB sticks work there too. Multiplayer has not been tried there yet, and the
 > measurements below come from the earlier builds.
 >
 > **Tested only on the Anbernic R36 Ultra**, running the arkos4clone 20261202
@@ -116,7 +121,7 @@ reported on this fork's issue tracker.
 
 **Also here**
 
-- [What the merge with 1.6.1 changed](#what-the-merge-with-161-changed)
+- [What the merges with 1.6.1 and 1.6.2 changed](#what-the-merges-with-161-and-162-changed)
 - [Installing on the R36 Ultra](#installing-on-the-r36-ultra), with
   [two-device routing](#4-two-device-routing) and the
   [USB hub](#5-usb-hub-on-the-otg-port)
@@ -130,9 +135,9 @@ as technical documentation. Each commit message records its own test
 results. [`THIRD_PARTY.md`](THIRD_PARTY.md) documents every change made to
 the vendored libraries.
 
-### What the merge with 1.6.1 changed
+### What the merges with 1.6.1 and 1.6.2 changed
 
-Upstream 1.6 replaced the settings submenus with 13 tabs (L1 / R1). The
+**1.6.1.** Upstream 1.6 replaced the settings submenus with 13 tabs (L1 / R1). The
 fork's settings moved with them:
 
 - **Audio cache** is a page in the ADVANCED tab, **Stick lights** one in the
@@ -148,6 +153,13 @@ fork's settings moved with them:
   headphone device. The fork's checks for outputs that come back follow that
   routing, and leave the outputs alone while the link is up, because
   reopening them ends it. Not tested with real devices.
+
+**1.6.2.** Upstream repaired library sharing for a one-deck client: its
+headphone cue follows the host's deck, and grid and hot cue edits are saved on
+the host. Nothing of the fork had to change for it. A client's copy of a long
+track is decoded around the playhead only, so a jump of the host lands there a
+moment later; `test/follow_long.sh` checks that it lands once and in the right
+place, although the host's position arrives 40 times a second meanwhile.
 
 ### Long tracks: windowed decoding and the Audio cache
 
@@ -278,7 +290,7 @@ of silence.
   file (two decks, or a deck and the library) each use their own temporary
   file.
 
-- **How long it takes** on the R36 Ultra, for the a 128:38 MP3 test track (42.9 MB copy):
+- **How long it takes** on the R36 Ultra, for a 128:38 MP3 test track (42.9 MB copy):
 
   | Situation                                            | Time                                      |
   | ---------------------------------------------------- | ----------------------------------------- |
@@ -911,9 +923,9 @@ otherwise.
 ### 2. decks4all
 
 - **Build** on a Linux host with `aarch64-linux-gnu-gcc` (or `zig`):
-  `make port`. It produces `dist/decks4all-1.6.1-PortMaster.zip`. The
-  upstream release links further down predate 1.5 and do **not** contain
-  the features above.
+  `make port`. It produces `dist/decks4all-1.6.2-PortMaster.zip`. The
+  upstream releases linked further down do **not** contain the features
+  that are [only in this fork](#specific-features-of-this-fork).
 - **Install:** extract the ZIP into `/roms/ports/` (over SSH/SFTP, Samba, or
   with the card in a card reader), so that `/roms/ports/decks4all.sh` and
   `/roms/ports/decks4all/` exist. To update only the binary, replace
@@ -1028,21 +1040,19 @@ The OTG port takes a USB hub, so several devices can be connected at once.
   - full kill, up to +6 dB, no clicks
   - it isn't on the gamepad by default; map it to buttons or MIDI
 - **Stems:** tracks split on a computer (Demucs, UVR, Logic ...) play as vocals, drums, bass and other; mute them with START held or ride them with MIDI faders. Stem lanes in the waveform, stem faders on the mixer; stems are lined up with the track automatically. Built to fit in 1 GB of RAM.
-- **Auto-gain:** every track is levelled to a loudness target (-14 LUFS by default) from its loudest parts; manual GAIN per deck (remembered per track) and a master gain, both also automatic; everything in Settings > Gain & loudness.
+- **Auto-gain:** every track is levelled to a loudness target (-14 LUFS by default) from its loudest parts; manual GAIN per deck (remembered per track) and a master gain, both also automatic; everything in Settings > GAIN & SAFETY.
 - **Keys:** detected key shown as Camelot and note name (8A · A min).
 - **Mixer:** mixer mode to ride both decks' EQ and faders on the sticks (Double Deck); HPF lock, FX lock and backspin (stick + SELECT), five crossfader curves; three skins (REGULAR, DESKTOP 95, FRUTIGER AERO) with 17 colour palettes and 8 waveform colour sets, chosen separately.
 - **Beat grid editor** for each track: bar count, offset, BPM, metronome and a drift check.
 - **Folder browser:** browse the whole storage (other SD cards, USB sticks, any disk); sort by name, artist, BPM, key, length or not-played; tracks played in this set are ticked; damaged files are marked red; BPM range per folder.
-- **Button & MIDI mapping:** three pad layers (plain, hold SELECT, hold START) and MIDI learn. MIDI works on Linux, Windows and macOS.
-- **Folder browser:** browse the whole storage (other SD cards, USB sticks, any disk); sort by name, artist, BPM, key, length or not-played; tracks played in this set are ticked; BPM range per folder.
 - **Button & MIDI mapping:** three pad layers (plain, hold SELECT, hold START), a fourth on handhelds with an FN key (hold FN), and MIDI learn. MIDI works on Linux, Windows and macOS.
 - **Audio routing:**
   - stereo, split cue, a 4-channel interface, or two devices
   - per-deck headphone cue, and the headphones play the master while no cue is on (optional)
   - two devices: the headphones keep a short, constant delay (about 19 ms on the R36 Ultra with a USB DAC), and Master / headphone sync lines the two outputs up
   - devices can be plugged in and out while playing
-- **Any screen size:** 720x720 is the reference, and other screens get the same layout fitted to them. Settings > Layout hides the hint lines, EQ bars or stem faders for more waveform room.
-- **Dual-screen desktop workspace:** use Settings > Layout > Double screen to choose twin decks or a deck with browser/grid editor. The dual-screen options keep the mixer placement configurable on either display.
+- **Any screen size:** 720x720 is the reference, and other screens get the same layout fitted to them. Settings > DECKS hides the hint lines, EQ bars or stem faders for more waveform room.
+- **Dual-screen desktop workspace:** use Settings > DECKS > Double screen to choose twin decks or a deck with browser/grid editor. The dual-screen options keep the mixer placement configurable on either display.
 - **Light on the handheld:**
   - idle and deep-idle frame throttling
   - batched text rendering and cached waveform textures
@@ -1054,7 +1064,7 @@ The links below lead to **upstream** releases, which do not contain this
 fork's features. For the R36 Ultra, build from source; see
 [Installing on the R36 Ultra](#installing-on-the-r36-ultra).
 
-The [release archive](https://github.com/kimschultzdev/decks4all/releases) contains published versions. For a local 1.6.1 build, use the matching files in the release folder.
+The [release archive](https://github.com/kimschultzdev/decks4all/releases) contains published versions. For a local 1.6.2 build, use the matching files in the release folder.
 
 | Platform | Package | How to start |
 |---|---|---|
@@ -1088,14 +1098,13 @@ Quick start:
     sudo apt install build-essential libsdl2-dev
     make host && ./build/decks4all.host ~/Music
 
-`make checks` runs every test. Three upstream tests need a note: on a
+`make checks` runs every test. Two upstream tests need a note: on a
 machine with a decimal-comma locale (for example German), run them with
 `LC_ALL=C`, or `test/touch.sh` fails because its awk reads `10.230` as 10;
 and `test/features.sh` fails on upstream as well since `2dc1fc8`, because
 its key-shift position check expects 8.0 s while the tone track now starts
 at its first beat (0.27 s). The pitch checks after it pass when run by
-hand. `test/sync_test.sh` does not compile on upstream 1.6.1 either: its
-stub of `remote_grid_open` still has the signature from before 1.5.8.
+hand.
 
 ## Licence
 
