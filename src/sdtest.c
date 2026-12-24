@@ -18,6 +18,15 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#ifdef _WIN32
+/* no pread there: only this test's own thread uses these files */
+static long long pread_at(int fd, void *b, unsigned n, long long at) { return _lseeki64(fd, at, SEEK_SET) < 0 ? -1 : read(fd, b, n); }
+#define pread pread_at
+#endif
+#ifndef O_BINARY
+#define O_BINARY 0
+#endif
+
 #define NFILES 3
 #define SEQ_S  1.5
 #define RND_S  1.5
@@ -81,7 +90,7 @@ static int sd_main(void *p) {
     walk(g_root, 0, big);
     if (big[0].size < 4 * RND_BYTES) { od2_log("sdtest: no audio file large enough to test"); atomic_store(&g_sd_done, 1); return 0; }
     int fd[NFILES]; int nf = 0;
-    for (int i = 0; i < NFILES; i++) if (big[i].size >= 4 * RND_BYTES && (fd[nf] = open(big[i].path, O_RDONLY)) >= 0) { drop_cache(fd[nf]); nf++; }
+    for (int i = 0; i < NFILES; i++) if (big[i].size >= 4 * RND_BYTES && (fd[nf] = open(big[i].path, O_RDONLY | O_BINARY)) >= 0) { drop_cache(fd[nf]); nf++; }
     unsigned char *buf = nf ? malloc(1 << 20) : NULL;
     if (!buf) {
         for (int i = 0; i < nf; i++) close(fd[i]);
@@ -93,7 +102,7 @@ static int sd_main(void *p) {
     double t0 = now_seconds(), paused = 0; long long bytes = 0; off_t off = 0;
     while (now_seconds() - t0 - paused < SEQ_S) {
         paused += yield();
-        ssize_t n = pread(fd[0], buf, 1 << 20, off);
+        long long n = pread(fd[0], buf, 1 << 20, off);
         if (n <= 0) break;
         bytes += n; off += n;
     }

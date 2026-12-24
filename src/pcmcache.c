@@ -14,6 +14,7 @@
  * reading it; if it is needed again before that, it is reused. */
 #include "od2.h"
 #include "plat.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
