@@ -13,6 +13,7 @@
  *   676.. 720  hints              change while SELECT is held
  */
 #include "od2.h"
+#include "record.h"
 #include "cuering.h"
 #include "btout.h"
 #include "../third_party/stb_truetype.h"
@@ -1227,6 +1228,7 @@ void ui_toast_for(Uint32 ms, const char *fmt, ...) {
     vsnprintf(g_ui.toast, sizeof g_ui.toast, fmt, ap);
     va_end(ap);
     g_ui.toast_until = SDL_GetTicks() + ms;
+    if (g_eng.offline) od2_log("toast %s (%u ms)", g_ui.toast, (unsigned)ms);
 }
 
 void ui_toast(const char *fmt, ...) {
@@ -2273,6 +2275,11 @@ static void draw_pane_hints(int y0, int browser) {
             t1 = "@DPAD L/R move grid  U/D BPM   @Y beat on playhead   @A beat 1 here   @X metronome";
             t2 = "[sticks scrub   ]@L1/@R1 1 bar   @L2/@R2 16 bars   @START play   @B back   hold @SELECT";
         }
+    } else if (g_ui.settings && g_bd.open == BD_KEYS) {
+        if (g_ui.kb_hints) { t1 = "type    BACKSPACE delete"; t2 = "ENTER done    ESC cancel"; }
+        else { t1 = "@DPAD move    @A type    @Y space    @X delete"; t2 = "@L1 ABC / abc    @R1 suggestion    @START done    @B cancel"; }
+    } else if (g_ui.settings && g_ui.sub == SUB_RECDIR) {
+        t1 = "@UP / @DOWN choose    @A or @RIGHT open    @LEFT up a folder"; t2 = "@L1 / @R1 page    @B cancel";
     } else if (g_ui.settings && g_ui.sub == 1) {
         t1 = "@UP / @DOWN choose    @A assign a pad button    @X MIDI learn    @Y clear";
         t2 = "@L1 / @R1 page    @B back (saves)    @SELECT + @START quit";
@@ -2436,7 +2443,7 @@ static void brow_get(int remote, int i, BRow *r) {
     r->title = e->title[0] ? e->title : e->rel; r->artist = e->artist; r->album = e->album; r->genre = e->genre;
     r->rel = e->rel; r->path = e->path; r->kind = e->kind;
     if (e->kind == LIB_TRACK) {
-        r->analysed = e->state == 1; r->pending = e->state == 0 || e->state == 2; r->bpm = e->bpm; r->dur = e->duration;
+        r->analysed = e->state == 1; r->pending = library_pending(e); r->bpm = e->bpm; r->dur = e->duration;
         key_label(e->key, e->key_det, r->key, sizeof r->key);
         r->played = library_played(e->path); r->stems = e->stems; r->grid = e->user_grid; r->damaged = e->damaged > 0; r->lufs = e->lufs;
         r->discplay = !r->damaged && acache_is_discplay(e->fsize, e->duration > 0 ? e->duration : e->est_dur);   /* estimated until analysed */
@@ -2659,6 +2666,11 @@ static void draw_keys_dlg(void) {
     int x = (SCREEN_W - w) / 2, y = (SCREEN_H - 44 - h) / 2; if (y < 10) y = 10;
     dlg_panel(x, y, w, h);
     text(F_BOLD, 20, x + 20, y + 12, TEXT, g_bd.title);
+    if (g_bd.file == 1) {                                 /* how the next file will be called */
+        char ex[128]; rec_file_example(g_bd.text, ex, sizeof ex);
+        float tw = text_w(F_BOLD, 20, g_bd.title), most = w - 60 - tw, ew = text_w(F_SEMI, 17, ex);
+        text_fit(F_SEMI, 17, x + w - 20 - (ew < most ? ew : most), y + 14, most, DIM, ex);
+    }
     col(BG); fill(x + 20, y + 44, w - 40, 48); col(LINE); frame(x + 20, y + 44, w - 40, 48);
     text_fit(F_SEMI, 24, x + 32, y + 54, w - 70, TEXT, g_bd.text[0] ? g_bd.text : "");
     float cw = text_w(F_SEMI, 24, g_bd.text); if (cw > w - 70) cw = (float)(w - 70);
@@ -2669,7 +2681,7 @@ static void draw_keys_dlg(void) {
             int kx = x + 20 + c * kw, on = g_bd.kr == r && g_bd.kc == c;
             if (on) { selbar(kx + 2, yy + 2, kw - 4, kh - 4); col(TEXT); frame(kx + 2, yy + 2, kw - 4, kh - 4); frame(kx + 3, yy + 3, kw - 6, kh - 6); }
             else { col(BG); fill(kx + 2, yy + 2, kw - 4, kh - 4); col(LINE); frame(kx + 2, yy + 2, kw - 4, kh - 4); }
-            char k[2] = { BD_KEYMAP[r][c], 0 };
+            char k[2] = { bd_key(r, c), 0 };
             text_c(F_BOLD, 20, kx + kw / 2, yy + 11, TEXT, k);
             hit(kx, yy, kw, kh, HIT_KEY, r * 16 + c);
         }
@@ -2716,7 +2728,7 @@ static void draw_browser(void) {
     }
     if (!remote) {
         int pending = 0;
-        for (int i = 0; i < g_lib.n; i++) if (g_lib.e[i].kind == LIB_TRACK && (g_lib.e[i].state == 0 || g_lib.e[i].state == 2)) pending++;
+        for (int i = 0; i < g_lib.n; i++) if (g_lib.e[i].kind == LIB_TRACK && library_pending(&g_lib.e[i])) pending++;
         char nd[40] = "";
         if (g_lib.ndirs) snprintf(nd, sizeof nd, "%d %s \xC2\xB7 ", g_lib.ndirs, library_view() == VIEW_PLS ? (g_lib.ndirs == 1 ? "list" : "lists") : g_lib.ndirs == 1 ? "folder" : "folders");
         if (pending && !atomic_load(&g_lib.done)) snprintf(b, sizeof b, "%s%d track%s \xC2\xB7 analysing %d", nd, g_lib.ntracks, g_lib.ntracks == 1 ? "" : "s", pending);
@@ -3518,6 +3530,12 @@ static const char *const CREDITS[] = {
     "LApple Lossless (ALAC) decoder",
     "DApple Inc.  \xC2\xB7  Apache License 2.0",
     "DM4A (Apple Lossless) decoding",
+    "LLAME 3.100",
+    "DThe LAME Project  \xC2\xB7  LGPL v2 or later",
+    "DRecording to MP3",
+    "LlibFLAC 1.5.0",
+    "DJosh Coalson, Xiph.Org Foundation  \xC2\xB7  BSD (Xiph)",
+    "DRecording to FLAC",
     "Lstb_truetype",
     "DSean Barrett  \xC2\xB7  public domain or MIT",
     "DFont rendering",
@@ -3565,7 +3583,50 @@ static void draw_credits(void) {
     draw_hints(SCREEN_H - 44);
 }
 
+/* Settings > Recording directory (recui.c) */
+static void draw_recdir(void) {
+    char b[1100];
+    backdrop();
+    surface(0, 0, SCREEN_W, 48);
+    text(F_BOLD, 24, 14, 10, TEXT, "RECORDING DIRECTORY");
+    if (g_rd.read_only) snprintf(b, sizeof b, "READ ONLY");
+    else if (g_rd.free >= 0) snprintf(b, sizeof b, g_rd.free >= 10LL << 30 ? "%.0f GB free" : "%.1f GB free", g_rd.free / 1073741824.0);
+    else b[0] = 0;
+    text_r(F_SEMI, 17, SCREEN_W - 14, 15, g_rd.read_only ? MTC : DIM, b);
+    const char *p = g_rd.path;                            /* the end of a long path matters most */
+    if (!p[0]) p = "THIS COMPUTER";
+    while (text_w(F_SEMI, 17, p) > SCREEN_W - 60 && strchr(p + 1, '/')) p = strchr(p + 1, '/');
+    snprintf(b, sizeof b, "%s%s", p == g_rd.path || p[0] == 'T' ? "" : "...", p);
+    text_fit(F_SEMI, 17, 14, 56, SCREEN_W - 28, LOOPC, b);
+    const int top = 86, row_h = SCREEN_H >= 700 ? 48 : 40, rows = (SCREEN_H - 52 - top) / row_h;
+    if (g_rd.sel < g_rd.scroll) g_rd.scroll = g_rd.sel;
+    if (g_rd.sel >= g_rd.scroll + rows) g_rd.scroll = g_rd.sel - rows + 1;
+    for (int r = 0; r < rows && g_rd.scroll + r < g_rd.n; r++) {
+        int i = g_rd.scroll + r, y = top + r * row_h, sel = i == g_rd.sel;
+        const RecDirItem *it = &g_rd.it[i];
+        if (sel) { selbar(0, y, SCREEN_W, row_h - 3); col(TEXT); fill(0, y, 4, row_h - 3); }
+        else { col(PANEL); fill(0, y + row_h - 3, SCREEN_W, 1); }
+        int ty = y + (row_h - 3 - 24) / 2, off = g_rd.read_only && it->kind <= RD_NEW;
+        Col c = off ? FAINT : it->kind <= RD_NEW ? GOOD : it->kind == RD_PLACE ? DECKC[0] : sel ? TEXT : DIM;
+        text_fit(it->kind == RD_DIR ? F_SEMI : F_BOLD, 20, 22, ty, SCREEN_W - 80, c, it->name);
+        if (it->kind >= RD_PLACE) text_r(F_BOLD, 20, SCREEN_W - 22, ty, FAINT, ">");
+        hit(0, y, SCREEN_W, row_h, HIT_ITEM, i);
+    }
+    if (g_rd.n > rows) {
+        int th = rows * row_h, bh = th * rows / g_rd.n, by = top + (th - bh) * g_rd.scroll / (g_rd.n - rows);
+        col(LINE); fill(SCREEN_W - 6, top, 4, th); col(DIM); fill(SCREEN_W - 6, by, 4, bh);
+    }
+    draw_hints(SCREEN_H - 44);
+}
+
+static void draw_settings_page(void);
 static void draw_settings(void) {
+    g_nhits[screen_index] = 0;
+    draw_settings_page();
+    if (g_bd.open == BD_KEYS) draw_keys_dlg();
+}
+static void draw_settings_page(void) {
+    if (g_ui.sub == SUB_RECDIR) { draw_recdir(); return; }
     if (g_ui.sub == 1) { draw_mapping(); return; }
     if (g_ui.sub == 2) { draw_audio(); return; }
     if (g_ui.sub == 4) { draw_gain(); return; }
@@ -3663,16 +3724,17 @@ static void draw_settings(void) {
     text_c(F_SEMI, 13, SCREEN_W / 2, bottom - 10, FAINT, b);
     surface(8, help_y, SCREEN_W - 16, help_h);
     col(LOOPC); fill(8, help_y, SCREEN_W - 16, 3);
+    int rec_row = settings_rec_row(settings_row_at(g_ui.set_sel));
     const char *help = "Choose a setting with UP / DOWN. LEFT / RIGHT changes it immediately.";
     switch (g_ui.set_tab) {
     case 0: help = "Multiplayer controls role, session, sharing and peer status. Wi-Fi association stays in the handheld OS; client cue copies play through the selected physical output."; break;
-    case 1: help = "Audio Outputs selects the physical master device, output mode, cue devices, and the library-client cue output."; break;
+    case 1: help = rec_row >= 0 ? rec_row_help(rec_row) : "Audio Outputs selects the physical master device, output mode, cue devices, the library-client cue output, and records the set."; break;
     case 2: help = "Cue & Headphones controls cue buttons, cue mix, level, and master-in-headphones behavior."; break;
     case 3: help = "Gain & Safety controls auto-gain, manual trim, the leveler and the soft limiter."; break;
     case 4: help = "Decks controls the deck mode, screen arrangement and per-deck display options."; break;
     case 5: help = "Playback controls beat grids, quantization, pitch range, key lock and sync behavior."; break;
     case 6: help = "Controls includes pad / MIDI mapping and the FX actions for each deck."; break;
-    case 7: help = "Library controls played marks, key display source and the BPM analysis range for this folder."; break;
+    case 7: help = "Library controls played marks, key display source, the BPM analysis range for this folder, and how many files a folder may have before the analysis looks at the free space."; break;
     case 8: help = "Stems settings apply when a track has a Stems folder or sibling stem files."; break;
     case 9: help = "DVS decodes line-level timecode. Connect inputs, disable direct monitoring, then enable capture."; break;
     case 10: help = "Advanced settings affect DSP locks, master trim, crossfader behavior, the audio cache for long tracks and diagnostics."; break;
@@ -3680,10 +3742,29 @@ static void draw_settings(void) {
     case 12: help = "decks4all " OD2_VERSION " · Kim Schultz · @kimschultz.jpg · kimschultz.com.br"; break;
     }
     text_fit(F_SEMI, 15, 20, help_y + 14, SCREEN_W - 40, TEXT, help);
-    char st[300]; int good = 1, status = (g_ui.set_tab == 1 || g_ui.set_tab == 2) && routing_status(st, sizeof st, &good);
+    char st[300]; int good = 1, status = rec_row < 0 && (g_ui.set_tab == 1 || g_ui.set_tab == 2) && routing_status(st, sizeof st, &good);
+    if (rec_row >= 0) { rec_status_line(st, sizeof st); status = 1; }
     if (status) text_fit(F_SEMI, 13, 20, help_y + (help_h > 90 ? 64 : 39), SCREEN_W - 40, good ? GOOD : LOOPC, st);
     if (!status || help_h > 90) text(F_SEMI, 13, 20, help_y + 39, DIM, "A / RIGHT changes the selected row · B backs out and saves · L1 / R1 changes tab");
     draw_hints(hint_y);
+}
+
+/* a file is being recorded: red dot, time, format -- on every screen */
+static void draw_rec_badge(int player) {
+    if (screen_index || !rec_active()) return;
+    RecStatus s; rec_status(&s);
+    if (!s.recording) return;
+    char b[64]; int t = (int)s.seconds;
+    snprintf(b, sizeof b, "REC %d:%02d:%02d", t / 3600, t / 60 % 60, t % 60);
+    int w = (int)text_w(F_BOLD, 15, b) + 34, x, y;
+    if (g_ui.settings || g_ui.browser || g_ed.open) { x = SCREEN_W - w - 8; y = SCREEN_H - 44 - 26; }
+    else if (player) { x = (SCREEN_W - w) / 2; y = 4; }
+    else { x = SCREEN_W * 2 / 3 - w; y = HDR_H - 24; }     /* deck A's header, between the marks and the times */
+    cola(PANEL, 230); fill(x, y, w, 22);
+    col(MTC); frame(x, y, w, 22);
+    if (t % 2 == 0) { fill(x + 8, y + 7, 9, 9); }
+    text(F_BOLD, 15, x + 24, y + 2, TEXT, b);
+    text_flush();
 }
 
 /* ---- frame --------------------------------------------------------------- */
@@ -4242,6 +4323,7 @@ void ui_draw(SDL_Renderer *r) {
     else if (player) draw_player();
     else draw_double_deck();
     text_flush();                                   /* everything above lies over text */
+    draw_rec_badge(player);
     if (g_ui.toast[0] && SDL_GetTicks() < g_ui.toast_until) {
         float w = text_w(F_SEMI, 20, g_ui.toast) + 40;
         int x = (int)((SCREEN_W - w) / 2), y = player ? SCREEN_H/2-25 : HDR_H + 38 + WAVE_H - 10;   /* over the phase row (252 at 720) */

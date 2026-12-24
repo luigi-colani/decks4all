@@ -17,6 +17,7 @@
  * command is one more IS("name") line there. See docs/ARCHITECTURE.md. */
 #define _GNU_SOURCE
 #include "od2.h"
+#include "record.h"
 #ifdef OD2_DRAWCOUNT
 #include "../test/drawcount.h"
 DrawCount g_drawcount;                          /* make drawcount: see test/drawcount.h */
@@ -187,7 +188,9 @@ enum { MA_LOAD_A = 1, MA_LOAD_B, MA_FAV, MA_ADDPL, MA_PREP, MA_GRID, MA_SEARCH, 
        MA_REMOVE, MA_MOVE, MA_OPEN, MA_RENAME, MA_PL_UP, MA_PL_DOWN, MA_DUP, MA_EXPORT, MA_DELETE, MA_NEWPL,
        MA_CLEARPREP, MA_AUTOREMOVE, MA_HIST_SAVE, MA_ADDALL_PREP, MA_KEEP, MA_CONFIRM,
        MA_PICK_NEW = 90, MA_PICK_PREP = 91, MA_PICK = 100, MA_SORTPICK = 400, MA_COL = 500 };
-enum { KP_NEWPL = 1, KP_RENAME, KP_SEARCH };
+enum { KP_NEWPL = 1, KP_RENAME, KP_SEARCH, KP_RECBASE, KP_RECDIR };
+/* the text box is open: over BROWSE, or over Settings (names for recordings) */
+static int keys_open(void) { return g_bd.open == BD_KEYS && (g_ui.browser || g_ui.settings); }
 enum { CF_DELETE = 1, CF_CLEARPREP };
 
 static int is_virtual(const char *p) { return !strncmp(p, "@d4a/", 5); }
@@ -275,6 +278,12 @@ static void service_remote_library_request(void) {
     }
 }
 const char *od2_music_dir(void) { return g_music; }
+const char *od2_music_home(void) {
+    static char d[1024];
+    const char *e = getenv("OD2_MUSIC");
+    if (!d[0]) { if (e && *e) snprintf(d, sizeof d, "%s", e); else if (!g_desktop) snprintf(d, sizeof d, "/roms/music"); else plat_music_dir(d, sizeof d); }
+    return d;
+}
 void remote_grid_open(const char *path) {
     if (!serves_library() || !path) return;
     editor_open(path,g_cache);
@@ -415,6 +424,7 @@ static void bd_close(void) { g_bd.open = BD_NONE; }
 
 static void open_keyboard(int purpose, const char *text) {
     g_bd.open = BD_KEYS; g_bd.purpose = purpose; g_bd.kr = 1; g_bd.kc = 0;
+    g_bd.file = purpose == KP_RECBASE ? 1 : purpose == KP_RECDIR ? 2 : 0; g_bd.small = 0;
     if (text) snprintf(g_bd.text, sizeof g_bd.text, "%s", text);
     else {
         time_t now = time(NULL); struct tm *tm = localtime(&now);
@@ -422,7 +432,24 @@ static void open_keyboard(int purpose, const char *text) {
         for (char *c = d; *c; c++) if (*c >= 'a' && *c <= 'z') *c -= 32;
         snprintf(g_bd.text, sizeof g_bd.text, "SET %s", d[0] == '0' ? d + 1 : d);
     }
-    snprintf(g_bd.title, sizeof g_bd.title, "%s", purpose == KP_SEARCH ? "SEARCH THIS LIST" : purpose == KP_RENAME ? "RENAME PLAYLIST" : "NEW PLAYLIST");
+    snprintf(g_bd.title, sizeof g_bd.title, "%s", purpose == KP_RECBASE ? "BASE FILENAME" : purpose == KP_RECDIR ? "NEW FOLDER" : purpose == KP_SEARCH ? "SEARCH THIS LIST" : purpose == KP_RENAME ? "RENAME PLAYLIST" : "NEW PLAYLIST");
+}
+void rec_name_keyboard(void) { open_keyboard(KP_RECBASE, g_set.rec_base); }
+void rec_folder_keyboard(void) { open_keyboard(KP_RECDIR, ""); }
+char bd_key(int r, int c) {                               /* file names: _ ( ) in place of & ' . , and small letters */
+    char k = BD_KEYMAP[r][c];
+    if (!g_bd.file) return k;
+    if (k == '&') return '_';
+    if (k == '\'') return '(';
+    if (k == '.') return ')';
+    return g_bd.small && k >= 'A' && k <= 'Z' ? (char)(k + 32) : k;
+}
+/* R1: ready-made names, one after the other */
+static void keyboard_suggest(void) {
+    static const char *const S[] = { "SET", "LIVE", "MIX", "PRACTICE" };
+    int n = (int)(sizeof S / sizeof S[0]), i = 0;
+    while (i < n && strcmp(S[i], g_bd.text)) i++;
+    snprintf(g_bd.text, sizeof g_bd.text, "%s", S[i < n ? (i + 1) % n : 0]);
 }
 static void open_picker(void) {
     LibEntry *e = cur_row();
@@ -678,7 +705,9 @@ static void run_act(int act) {
 static void keyboard_done(void) {
     bd_close();
     char t[64]; snprintf(t, sizeof t, "%s", g_bd.text);
-    if (g_bd.purpose == KP_SEARCH) {
+    if (g_bd.purpose == KP_RECDIR) recdir_make(t);
+    else if (g_bd.purpose == KP_RECBASE) { rec_clean_name(t, g_set.rec_base, sizeof g_set.rec_base, "SET"); settings_save(); }
+    else if (g_bd.purpose == KP_SEARCH) {
         char keep[1024] = ""; LibEntry *e = cur_row(); if (e) snprintf(keep, sizeof keep, "%s", e->path);
         if (g_lib_filter[0]) reopen_keep(keep);       /* a new search starts from the whole list */
         if (!t[0]) return;
@@ -709,7 +738,7 @@ static void keyboard_back(void) {
 }
 /* the key row 4 holds SPACE (columns 0-2), DELETE (3-5), DONE (6-9) */
 static void keyboard_press_key(void) {
-    if (g_bd.kr < BD_KEYROWS) { char c[2] = { BD_KEYMAP[g_bd.kr][g_bd.kc], 0 }; keyboard_type(c); }
+    if (g_bd.kr < BD_KEYROWS) { char c[2] = { bd_key(g_bd.kr, g_bd.kc), 0 }; keyboard_type(c); }
     else if (g_bd.kc < 3) keyboard_type(" ");
     else if (g_bd.kc < 6) keyboard_back();
     else keyboard_done();
@@ -724,6 +753,8 @@ static void keyboard_press(int b) {
     case B_Y: keyboard_type(" "); break;
     case B_X: keyboard_back(); break;
     case B_START: keyboard_done(); break;
+    case B_L1: if (g_bd.file) g_bd.small = !g_bd.small; break;
+    case B_R1: if (g_bd.file) keyboard_suggest(); break;
     case B_B: bd_close(); g_bd_target[0] = 0; break;
     }
 }
@@ -1026,6 +1057,8 @@ static void rows_menu_press(int b, int n, void (*change)(int, int)) {
 }
 
 static void settings_press(int b) {
+    if (g_bd.open == BD_KEYS) { keyboard_press(b); return; }
+    if (g_ui.sub == SUB_RECDIR) { recdir_press(b); return; }
     if (g_ui.sub == 1) { mapping_menu_press(b); return; }
     if (g_ui.sub == 5) { rows_menu_press(b, NSTEMROWS, stem_row_change); return; }
     if (g_ui.sub == 9) { rows_menu_press(b, NACACHEROWS, acache_row_change); return; }
@@ -1219,7 +1252,8 @@ static void editor_continuous(float dt, const float *st) {
  * layer's tempo / volume and the jog do not jump in. */
 static int g_stick_used[2];
 static float reach_scale(int a, float v);
-static void select_gestures(void) {
+static int select_gestures(void) {                 /* 1: SELECT was part of one */
+    int used = 0;
     for (int k = 0; k < (layout_single_deck()?1:2); k++) {
         float x = axis(k * 2), y = axis(k * 2 + 1);
         Deck *d = &g_eng.deck[k];
@@ -1232,13 +1266,20 @@ static void select_gestures(void) {
                 g_ui.fx_lock[k][dir] = 1; g_ui.fx_lock_val[k][dir] = fabsf(s);
                 ui_toast("DECK %c  %s FX LOCKED  (stick %s + SELECT to unlock)", 'A' + k, nm, dir ? "down" : "up");
             }
-            g_stick_used[k] = 1;
+            g_stick_used[k] = used = 1;
         } else if (fabsf(reach_scale(k * 2, x)) >= 0.75f) {
             if (d->playing && d->track) { atomic_fetch_add(&d->spin_req, 1); ui_toast("DECK %c  BACKSPIN", 'A' + k); }
-            g_stick_used[k] = 1;
+            g_stick_used[k] = used = 1;
         }
     }
+    return used;
 }
+
+/* SELECT tapped alone (no other button, no stick, let go within 0.3 s) works
+ * the action mapped to it -- only Record can be; held it is the layer key. */
+#define SELECT_TAP_MS 300
+static int g_select_armed, g_select_map;
+static int sticks_rest(void) { for (int a = 0; a < 4; a++) if (fabsf(axis(a)) >= 0.25f) return 0; return 1; }
 
 /* Mixer mode (double deck): on the plain layer the shoulders pick each deck's
  * strip control -- L1 / R1 up the channel (towards HI), L2 / R2 down (towards
@@ -1320,7 +1361,13 @@ static void press(int b) {
      * Set this before routing to editor, browser, mixer or deck handlers so
      * releasing START cannot accidentally dispatch its plain BROWSE action. */
     if (b != B_START && b != B_SELECT && g_held[B_START] && g_start_armed) g_start_used = 1;
-    if (b == B_SELECT) { if (!g_ui.settings && !g_ed.open && !g_ui.browser) select_gestures(); return; }
+    if (b != B_SELECT) g_select_armed = g_select_map = 0;
+    if (b == B_SELECT) {
+        g_select_map = g_ui.settings && g_ui.sub == 1 && g_ui.map_wait && g_ui.sub_sel == ACT_RECORD && !g_held[B_START] && !g_fn_held;
+        int used = !g_ui.settings && !g_ed.open && !g_ui.browser ? select_gestures() : 0;
+        g_select_armed = !used && !g_ui.settings && !g_ed.open && !g_bd.open && !g_held[B_START] && !g_fn_held && sticks_rest();
+        return;
+    }
     if (g_held[B_SELECT] && b == B_START) { if (g_ui.settings) settings_save(); g_quit = 1; return; }
     if (g_ui.settings) { settings_press(b); return; }
     if (g_ed.open) {
@@ -1363,6 +1410,16 @@ static void release(int b) {
         else if (!g_editor_hot_deleted[b]) editor_hotcue(g_editor_hot_slot[b]);
         g_editor_hot_pending[b] = g_editor_hot_deleted[b] = 0;
         g_editor_hot_slot[b] = -1;
+        return;
+    }
+    if (b == B_SELECT) {
+        int tap = g_select_armed && SDL_GetTicks() - g_down_at[b] <= SELECT_TAP_MS && sticks_rest(), map = g_select_map;
+        g_select_armed = g_select_map = 0;
+        if (map && g_ui.settings && g_ui.sub == 1 && g_ui.map_wait) {
+            char m[200]; g_ui.map_wait = 0;
+            mapping_assign_pad(g_ui.sub_sel, LAYER_PLAIN, B_SELECT, m, sizeof m);
+            if (m[0]) ui_toast("%s", m);
+        } else if (tap && g_pad_map[LAYER_PLAIN][B_SELECT]) { mapping_pad_press(B_SELECT, LAYER_PLAIN); mapping_pad_release(B_SELECT); }
         return;
     }
     if (b == B_START && g_start_map) {                 /* mapping menu: START alone */
@@ -1608,6 +1665,13 @@ static void continuous(float dt) {
         }
         editor_continuous(dt, st);
     }
+    else if (g_ui.settings && (g_bd.open == BD_KEYS || g_ui.sub == SUB_RECDIR)) {
+        for (int b = B_UP; b <= B_RIGHT; b++)
+            if (g_held[b] && now - g_down_at[b] > 350 && now - g_repeat_at[b] > 90) {
+                g_repeat_at[b] = now;
+                if (g_bd.open == BD_KEYS || b <= B_DOWN) settings_press(b);
+            }
+    }
     else if (g_ui.settings && g_ui.sub) {
         if (g_ui.map_wait && SDL_GetTicks() > g_ui.map_wait_until) { g_ui.map_wait = 0; ui_toast("No button pressed -- nothing changed"); }
         if (!g_ui.map_wait && mapping_midi_learning() <= 0)
@@ -1764,6 +1828,44 @@ static void usb_volume_full(const char *name) {
 #endif
 }
 
+/* Twice a second: say when a folder is too big to be analysed; every two
+ * seconds: a USB stick or a network share came or went. */
+static void browse_to(const char *dir, const char *select_path);
+static int places_shown(void) { return !strcmp(g_lib.root, od2_music_home()) || !strcmp(g_lib.root, "/media"); }
+static void places_tick(void) {
+    static Uint32 at, looked; static char was[8][1024]; static int nwas = -1, stale;
+    Uint32 now = SDL_GetTicks();
+    if (now - at < 500) return;
+    at = now;
+    if (!g_ui.splash_until || now >= g_ui.splash_until) {
+        int left = library_limited_notice();
+        if (left) ui_toast_for(5000, "NOT ENOUGH ROOM TO ANALYSE %d TRACKS: ONLY LOADED ONES", left);
+    }
+    if (g_bd.open || g_bd.move >= 0 || g_ed.open || remote_library_client()) return;      /* later: the list is in use */
+    if (stale && g_ui.browser && !g_ui.settings && !g_lib_filter[0]) {
+        stale = 0;
+        char keep[1024] = ""; if (g_ui.sel >= 0 && g_ui.sel < g_lib.n) snprintf(keep, sizeof keep, "%s", g_lib.e[g_ui.sel].path);
+        if (places_shown()) reopen_keep(keep[0] ? keep : NULL);
+    }
+    if (nwas >= 0 && now - looked < 2000) return;
+    looked = now;
+    static char is[8][1024]; int n = plat_media(is, 8), same = n == nwas;
+    for (int i = 0; same && i < n; i++) same = !strcmp(is[i], was[i]);
+    if (same) return;
+    int first = nwas < 0, gone = 0;
+    char r[1024]; snprintf(r, sizeof r, "%s", g_lib.root);
+    for (int i = 0; i < nwas; i++) {
+        size_t l = strlen(was[i]); int there = 0;
+        for (int k = 0; k < n; k++) there |= !strcmp(is[k], was[i]);
+        if (!there) { od2_log("media: %s is gone", was[i]); if (!strncmp(r, was[i], l) && (!r[l] || r[l] == '/')) gone = 1; }
+    }
+    memcpy(was, is, sizeof was); nwas = n;
+    if (first) return;
+    od2_log("media: %d mounted", n);
+    if (gone) { browse_to(od2_music_home(), NULL); ui_toast_for(3000, "THE USB STICK OR SHARE IS GONE"); }
+    else stale = 1;                                      /* the list is read again when it is looked at */
+}
+
 /* Stick lights (sticklight.h): the master deck's picture on the R36 Ultra's
  * stick rings, written only when it changes. */
 static void stick_tick(void) {
@@ -1853,7 +1955,7 @@ static void setup_paths(const char *arg_music) {
             FILE *f = fopen(p, "r");
             if (f) { if (fgets(d, sizeof d, f)) d[strcspn(d, "\r\n")] = 0; fclose(f); }
             struct stat st;
-            if (d[0] && stat(d, &st) == 0 && S_ISDIR(st.st_mode)) snprintf(g_music, sizeof g_music, "%s", d);
+            if (d[0] && (!plat_network(d) || plat_answers(d, 3000)) && stat(d, &st) == 0 && S_ISDIR(st.st_mode)) snprintf(g_music, sizeof g_music, "%s", d);
         }
     } else {
         const char *d = getenv("OD2_DATA");
@@ -1875,6 +1977,7 @@ static void setup_paths(const char *arg_music) {
 /* the browser moves to another folder (remembered for next time) */
 static void browse_to(const char *dir, const char *select_path) {
     char d[1024]; snprintf(d, sizeof d, "%s", dir);         /* dir may point into g_lib */
+    if (plat_network(d) && !plat_answers(d, 3000)) { ui_toast_for(3000, "THE NETWORK SHARE DOES NOT ANSWER"); return; }
     g_bd.move = -1;
     library_reopen(d);
     if (!is_virtual(d)) {                               /* a real folder: remembered for next time */
@@ -2082,6 +2185,12 @@ static void run_cmd(const char *c) {
     else if (IS("bcols")) open_cols();
     else if (IS("bkeys")) open_keyboard(KP_NEWPL, eq ? eq + 1 : NULL);
     else if (IS("bmove")) start_move();
+    else if (IS("type")) { if (keys_open()) keyboard_type(eq ? eq + 1 : ""); }
+    else if (IS("cd")) browse_to(eq ? eq + 1 : "", NULL);
+    else if (IS("dirgo")) recdir_go(eq ? eq + 1 : "");
+    else if (IS("submap")) { for (int a = 1; a < NACT; a++) if (eq && !strcmp(mapping_action_key(a), eq + 1)) g_ui.sub_sel = a; }
+    else if (IS("libstate")) { int p = 0; for (int i = 0; i < g_lib.n; i++) p += g_lib.e[i].kind == LIB_TRACK && library_pending(&g_lib.e[i]); od2_log("libstate: pending %d, limited %d", p, atomic_load(&g_lib.limited)); }
+    else if (IS("rows")) for (int i = 0; i < g_lib.n; i++) od2_log("row %d: %s %s", i, g_lib.e[i].kind == LIB_TRACK ? "track" : g_lib.e[i].kind == LIB_DIR ? "dir" : "up", g_lib.e[i].rel);
     else if (IS("dsel")) g_bd.sel = (int)v;
     else if (IS("played")) { for (int i = 0, c = 0; i < g_lib.n; i++) if (g_lib.e[i].kind == LIB_TRACK && c++ == (int)v) library_mark_played(g_lib.e[i].path); }
     else if (IS("setsel")) g_ui.set_sel = (int)v;
@@ -2330,6 +2439,8 @@ static int run_test(void) {
         bt_tick();
         audio_replug_tick();
         stick_tick();
+        rec_tick();
+        places_tick();
         sd_maybe_start();
         static int was_playing[2];
         engine_render(buf, 512);
@@ -2416,6 +2527,7 @@ static int run_test(void) {
         fclose(arr);
     }
     sticklight_close();
+    rec_close();                       /* first: whatever comes next, the recording is complete */
     library_close();
     guide_clear();
     engine_close();
@@ -2607,6 +2719,8 @@ int main(int argc, char **argv) {
         bt_tick();
         audio_replug_tick();
         stick_tick();
+        rec_tick();
+        places_tick();
         sd_maybe_start();
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
@@ -2774,7 +2888,12 @@ int main(int argc, char **argv) {
                         int sub=g_ui.sub;
                         int tab_cols = SCREEN_W >= 1100 ? settings_tab_count() : 7;
                         int tab_rows = (settings_tab_count() + tab_cols - 1) / tab_cols;
-                        if (y<42) settings_press(B_B);
+                        if (g_bd.open == BD_KEYS) browser_click(x, y, 1, e.button.clicks);
+                        else if (sub == SUB_RECDIR && y >= 42 && y <= SCREEN_H - 48) {
+                            int i, h = ui_browser_hit(x, y, &i);
+                            if (h == HIT_ITEM && i < g_rd.n) { g_rd.sel = i; recdir_press(B_A); }
+                        }
+                        else if (y<42) settings_press(B_B);
                         else if (y >= 42 && y < 42 + tab_rows * 28 && !g_ui.sub) {
                             int tc = x * tab_cols / SCREEN_W;
                             int tr = (y - 42) / 28;
@@ -2823,7 +2942,8 @@ int main(int argc, char **argv) {
                     ui_settings_hover(e.motion.y);
                 break;
             case SDL_MOUSEWHEEL:
-                if (g_ui.browser && !g_ui.settings && !g_ed.open && e.wheel.y) {
+                if (g_ui.settings && g_ui.sub == SUB_RECDIR && !g_bd.open && e.wheel.y) recdir_press(e.wheel.y > 0 ? B_UP : B_DOWN);
+                else if (g_ui.browser && !g_ui.settings && !g_ed.open && e.wheel.y) {
                     if (g_bd.open == BD_KEYS) break;
                     if (g_bd.open) { for (int i = 0; i < 2; i++) dlg_press(e.wheel.y > 0 ? B_UP : B_DOWN); }
                     else if (g_bd.move >= 0) move_by(e.wheel.y > 0 ? -1 : 1);
@@ -2841,7 +2961,7 @@ int main(int argc, char **argv) {
                 }
                 break;
             case SDL_TEXTINPUT:
-                if (g_ui.browser && g_bd.open == BD_KEYS) {
+                if (keys_open()) {
                     char t[40]; size_t k = 0;
                     for (const char *c = e.text.text; *c && k + 1 < sizeof t; c++) if ((unsigned char)*c >= 32) t[k++] = *c;
                     t[k] = 0; keyboard_type(t);
@@ -2852,7 +2972,7 @@ int main(int argc, char **argv) {
                 SDL_Keycode ks = e.key.keysym.sym;
                 int ctrl = (e.key.keysym.mod & (KMOD_CTRL | KMOD_GUI)) != 0;
                 /* the browser's text box takes the keyboard: letters arrive as SDL_TEXTINPUT */
-                if (g_ui.browser && !g_ui.settings && g_bd.open == BD_KEYS && ks != SDLK_LSHIFT && ks != SDLK_TAB) {
+                if (keys_open() && ks != SDLK_LSHIFT && ks != SDLK_TAB) {
                     if (e.type == SDL_KEYDOWN) {
                         g_ui.kb_hints = 1; g_last_input = now_seconds();
                         if (ks == SDLK_BACKSPACE) keyboard_back();
@@ -2983,6 +3103,7 @@ int main(int argc, char **argv) {
     dvs_quit();
     link_stop();
     od2_log("quit");
+    rec_close();                       /* first: whatever takes long or hangs below, the recording is complete */
     if (g_ui.sub == 1) mapping_save();
     editor_close();
     sticklight_close();

@@ -23,10 +23,12 @@ SRC = src/main.c src/engine.c src/track.c src/decoder.c src/analysis.c src/libra
       src/settings.c src/fx.c src/editor.c src/mapping.c src/fonts.c src/third.c src/plat.c src/key.c \
       src/stems.c src/lowres.c src/acache.c src/pcmcache.c src/sdtest.c src/cover.c src/link.c src/dvs.c src/rekordbox.c src/playlist.c third_party/yxml/yxml.c third_party/xwax/lut.c third_party/xwax/timecoder.c \
       src/m4a.c $(wildcard third_party/faad2/libfaad/*.c) \
+      src/recfile.c src/record.c src/recui.c $(wildcard third_party/lame/*.c) $(wildcard third_party/flac/src/*.c) \
       third_party/alac/alac_dec.c third_party/alac/ag_dec.c third_party/alac/dp_dec.c \
       third_party/alac/matrix_dec.c third_party/alac/ALACBitUtilities.c \
       src/cuering.c src/btout.c src/audiodev.c src/sticklight.c src/remote_copy.c
-HDR = src/link_cache.inc third_party/stb_image.h src/od2.h src/tmpname.h src/cachesrc.h src/plat.h src/m4a.h src/cuering.h src/btout.h src/audiodev.h src/sticklight.h third_party/minimp4.h $(wildcard third_party/faad2/libfaad/*.h) $(wildcard third_party/alac/*.h) third_party/yxml/yxml.h $(wildcard third_party/xwax/*.h)
+HDR = src/link_cache.inc third_party/stb_image.h src/od2.h src/tmpname.h src/cachesrc.h src/plat.h src/m4a.h src/cuering.h src/btout.h src/audiodev.h src/sticklight.h third_party/minimp4.h $(wildcard third_party/faad2/libfaad/*.h) $(wildcard third_party/alac/*.h) third_party/yxml/yxml.h $(wildcard third_party/xwax/*.h) \
+      src/recfile.h src/record.h $(wildcard third_party/lame/*.h) third_party/flac/flac_config.h $(wildcard third_party/flac/include/*/*.h) $(wildcard third_party/flac/src/include/*/*.h) $(wildcard third_party/flac/src/deduplication/*.c)
 
 CFLAGS  ?= -O3
 CFLAGS  += -fno-math-errno -std=gnu11 -Wall -Wno-misleading-indentation -Wno-unused-function
@@ -119,9 +121,10 @@ port: build/decks4all.aarch64 fetch-bt-debs
 	cp LICENSE THIRD_PARTY.md assets/decks4all-splash.png build/port/decks4all/
 	cp build/decks4all.aarch64 build/port/decks4all/
 	mkdir -p build/port/decks4all/bluetooth/debs && cp $(BT_DEBS:%=cross/bt-debs/%) build/port/decks4all/bluetooth/debs/
-	chmod 755 "build/port/decks4all.sh" "build/port/decks4all Bluetooth Setup.sh" build/port/decks4all/decks4all.aarch64 \
+	chmod 755 "build/port/decks4all.sh" "build/port/decks4all Bluetooth Setup.sh" "build/port/decks4all Drives Setup.sh" build/port/decks4all/decks4all.aarch64 \
+	  build/port/decks4all/drives/*.sh build/port/decks4all/drives/decks4all-usb build/port/decks4all/drives/decks4all-samba \
 	  build/port/decks4all/bluetooth/*.sh build/port/decks4all/bluetooth/bt-reset build/port/decks4all/bluetooth/bt-watchdog
-	cd build/port && rm -f ../../dist/$(NAME)-PortMaster.zip && zip -qrX ../../dist/$(NAME)-PortMaster.zip "decks4all.sh" "decks4all Bluetooth Setup.sh" decks4all
+	cd build/port && rm -f ../../dist/$(NAME)-PortMaster.zip && zip -qrX ../../dist/$(NAME)-PortMaster.zip "decks4all.sh" "decks4all Bluetooth Setup.sh" "decks4all Drives Setup.sh" decks4all
 	@echo "dist/$(NAME)-PortMaster.zip -- unzip into roms/ports/ (or install with PortMaster)"
 
 # bluez-alsa for "decks4all Bluetooth Setup" on the R36 Ultra (Debian 13, arm64): the
@@ -222,7 +225,7 @@ android-tools:
 	sh platform/android/prepare.sh
 android:
 	sh platform/android/package.sh
-checks: host tempo-test lowres-test acache-test track-valid-test cuering-test bt-test audiodev-test sticklight-test
+checks: host tempo-test lowres-test acache-test track-valid-test cuering-test bt-test audiodev-test sticklight-test record-test
 	sh test/touch.sh
 	sh test/split_deck.sh
 	sh test/player_test.sh
@@ -245,6 +248,11 @@ checks: host tempo-test lowres-test acache-test track-valid-test cuering-test bt
 	sh test/sticklight_settings.sh
 	sh test/sticklight_run.sh
 	sh test/cue_level.sh
+	sh test/record.sh
+	sh test/record_settings.sh
+	sh test/analysis_limit.sh
+	sh test/media_rows.sh
+	bash test/usb_folder.sh
 
 .PHONY: audiodev-test
 audiodev-test: build/audiodev_test
@@ -275,6 +283,21 @@ build/cuering_test: test/cuering_test.c src/cuering.c src/cuering.h src/od2.h
 	$(CC) $(CFLAGS) $$(sdl2-config --cflags) -o $@ test/cuering_test.c src/cuering.c -lm
 
 .PHONY: track-valid-test
+# the recorder: file formats and names; ring, start / stop, limits, errors
+REC_LIB = src/recfile.c src/third.c $(wildcard third_party/lame/*.c) $(wildcard third_party/flac/src/*.c)
+.PHONY: record-test
+record-test: build/recfile_test build/record_test
+	rm -rf build/rec_test && mkdir -p build/rec_test/a build/rec_test/b
+	./build/recfile_test build/rec_test/a
+	./build/record_test build/rec_test/b
+	rm -rf build/rec_test
+build/recfile_test: test/recfile_test.c $(REC_LIB) src/recfile.h
+	mkdir -p build
+	$(CC) $(CFLAGS) $$(sdl2-config --cflags) -o $@ test/recfile_test.c $(REC_LIB) -lm
+build/record_test: test/record_test.c src/record.c src/record.h $(REC_LIB) src/recfile.h
+	mkdir -p build
+	$(CC) $(CFLAGS) $$(sdl2-config --cflags) -Wl,--wrap=fwrite,--wrap=fsync -o $@ test/record_test.c src/record.c $(REC_LIB) $$(sdl2-config --libs) -lm
+
 track-valid-test: build/track_valid_test
 	./build/track_valid_test
 build/track_valid_test: test/track_valid_test.c src/od2.h

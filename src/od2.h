@@ -646,6 +646,8 @@ typedef struct {
     int    damaged;               /* 1 would not open or decoded with errors, 0 clean, -1 not checked, -2 being checked */
     char   album[128], genre[64]; /* ID3 TALB / TCON (browser columns) */
     float  lufs;                  /* integrated loudness from the analysis cache, 0 = unknown */
+    int    net;                   /* on the network share: not analysed in the background */
+    int    place;                 /* a folder that is a USB stick / network share: listed first */
 } LibEntry;
 enum { LIB_TRACK, LIB_DIR, LIB_UP };
 
@@ -659,10 +661,15 @@ typedef struct {
     _Atomic int stop;
     _Atomic int pause;            /* set while a deck is loading */
     _Atomic int done;
+    _Atomic int limited;          /* too many tracks for the room on the card: only loaded tracks are analysed */
     int       rate;
 } Library;
 
 extern Library g_lib;
+int  library_pending(const LibEntry *e);                  /* the background analysis will get to it */
+long long library_need_bytes(void);                       /* analysis files still to be made for this list, estimate */
+int  library_limited_notice(void);                        /* once: tracks left out, to tell the user; else 0 */
+#define ANA_RESERVE_MB 500                                /* the background analysis leaves this much free */
 /* A host library row for a remote client. bpm100 = BPM x 100 (0 unknown), key = detected
  * key index (-1 none, sent as 0xffffffff), dur = seconds, flags = RL_* | played index << 8.
  * All four are sent in network byte order. */
@@ -710,7 +717,8 @@ int  client_lib_count(int j);
 unsigned client_lib_revision(int j);
 const RemoteLibEntry *client_lib_entry(int j, int i);
 const char *client_lib_path(int j, int i);
-const char *od2_music_dir(void);
+const char *od2_music_dir(void);                          /* the folder opened last */
+const char *od2_music_home(void);                         /* the user's music folder, always the same one */
 float mapping_jog(int k);
 void link_sticks(int k, float *jog, float fx[2]);
 void imported_grid_save(const char *,const char *,double,double);
@@ -858,6 +866,7 @@ enum {
     ACT_SHIFT_DOWN, ACT_SHIFT_UP, ACT_SHIFT_RESET, ACT_REV_TOGGLE, ACT_SLIP_REV,
     ACT_A_JOG, ACT_B_JOG, ACT_A_JOG64, ACT_B_JOG64,
     ACT_MIX_MODE,
+    ACT_RECORD,
     NACT
 };
 typedef struct { uint8_t type, ch, num; } MidiBind;      /* type 0 none, 1 note, 2 CC */
@@ -870,6 +879,7 @@ int         mapping_layer_used(int layer);                /* any button on that 
 extern MidiBind g_midi_map[NACT];
 extern float    g_midi_fx[2];                             /* MIDI FX knobs, -1..1 */
 const char *action_name(int act);
+const char *mapping_action_key(int act);                  /* its name in mapping.conf */
 int         action_deck(int act);                         /* 0 A, 1 B, -1 neither */
 int         action_continuous(int act);
 void        mapping_defaults(void);
@@ -939,6 +949,7 @@ typedef struct {
     BdItem it[40]; int n, sel, scroll;
     char   text[64]; int kr, kc;  /* on-screen keyboard: text, key row / column */
     int    purpose;               /* what the keyboard / confirm is for */
+    int    file, small;           /* keyboard for 1 a recording's name, 2 a folder; small letters */
     int    move;                  /* MOVE: the held row, -1 none */
     char   move_path[1024];       /* the held track, for B (cancel) */
 } BrowserDlg;
@@ -946,6 +957,7 @@ extern BrowserDlg g_bd;
 #define BD_KEYROWS 4
 #define BD_KEYCOLS 10
 extern const char *BD_KEYMAP[BD_KEYROWS];
+char bd_key(int row, int col);     /* the character on that key now */
 /* mouse hit areas recorded while the browser is drawn */
 enum { HIT_NONE, HIT_TAB, HIT_CLOSE, HIT_SETTINGS, HIT_ROW, HIT_HDR, HIT_SIDE, HIT_ITEM, HIT_KEY, HIT_KEYACT, HIT_PAGE, HIT_OUTSIDE };
 int  ui_browser_hit(int x, int y, int *arg);
@@ -1025,11 +1037,42 @@ typedef struct {
     int led_on;                   /* the rings follow the set */
     int led_cfg[SLS_N];           /* per scenario: SL_OFF, SL_BLACK or a colour */
     int client_cue_output;        /* library-sharing client sends the temporary cue to its selected physical output */
+    /* Settings > AUDIO OUTPUTS: recording (record.h, recui.c) */
+    int rec_on, rec_start, rec_fmt, rec_rate;  /* REC_START_*, REC_WAV.., 44100 / 48000 */
+    int rec_date, rec_limit;                   /* name ends with date and time; hours, 0 none */
+    int ana_limit;                /* Settings > LIBRARY: more tracks than this are analysed only while the card has room; 0 off */
+    char rec_dir[1024];           /* "" = RECORDINGS in the music folder */
+    char rec_base[48];
 } Settings;
 enum { BC_ARTIST = 1, BC_BPM = 2, BC_KEY = 4, BC_TIME = 8, BC_ALBUM = 16, BC_GENRE = 32, BC_LUFS = 64, BC_TAGS = 128, BC_FILE = 256 };
 #define BC_DEFAULT (BC_ARTIST | BC_BPM | BC_KEY | BC_TIME | BC_ALBUM | BC_GENRE | BC_TAGS)
 #define NBCOLS 9
 int settings_row_height(int n);
+/* recording: what the user sees (recui.c) */
+#define NRECROWS 8
+#define SUB_RECDIR 11             /* g_ui.sub: the folder chooser */
+int  settings_rec_row(int setting);                       /* 0..NRECROWS-1, -1: another setting */
+const char *rec_row_name(int i);
+void rec_row_value(int i, char *b, size_t n);
+void rec_row_change(int i, int dir);
+const char *rec_row_help(int i);
+const char *rec_format_name(int fmt);
+void rec_tick(void);                                      /* every frame */
+void rec_button(void);                                    /* ACT_RECORD pressed */
+void rec_status_line(char *b, size_t n);
+void rec_file_example(const char *base, char *b, size_t n);
+void rec_name_keyboard(void);                             /* main.c: opens the keyboard dialog */
+void rec_folder_keyboard(void);
+enum { RD_USE, RD_NEW, RD_UP, RD_PLACE, RD_DIR };
+#define RECDIR_MAX 512
+typedef struct { int kind; char name[256], path[1024]; } RecDirItem;
+typedef struct { char path[1024]; int n, sel, scroll, read_only; long long free; RecDirItem it[RECDIR_MAX]; } RecDir;
+extern RecDir g_rd;
+void recdir_open(void);
+void recdir_go(const char *path);
+void recdir_press(int b);
+void recdir_make(const char *name);
+void library_limit_changed(void);
 #define DVS_ROWS 6
 void dvs_stop(void);
 void dvs_quit(void);

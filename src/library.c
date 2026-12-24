@@ -15,6 +15,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include "plat.h"
+#include "record.h"
 #include "cachesrc.h"
 
 Library g_lib;
@@ -26,7 +27,7 @@ static LibEntry *add(const char *path, const char *rel, int kind) {
     memset(e, 0, sizeof *e);
     snprintf(e->path, sizeof e->path, "%s", path);
     snprintf(e->rel, sizeof e->rel, "%s", rel);
-    e->kind = kind;
+    e->kind = kind; e->net = plat_network(path);
     if (kind == LIB_TRACK) { struct stat st; if (stat(path, &st) == 0) e->fsize = (long long)st.st_size; }
     if (kind == LIB_TRACK) g_lib.ntracks++; else if (kind == LIB_DIR) g_lib.ndirs++;
     return e;
@@ -81,6 +82,14 @@ static void scan(const char *dir) {
         for (int i = 0; i < nd; i++) { LibEntry *e = add(dl[i], dl[i], LIB_DIR); snprintf(e->title, sizeof e->title, "%s", dl[i]); snprintf(e->artist, sizeof e->artist, "drive"); }
         return;
     }
+    if (!strcmp(dir, od2_music_home())) {               /* the music folder: USB sticks and network shares first */
+        static char m[8][1024]; int n = plat_media(m, 8);
+        for (int i = 0; i < n; i++) {
+            const char *nm = strrchr(m[i], '/') + 1;
+            LibEntry *e = add(m[i], nm, LIB_DIR); e->place = 1;
+            snprintf(e->title, sizeof e->title, "%s", nm); snprintf(e->artist, sizeof e->artist, "USB / NETWORK");
+        }
+    }
     { size_t l = strlen(dir); if (l > 4 && !strcasecmp(dir + l - 4, ".xml")) xml_remember(dir); }
     if (rekordbox_open(dir,add)) return;
     DIR *d = opendir(dir);
@@ -101,7 +110,7 @@ static void scan(const char *dir) {
             LibEntry *e=add(p,de->d_name,LIB_DIR);
             snprintf(e->title,sizeof e->title,"%s",de->d_name);
             snprintf(e->artist,sizeof e->artist,"Open rekordbox XML");
-        } else if (S_ISREG(st.st_mode) && st.st_size > 1024 && is_audio_file(de->d_name)) add(p, de->d_name, LIB_TRACK);
+        } else if (S_ISREG(st.st_mode) && st.st_size > 1024 && is_audio_file(de->d_name) && !rec_is_writing(p)) add(p, de->d_name, LIB_TRACK);
     }
     closedir(d);
     /* stems: "Track.stems" folders and "Track (Vocals).wav" files belonging to
@@ -135,8 +144,53 @@ static int cmp_entry(const void *a, const void *b) {    /* parent, folders, trac
     const LibEntry *x = a, *y = b;
     int kx = x->kind == LIB_UP ? 0 : x->kind == LIB_DIR ? 1 : 2, ky = y->kind == LIB_UP ? 0 : y->kind == LIB_DIR ? 1 : 2;
     if (kx != ky) return kx - ky;
+    if (x->place != y->place) return y->place - x->place;
     return strcasecmp(x->rel, y->rel);
 }
+
+/* ---- analysis limit (Settings > LIBRARY) ------------------------------------------
+ * A list with more tracks than the limit is analysed in the background only
+ * while the analysis files leave ANA_RESERVE_MB free on their card. */
+#define ANA_BYTES_S 550                                   /* waveform and seek table, per second of music */
+#define ANA_BYTES_TRACK 65536                             /* the small files, and the card's blocks */
+int library_pending(const LibEntry *e) { return e->state == 2 || (e->state == 0 && !e->net && !atomic_load(&g_lib.limited)); }
+
+static int ana_over(void) { return g_set.ana_limit > 0 && g_lib.ntracks > g_set.ana_limit; }
+static int ana_room(long long need) {
+    long long f = plat_free_bytes(g_lib.cache);
+    return f < 0 || f - need >= (long long)ANA_RESERVE_MB << 20;
+}
+static int bg_lowres_on(int needs_lowres);
+long long library_need_bytes(void) {
+    long long b = 0;
+    for (int i = 0; i < g_lib.n; i++) {
+        const LibEntry *e = &g_lib.e[i];
+        if (e->kind != LIB_TRACK || e->net || (e->state != 0 && e->state != 2)) continue;
+        double s = e->est_dur > 0 ? e->est_dur : e->fsize / 16000.0;       /* unknown: as if 128 kbit */
+        b += (long long)(s * ANA_BYTES_S) + ANA_BYTES_TRACK;
+        if (s > g_set.acache_window_s && bg_lowres_on(0) && acache_wants_lowres(e->fsize, s, 0)) b += acache_lowres_bytes(s);
+    }
+    return b;
+}
+static atomic_int g_notice;
+static void ana_stop(const char *why) {                    /* not under the mutex */
+    int left = 0;
+    SDL_LockMutex(g_lib.mu);
+    for (int i = 0; i < g_lib.n; i++) if (g_lib.e[i].kind == LIB_TRACK && !g_lib.e[i].net && g_lib.e[i].state == 0) left++;
+    SDL_UnlockMutex(g_lib.mu);
+    atomic_store(&g_lib.limited, 1);
+    if (left) od2_log("library: %s: %d of %d tracks are not analysed in the background", why, left, g_lib.ntracks);
+    static char told[1024]; static int told_limit;         /* the same list again (re-sorted, edited): said already */
+    if (left && (strcmp(told, g_lib.root) || told_limit != g_set.ana_limit)) atomic_store(&g_notice, left);
+    snprintf(told, sizeof told, "%s", g_lib.root); told_limit = g_set.ana_limit;
+}
+static void ana_decide(void) {
+    atomic_store(&g_lib.limited, 0); atomic_store(&g_notice, 0);
+    if (!ana_over()) return;
+    long long need = library_need_bytes();
+    if (need && !ana_room(need)) { char w[80]; snprintf(w, sizeof w, "about %lld MB needed, not enough room", need >> 20); ana_stop(w); }
+}
+int library_limited_notice(void) { return atomic_exchange(&g_notice, 0); }
 
 void library_note(const char *path, const AnalysisResult *r) {
     if (!g_lib.mu) return;
@@ -280,29 +334,33 @@ static void lowres_only(const char *path, const char *rel, long long fsize, doub
 
 /* Background analysis. The browser may re-sort g_lib.e at any time (under
  * the mutex), so the worker never keeps an index: each round it picks the
- * first pending track under the mutex, copies its path and marks it busy. */
+ * first pending track under the mutex, copies its path and marks it busy.
+ * Tracks on the network share are left out: every change of folder waits for
+ * this thread, which a share that stopped answering would hold up. */
 static int worker(void *p) {
     (void)p;
     plat_lower_thread(15);
     cache_cleanup();
     while (!atomic_load(&g_lib.stop)) {
+        if (!atomic_load(&g_lib.limited) && ana_over() && !ana_room(4 << 20)) ana_stop("the card is getting full");
+        if (atomic_load(&g_lib.limited)) break;
         char path[1024], rel[512]; int found = 0; long long fsize = 0; double dur = 0;
         SDL_LockMutex(g_lib.mu);
         for (int i = 0; i < g_lib.n; i++)
-            if (g_lib.e[i].kind == LIB_TRACK && g_lib.e[i].state == 0) {
+            if (g_lib.e[i].kind == LIB_TRACK && !g_lib.e[i].net && g_lib.e[i].state == 0) {
                 snprintf(path, sizeof path, "%s", g_lib.e[i].path); snprintf(rel, sizeof rel, "%s", g_lib.e[i].rel);
                 fsize = g_lib.e[i].fsize; g_lib.e[i].lr_checked = 1;
                 g_lib.e[i].state = 2; found = 1; break;               /* 2: being analysed (drawn as pending) */
             }
         if (!found)                                                     /* then: decode-check tracks analysed before */
             for (int i = 0; i < g_lib.n; i++)
-                if (g_lib.e[i].kind == LIB_TRACK && g_lib.e[i].damaged == -1 && g_lib.e[i].state != 0 && g_lib.e[i].state != 2) {
+                if (g_lib.e[i].kind == LIB_TRACK && !g_lib.e[i].net && g_lib.e[i].damaged == -1 && g_lib.e[i].state != 0 && g_lib.e[i].state != 2) {
                     snprintf(path, sizeof path, "%s", g_lib.e[i].path); snprintf(rel, sizeof rel, "%s", g_lib.e[i].rel);
                     g_lib.e[i].damaged = -2; found = 2; break;
                 }
         if (!found)                                                     /* then: low-res copies for long tracks analysed before */
             for (int i = 0; i < g_lib.n; i++)
-                if (g_lib.e[i].kind == LIB_TRACK && g_lib.e[i].state == 1 && !g_lib.e[i].lr_checked) {
+                if (g_lib.e[i].kind == LIB_TRACK && !g_lib.e[i].net && g_lib.e[i].state == 1 && !g_lib.e[i].lr_checked) {
                     g_lib.e[i].lr_checked = 1;
                     if (g_lib.e[i].duration <= g_set.acache_window_s || !g_set.acache_lowres_bg) continue;
                     snprintf(path, sizeof path, "%s", g_lib.e[i].path); snprintf(rel, sizeof rel, "%s", g_lib.e[i].rel);
@@ -371,6 +429,7 @@ static int cmp_sorted(const void *a, const void *b) {
     const LibEntry *x = a, *y = b;
     int kx = x->kind == LIB_UP ? 0 : x->kind == LIB_DIR ? 1 : 2, ky = y->kind == LIB_UP ? 0 : y->kind == LIB_DIR ? 1 : 2;
     if (kx != ky) return kx - ky;
+    if (x->place != y->place) return y->place - x->place;
     if (kx == 2) {
         int c = 0;
         int ax = x->state == 1, ay = y->state == 1;                   /* not analysed yet: at the end */
@@ -560,6 +619,7 @@ void library_open(const char *root, const char *cache, int rate) {
     else if (view != VIEW_PLS && g_set.list_sort > 0) library_sort(g_set.list_sort - 1);
     od2_log("library: %s: %d folders, %d tracks (%d already analysed)%s", root[0] ? root : "(drives)", g_lib.ndirs, g_lib.ntracks, cached,
             k ? "  [folder BPM range set]" : "");
+    ana_decide();
     if (getenv("OD2_TEST") && getenv("OD2_LIB_PAUSE")) atomic_store(&g_lib.pause, 1);   /* tests: the library holds back */
     g_lib.worker = SDL_CreateThread(worker, "od2-library", NULL);
 }
@@ -585,6 +645,14 @@ void library_wake(void) {
         atomic_store(&g_lib.done, 0);
         g_lib.worker = SDL_CreateThread(worker, "od2-library", NULL);
     }
+}
+
+/* the setting changed: decide again */
+void library_limit_changed(void) {
+    if (!g_lib.mu) return;
+    int was = atomic_load(&g_lib.limited);
+    ana_decide();
+    if (was && !atomic_load(&g_lib.limited)) library_wake();
 }
 
 void library_close(void) {
@@ -799,7 +867,7 @@ static void rs_scan_physical(const char *dir) {
             LibEntry *e=rs_add(p,de->d_name,LIB_DIR);
             snprintf(e->title,sizeof e->title,"%s",de->d_name);
             snprintf(e->artist,sizeof e->artist,"Open rekordbox XML");
-        } else if (S_ISREG(st.st_mode)&&st.st_size>1024&&is_audio_file(de->d_name))
+        } else if (S_ISREG(st.st_mode)&&st.st_size>1024&&is_audio_file(de->d_name)&&!rec_is_writing(p))
             rs_add(p,de->d_name,LIB_TRACK);
     }
     closedir(d);
