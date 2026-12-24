@@ -635,7 +635,7 @@ headphone cue is never in it. **Master output recording** is OFF at first.
 | Row | Choices |
 |---|---|
 | Master output recording | OFF / ON |
-| Start / stop recording | DOUBLE CLICK of the record button, or WITH AUDIO: starts with the first sound and ends after 60 s of silence |
+| Start / stop recording | DOUBLE CLICK BUTTON (the record button), or SYNC TO AUDIO OUTPUT: starts with the first sound and ends after 60 s of silence |
 | Recording format | WAV, FLAC, MP3 160 KBIT, MP3 320 KBIT |
 | Recording sampling rate | 44.1 / 48 KHZ |
 | Recording directory | A opens a folder list: USB sticks first, any folder, "+ NEW FOLDER" |

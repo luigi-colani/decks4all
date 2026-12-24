@@ -70,8 +70,8 @@ void rec_row_value(int i, char *b, size_t n) {
     switch (i) {
     case 0: snprintf(b, n, "%s", g_set.rec_on ? "ON" : "OFF"); break;
     case 1:
-        if (g_set.rec_start == REC_START_AUDIO) snprintf(b, n, "WITH AUDIO OUTPUT");
-        else if (mapping_pad_of(ACT_RECORD, &l, &bt)) snprintf(b, n, "DOUBLE CLICK %s%s", LAYER_PREFIX[l], BNAME[bt]);
+        if (g_set.rec_start == REC_START_AUDIO) snprintf(b, n, "SYNC TO AUDIO OUTPUT");
+        else if (mapping_pad_of(ACT_RECORD, &l, &bt)) snprintf(b, n, "DOUBLE CLICK BUTTON");
         else snprintf(b, n, "DOUBLE CLICK (NO BUTTON MAPPED)");
         break;
     case 2: snprintf(b, n, "%s", rec_format_name(g_set.rec_fmt)); break;
@@ -100,13 +100,17 @@ void rec_row_change(int i, int dir) {
 const char *rec_row_help(int i) {
     switch (i) {
     case 0: return "Records the master output -- what the audience hears -- to a file. The headphone cue is never in it.";
-    case 1: return "WITH AUDIO OUTPUT starts with the first sound and ends after a minute of silence. DOUBLE CLICK starts and stops by hand; choose the button in CONTROLS.";
+    case 1: {                                             /* names the button: the row does not */
+        static char h[260]; int l, bt; char w[48] = "none";
+        if (mapping_pad_of(ACT_RECORD, &l, &bt)) snprintf(w, sizeof w, "%s%s", LAYER_PREFIX[l], BNAME[bt]);
+        snprintf(h, sizeof h, "DOUBLE CLICK BUTTON: %s starts and stops. SYNC TO AUDIO OUTPUT: starts with the first sound, ends after 1 min of silence.", w);
+        return h; }
     case 2: return "WAV: exact, least work, largest file. FLAC: exact, about 60 % of the size. MP3: smallest. Applies to the next recording.";
     case 3: return "The decks play at 44.1 kHz. 48 kHz is converted while saving, for video or DAWs that want it. Applies to the next recording.";
     case 4: return "A or RIGHT opens the folder list: USB sticks, a new folder, any folder. If it is missing later, recordings go to RECORDINGS in the music folder.";
     case 5: return "A or RIGHT opens the keyboard. The number or date and the ending are added by themselves.";
     case 6: return "What makes each name different: the next free number, or the date and time the recording started.";
-    case 7: return "Ends the file after this time. With audio output, the next one starts after a minute of silence.";
+    case 7: return "Ends the file after this time. With SYNC TO AUDIO OUTPUT, the next one starts after a minute of silence.";
     }
     return "";
 }
