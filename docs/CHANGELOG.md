@@ -10,7 +10,7 @@
   source on every platform.
 - **USB sticks and a Samba share** (R36 Ultra and other ArkOS-style Debian
   systems): Ports > decks4all Drives Setup. Sticks are mounted while they are
-  used and can be pulled out when idle; Options > Samba Share mounts a share
+  used and can be pulled out when idle; Options > Mount remote Samba share mounts a share
   read-only at `/media/samba`. The music folder lists both first.
 - **Analysis limit** (Settings > LIBRARY): folders with more tracks than the
   limit are only analysed in the background if the card has room.

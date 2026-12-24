@@ -612,7 +612,7 @@ Ports > **decks4all Drives Setup** installs both (`port/decks4all/drives/`,
   when something opens its folder and unmounts it 3 s after the last use, so
   an idle stick can be pulled out without ejecting. FAT, exFAT, NTFS and
   ext4; SD cards are left alone.
-- **Samba share:** Options > Samba Share (server, share, folder, user,
+- **Samba share:** Options > Mount remote Samba share (server, share, folder, user,
   connect at start) mounts it read-only at `/media/samba`. The kernel has no CIFS
   support, so it uses rclone (Debian package, 14 MB, installed from the network).
   A password is stored in `/etc/decks4all/samba.conf`, readable by root only.

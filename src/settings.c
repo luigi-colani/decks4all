@@ -747,7 +747,7 @@ void acache_status(AcacheStatus *st) {
  * Devices come from SDL (PulseAudio / PipeWire sinks on ROCKNIX): the built-in
  * output, a USB DAC or DJ interface on the OTG port, Bluetooth, ... */
 static const char *AUD_NAMES[NAUDIO] = {
-    "Output mode",    "Master output device", "Client cue output device", "Deck A cue",
+    "Output mode",    "Master output device", "Cue output device", "Deck A cue",
     "Deck B cue", "Cue mix", "Cue level", "Master channel",
     "Monitor master when no cue is active", "Master / cue timing offset", "Library client cue output",
 };

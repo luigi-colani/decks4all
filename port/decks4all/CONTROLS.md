@@ -630,11 +630,11 @@ their delay (and `log.txt` has it too).
 ## Recording the set (Settings > AUDIO OUTPUTS)
 
 Records what the audience hears, after the master limiter, to a file. The
-headphone cue is never in it. **Save to file** is OFF at first.
+headphone cue is never in it. **Master output recording** is OFF at first.
 
 | Row | Choices |
 |---|---|
-| Save to file | OFF / ON |
+| Master output recording | OFF / ON |
 | Start / stop recording | DOUBLE CLICK of the record button, or WITH AUDIO: starts with the first sound and ends after 60 s of silence |
 | Recording format | WAV, FLAC, MP3 160 KBIT, MP3 320 KBIT |
 | Recording sampling rate | 44.1 / 48 KHZ |
@@ -660,7 +660,7 @@ Run **Ports > decks4all Drives Setup** once. Then:
 - **USB stick:** plug it in. It appears at the top of the music folder
   ("USB / NETWORK"). It can be pulled out whenever nothing is being read from
   or written to it, without ejecting. Wait about 5 s after the last use.
-- **Network share:** Options > Samba Share. Choose the server, share and folder,
+- **Network share:** Options > Mount remote Samba share. Choose the server, share and folder,
   then Connect. It is read-only and appears in the same place. Its tracks are
   analysed when they are loaded, not in the background.
 

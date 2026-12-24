@@ -7,7 +7,7 @@
 # dArkOS4Clone on the R36 Ultra. Started from Ports > "decks4all Drives
 # Setup" it is a gamepad dialog; from a shell:
 #   setup.sh install     install or update: USB sticks appear in /media by
-#                        themselves; Options > Samba Share
+#                        themselves; Options > Mount remote Samba share
 #   setup.sh uninstall   remove all of it again
 #   setup.sh status
 # The share needs rclone (Debian package, from the network). Without the
@@ -19,7 +19,8 @@ LOG=$HERE/setup.log
 BIN=/usr/local/bin
 UNITS=/etc/systemd/system
 RULE=/etc/udev/rules.d/91-decks4all-usb.rules
-MENU="/opt/system/Samba Share.sh"
+MENU="/opt/system/Mount remote Samba share.sh"
+OLD_MENU="/opt/system/Samba Share.sh"         # its name at first
 MARK=/etc/decks4all/rclone-installed         # rclone came with this: uninstall takes it along
 
 supported() {
@@ -62,7 +63,8 @@ do_install() {
     fi
   fi
   if command -v rclone > /dev/null; then
-    sudo install -m 755 -o "$(stat -c %U /opt/system)" -g "$(stat -c %G /opt/system)" "$HERE/Samba Share.sh" "$MENU" || return 1
+    sudo install -m 755 -o "$(stat -c %U /opt/system)" -g "$(stat -c %G /opt/system)" "$HERE/Mount remote Samba share.sh" "$MENU" || return 1
+    sudo rm -f "$OLD_MENU"
     sudo systemctl try-restart decks4all-samba
   fi
   [[ $bad = 0 ]] && echo "-- done"
@@ -75,7 +77,7 @@ do_uninstall() {
   local f
   sudo systemctl disable --now decks4all-samba > /dev/null 2>&1
   for f in /run/decks4all-usb/*; do [[ -f $f ]] && sudo systemctl stop "decks4all-usb@${f##*/}"; done
-  sudo rm -f $RULE $BIN/decks4all-usb $BIN/decks4all-samba "$UNITS/decks4all-usb@.service" $UNITS/decks4all-samba.service "$MENU"
+  sudo rm -f $RULE $BIN/decks4all-usb $BIN/decks4all-samba "$UNITS/decks4all-usb@.service" $UNITS/decks4all-samba.service "$MENU" "$OLD_MENU"
   sudo rm -f /run/decks4all-usb/.lock /etc/decks4all/samba.conf      # the settings may hold a password
   sudo rmdir /run/decks4all-usb 2> /dev/null
   sudo systemctl daemon-reload
@@ -105,7 +107,7 @@ TITLE="decks4all Drives Setup"
 restart_es=""
 
 # EmulationStation leaves the console in graphics mode, where dialog draws
-# into a hidden layer: text mode while this runs (as in Samba Share.sh)
+# into a hidden layer: text mode while this runs (as in Mount remote Samba share.sh)
 kdmode() { sudo python3 -c "import fcntl; fcntl.ioctl(open('$TTY','rb'), 0x4B3A, $1)" 2> /dev/null; }
 sudo chmod 666 $TTY
 kdmode 0
@@ -165,7 +167,7 @@ while true; do
       info "$doing...\n\nThis takes up to a minute."
       if do_install >> "$LOG" 2>&1; then
         restart_es=1
-        msg "Done.\n\nEmulationStation restarts now. Then:\n- USB sticks: just plug them in, decks4all lists them at the top of the music folder\n- Options > Samba Share: set up the network share"
+        msg "Done.\n\nEmulationStation restarts now. Then:\n- USB sticks: just plug them in, decks4all lists them at the top of the music folder\n- Options > Mount remote Samba share: set up the network share"
         exit 0
       fi
       msg "That did not work. The Samba share needs rclone from the network: is the Wi-Fi on? USB sticks work without it.\n\nDetails: $LOG"

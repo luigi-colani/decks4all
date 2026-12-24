@@ -2,14 +2,14 @@
 # decks4all -- Copyright (C) 2026 Kim Schultz (@kimschultz.jpg, kimschultz.com.br)
 # SPDX-License-Identifier: GPL-3.0-or-later -- see LICENSE
 #
-# ArkOS Options > Samba Share: a folder of a PC, NAS or Raspberry Pi on the
+# ArkOS Options > Mount remote Samba share: a folder of a PC, NAS or Raspberry Pi on the
 # network as the local folder /media/samba, read-only. Driven by the gamepad
 # (gptokeyb: A = enter, SELECT = back); text is typed with the system's
 # on-screen keyboard. Installed by setup.sh next to this file.
 
 TTY=/dev/tty1
 H=22; W=50
-TITLE="Samba Share"
+TITLE="Mount remote Samba share"
 
 # EmulationStation leaves the console in graphics mode (KD_GRAPHICS): text,
 # and so dialog, would draw into a hidden layer -- a black screen. Text mode
@@ -29,7 +29,7 @@ printf "\033c" > $TTY
 if [[ -z $(pgrep -f gptokeyb) ]] && [[ -z $(pgrep -f oga_controls) ]]; then
   sudo chmod 666 /dev/uinput
   export SDL_GAMECONTROLLERCONFIG_FILE="/opt/inttools/gamecontrollerdb.txt"
-  /opt/inttools/gptokeyb -1 "Samba Share.sh" -c "/opt/inttools/keys.gptk" > /dev/null 2>&1 &
+  /opt/inttools/gptokeyb -1 "Mount remote Samba share.sh" -c "/opt/inttools/keys.gptk" > /dev/null 2>&1 &
   disown
   set_gptokeyb="Y"
 fi

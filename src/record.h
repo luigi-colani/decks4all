@@ -10,7 +10,7 @@
 
 enum { REC_START_AUDIO, REC_START_BUTTON };
 typedef struct {
-    int  on;                    /* Save to file */
+    int  on;                    /* Master output recording */
     int  start;                 /* REC_START_* */
     int  fmt, rate;             /* REC_WAV ..., the file's sampling rate */
     int  by_date;               /* name ends with date and time instead of a number */

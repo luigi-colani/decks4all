@@ -8,7 +8,7 @@
  * than the ring lasts) or the sampling rate changed. Lost frames are written
  * as silence, so the file's timing stays right.
  *
- * The writing thread always empties the ring while Save to file is on, also
+ * The writing thread always empties the ring while Master output recording is on, also
  * between recordings; it finds the first loud sample itself. */
 #include "record.h"
 #include "plat.h"

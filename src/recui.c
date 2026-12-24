@@ -50,7 +50,7 @@ void rec_button(void) {
 }
 
 /* ---- Settings > AUDIO OUTPUTS ------------------------------------------------------ */
-static const char *const ROWS[NRECROWS] = { "Save to file", "Start / stop recording", "Recording format", "Recording sampling rate",
+static const char *const ROWS[NRECROWS] = { "Master output recording", "Start / stop recording", "Recording format", "Recording sampling rate",
     "Recording directory", "Base filename", "Filename extension", "Record limit" };
 const char *rec_row_name(int i) { return i >= 0 && i < NRECROWS ? ROWS[i] : ""; }
 
