@@ -32,7 +32,8 @@ A single- or double-deck DJ player written in C11 on SDL2.
 > [What the merges with 1.6.1 and 1.6.2 changed](#what-the-merges-with-161-and-162-changed).
 > The 1.6.2-based build has passed the checks on a Raspberry Pi 5, except
 > `test/features.sh`, which fails upstream as well
-> ([For developers](#for-developers)); it has not run on the R36 Ultra yet.
+> ([For developers](#for-developers)); on the R36 Ultra it has
+> had a 15 s headless run with one track.
 > The 1.6.1-based build had a 40 s headless run (a short track and a 2:08 h mix with a
 > jump, no out-of-memory kill), and playback through two USB audio interfaces
 > and over Bluetooth, all on one
