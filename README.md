@@ -37,9 +37,9 @@ A single- or double-deck DJ player written in C11 on SDL2.
 >
 > **Tested only on the Anbernic R36 Ultra**, running the arkos4clone 20261202
 > test image (Linux 7.3.7); see [Installing on the R36 Ultra](#installing-on-the-r36-ultra).
-> The fork has only been built for and tested on that device (aarch64). The
+> The fork has only been tested on that device (aarch64). The
 > other upstream targets (other handhelds, desktops, Android) have not been
-> built or tested by this fork.
+> tested by this fork; the Windows build has been compiled, but not run.
 
 See [setup and controls](port/decks4all/CONTROLS.md) for two-player
 WiFi control/library sync, beat master handoff, reference waveform, DVS and XML import.
@@ -98,6 +98,10 @@ reported on this fork's issue tracker.
   headphone cue (proposed upstream, [#34](https://github.com/kimschultzdev/decks4all/pull/34))
 - [Stick lights](#stick-lights): the LED rings of the R36 Ultra show what the
   decks do (proposed upstream, [#35](https://github.com/kimschultzdev/decks4all/pull/35))
+- [Recording the set](#recording-the-set) to WAV, FLAC or MP3
+- [USB sticks and a Samba share](#usb-sticks-and-a-samba-share): sticks that
+  can be pulled out when idle, a network folder, read-only
+- [Analysis limit](#analysis-limit) for very large folders
 - Cue level in 1 % steps that keep going while held (proposed upstream,
   [#36](https://github.com/kimschultzdev/decks4all/pull/36))
 
@@ -569,6 +573,68 @@ Stick lights
   the LED file) and `test/sticklight_run.sh` (modes written while a deck
   plays, restore at the end and on switching off, a read-only file);
   `OD2_LED_DIR` stands in for `/sys/class/leds/joyled`.
+
+### Recording the set
+
+Settings > AUDIO OUTPUTS records the master output, after the limiter and
+without the headphone cue. Rows, button and file names:
+[CONTROLS.md](port/decks4all/CONTROLS.md#recording-the-set-settings--audio-outputs).
+
+- **Never in the way of the audio:** the audio callback only copies samples
+  into a ring in memory (about 22 s at 48 kHz). A low-priority thread
+  encodes and writes. If the card stalls for longer, the lost part becomes silence of the
+  same length, so the file stays in time.
+- **Safe on trouble:** the file is synced every 5 s. After a write error or
+  when the directory is gone, the recording goes on in RECORDINGS in the
+  music folder. Files over 4 GB (WAV, after about 6 h) are split into parts.
+- **Encoders:** LAME 3.100 and libFLAC 1.5.0 are bundled as source and are in
+  the common file list, so every platform gets them without extra libraries.
+- **Tests:** `make record-test` (WAV and FLAC bit-exact, lengths, resampler,
+  limits, write errors, a stalled card), `test/record.sh` (the whole app: the
+  file is the master output), `test/record_settings.sh` (rows, chooser, name,
+  button).
+
+Measured on the R36 Ultra with two two-hour mixes playing, 9 s per format,
+without a dropout: the recording thread took about 5 % of one core for FLAC
+and 15 % for MP3 320 (48 kHz, CPU at full clock). At the clock the system
+chooses by itself, MP3 took about 30 % of one core.
+
+### USB sticks and a Samba share
+
+Ports > **decks4all Drives Setup** installs both (`port/decks4all/drives/`,
+`setup.sh install | uninstall | status`). For ArkOS-style Debian systems.
+
+- **USB sticks** appear in `/media` under their label. systemd mounts a stick
+  when something opens its folder and unmounts it 3 s after the last use, so
+  an idle stick can be pulled out without ejecting. FAT, exFAT, NTFS and
+  ext4; SD cards are left alone.
+- **Samba share:** Options > Samba Share (server, share, folder, user,
+  connect at start) mounts it read-only at `/media/samba`. The kernel has no CIFS
+  support, so it uses rclone (Debian package, 14 MB, installed from the network).
+  A password is stored in `/etc/decks4all/samba.conf`, readable by root only.
+- decks4all lists both at the top of the music folder and notices within
+  about 2 s when one comes or goes.
+- Tracks on the share are not analysed in the background, only when they are
+  loaded: a share that stops answering would otherwise hold up every change of
+  folder. Before a folder there is opened, decks4all checks for up to 3 s
+  that it answers.
+
+Tested on the R36 Ultra with a FAT32 stick on the USB hub: idle unmount, the
+stick marked clean, ten quick replugs and one removal during a read
+(simulated by switching the USB port's device off, not by hand), recording
+to it. exFAT, NTFS and ext4 with disk images. The share with a Raspberry
+Pi's guest share: same checksums, writing refused, reading goes on after a 35 s outage;
+375 KB/s over the built-in Wi-Fi, so a 10 MB track takes about half a minute.
+Not tested: pulling a stick by hand, a restart with a stick plugged in, a
+share with a password.
+
+### Analysis limit
+
+Settings > LIBRARY > **Analysis limit** (default 500 tracks per folder). Above
+it, decks4all estimates the space the analysis needs. If the card would keep
+less than 500 MB, the folder is not analysed in the background, a message
+says so for 5 s, and only loaded tracks are analysed
+(`test/analysis_limit.sh`).
 
 ### M4A playback: AAC and Apple Lossless
 

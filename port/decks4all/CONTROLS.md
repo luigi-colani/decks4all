@@ -627,6 +627,49 @@ A deck in the headphones shows **HP CUE**. A line at the bottom of both
 tabs shows the outputs that are really open, or the Bluetooth headphones and
 their delay (and `log.txt` has it too).
 
+## Recording the set (Settings > AUDIO OUTPUTS)
+
+Records what the audience hears, after the master limiter, to a file. The
+headphone cue is never in it. **Save to file** is OFF at first.
+
+| Row | Choices |
+|---|---|
+| Save to file | OFF / ON |
+| Start / stop recording | DOUBLE CLICK of the record button, or WITH AUDIO: starts with the first sound and ends after 60 s of silence |
+| Recording format | WAV, FLAC, MP3 160 KBIT, MP3 320 KBIT |
+| Recording sampling rate | 44.1 / 48 KHZ |
+| Recording directory | A opens a folder list: USB sticks first, any folder, "+ NEW FOLDER" |
+| Base filename | A opens the keyboard (L1 small letters, R1 suggestions) |
+| Filename extension | 3 DIGIT NUMBER (`SET_001.wav`) or DATE / TIME (`SET_2026-12-24_22-15-00.wav`) |
+| Record limit | OFF, 1, 2, 3 or 4 hours |
+
+The record button is **SELECT, pressed twice quickly** on the deck screen or in
+BROWSE. Holding SELECT for its layer works as before. Another button can be
+chosen in Settings > Button & MIDI mapping ("Record start / stop"). While
+recording, a red dot and the time are shown.
+
+Changes to format, rate, directory and name count from the next file. If the
+directory is missing or a write fails, the recording goes on in RECORDINGS in
+the music folder. It does not start with less than 100 MB free.
+There is nothing to record in the SPLIT DECK modes, which have no master.
+
+## USB sticks and a network share (R36 Ultra)
+
+Run **Ports > decks4all Drives Setup** once. Then:
+
+- **USB stick:** plug it in. It appears at the top of the music folder
+  ("USB / NETWORK"). It can be pulled out whenever nothing is being read from
+  or written to it, without ejecting. Wait about 5 s after the last use.
+- **Network share:** Options > Samba Share. Choose the server, share and folder,
+  then Connect. It is read-only and appears in the same place. Its tracks are
+  analysed when they are loaded, not in the background.
+
+## Analysis limit (Settings > LIBRARY)
+
+A folder with more tracks than this (default 500) is only analysed in the
+background if the SD card keeps 500 MB free. If not, a message says so for 5 s,
+and only tracks loaded on a deck are analysed. OFF: always analyse.
+
 ## Stick lights (R36 Ultra)
 The RGB rings around the sticks follow the set. Settings > APPEARANCE >
 **Stick lights** (only on devices with these rings) has a row per situation; LEFT / RIGHT

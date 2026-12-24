@@ -2,6 +2,20 @@
 
 ## Unreleased (fork)
 
+- **Set recording:** Settings > AUDIO OUTPUTS records the master to WAV,
+  FLAC, MP3 160 or 320 kbit/s at 44.1 or 48 kHz, started by a double click
+  (SELECT, can be changed) or with the audio. Directory chooser with new
+  folders, base name, number or date, limit of 1-4 hours (`src/record.c`,
+  `src/recfile.c`, `src/recui.c`). LAME and libFLAC are built from bundled
+  source on every platform.
+- **USB sticks and a Samba share** (R36 Ultra and other ArkOS-style Debian
+  systems): Ports > decks4all Drives Setup. Sticks are mounted while they are
+  used and can be pulled out when idle; Options > Samba Share mounts a share
+  read-only at `/media/samba`. The music folder lists both first.
+- **Analysis limit** (Settings > LIBRARY): folders with more tracks than the
+  limit are only analysed in the background if the card has room.
+- **Windows build:** missing include in `pcmcache.c` and `pread` in
+  `sdtest.c`, both from the long-track work, fixed.
 - **Merged with upstream 1.6.1.** Audio cache is now in Settings > ADVANCED,
   Stick lights in APPEARANCE, BLUETOOTH in AUDIO OUTPUTS. A line in the AUDIO
   OUTPUTS and CUE & HEADPHONES tabs shows the open outputs or the Bluetooth
