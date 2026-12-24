@@ -630,7 +630,9 @@ their delay (and `log.txt` has it too).
 ## Recording the set (Settings > AUDIO OUTPUTS)
 
 Records what the audience hears, after the master limiter, to a file. The
-headphone cue is never in it. **Master output recording** is OFF at first.
+headphone cue is never in it. **Master output recording** is OFF at first:
+switch it ON before the record button does anything (until then a double click
+only says that recording is off).
 
 | Row | Choices |
 |---|---|

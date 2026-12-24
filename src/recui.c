@@ -44,8 +44,11 @@ void rec_tick(void) {
 void rec_button(void) {
     static Uint32 last; static int armed;
     Uint32 now = SDL_GetTicks();
-    if (!g_set.rec_on) return;
-    if (armed && now - last <= DOUBLE_CLICK_MS) { armed = 0; rec_tick(); rec_click(); return; }
+    if (armed && now - last <= DOUBLE_CLICK_MS) {
+        armed = 0;
+        if (!g_set.rec_on) { ui_toast_for(3000, "RECORDING IS OFF: SETTINGS > AUDIO OUTPUTS"); return; }
+        rec_tick(); rec_click(); return;
+    }
     armed = 1; last = now;
 }
 

@@ -18,10 +18,11 @@ done
 rm -f "$R"/*; printf 'rec_on = 1\n' >"$base/data/settings.conf"
 OD2_PACE=1 app slow "$play,1:press=SELECT,1.05:release=SELECT,2:press=SELECT,2.05:release=SELECT,3:press=SELECT,3.05:press=X,3.1:release=X,3.12:release=SELECT,3.2:press=SELECT,3.25:release=SELECT,3.8:press=SELECT,4.2:release=SELECT,4.25:press=SELECT,4.7:release=SELECT" 5
 hasnt slow "record:"
-# in BROWSE too; off: nothing; quitting finishes the file; the open file is not listed
+# in BROWSE too; off: it says so, and records nothing; quitting finishes the file; the open file is not listed
 app browse "0:A.play,0:browser=1,$(dbl 1)" 4; has browse "SAVED REC-001.wav  0:00:0[23]"
 app empty "0:A.play,0:browser=1,$(dbl 1)" 0.5                      # clicked, and quit before anything played: no file
-printf 'rec_on = 0\n' >"$base/data/settings.conf"; app off "0:A.play,$(dbl 1)" 3; hasnt off "record:"
+printf 'rec_on = 0\n' >"$base/data/settings.conf"; app off "0:A.play,$(dbl 1)" 3; hasnt off "record:"; has off "RECORDING IS OFF"
+app off1 "0:A.play,1:press=SELECT,1.02:release=SELECT" 3; hasnt off1 "RECORDING IS OFF"
 # split decks: there is no master
 printf 'rec_on = 1\nout_mode = 5\n' >"$base/data/settings.conf"; OD2_PACE=2 app split "$play,$(dbl 1)" 3; hasnt split "record: REC"; has split "NO MASTER TO RECORD"
 # with the audio, 1 h limit untouched; begins with the first sound

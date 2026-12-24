@@ -577,7 +577,8 @@ Stick lights
 ### Recording the set
 
 Settings > AUDIO OUTPUTS records the master output, after the limiter and
-without the headphone cue. Rows, button and file names:
+without the headphone cue. It is off until **Master output recording** is
+switched on there. Rows, button and file names:
 [CONTROLS.md](port/decks4all/CONTROLS.md#recording-the-set-settings--audio-outputs).
 
 - **Never in the way of the audio:** the audio callback only copies samples
