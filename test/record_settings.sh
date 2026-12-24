@@ -7,7 +7,7 @@ mkdir -p "$base/music/Gigs/2025" "$base/media/USB-STICK/Sets"; chmod 555 "$base/
 tab="0:settings=1,0:settab=1"
 # rows 4..11: every one changes and is saved
 app rows "$tab,0.1:setsel=4,0.1:press=RIGHT,0.2:setsel=5,0.2:press=RIGHT,0.3:setsel=6,0.3:press=RIGHT,0.4:setsel=7,0.4:press=RIGHT,0.5:setsel=10,0.5:press=RIGHT,0.6:setsel=11,0.6:press=LEFT,1:settings=0" 2
-conf 'rec_on = 1'; conf 'rec_start = 0'; conf 'rec_format = 1'; conf 'rec_rate = 48000'; conf 'rec_date_name = 1'; conf 'rec_limit_h = 4'; conf 'rec_dir = '; conf 'rec_base = SET'; conf 'analysis_limit = 500'
+conf 'rec_on = 1'; conf 'rec_start = 0'; conf 'rec_format = 1'; conf 'rec_rate = 48000'; conf 'rec_date_name = 1'; conf 'rec_limit_h = 4'; conf 'rec_dir = '; conf 'rec_base = REC-'; conf 'analysis_limit = 500'
 # directory: opens in the music folder. USE, NEW, UP, USB-STICK, Gigs -> Gigs/2025 is read only
 app dir "$tab,0:setsel=8,0.1:press=A,0.2:press=DOWN,0.2:press=DOWN,0.2:press=DOWN,0.2:press=DOWN,0.3:press=A,0.4:press=A" 1; conf "rec_dir = $base/music/Gigs"
 app ro "$tab,0:setsel=8,0.1:press=A,0.2:press=UP,0.3:press=A,0.4:press=A,0.5:press=B" 1; conf "rec_dir = $base/music/Gigs"
@@ -21,7 +21,7 @@ mkdir "$base/music/RECORDINGS"; app def "$tab,0:setsel=8,0.1:press=A,0.2:dirgo=$
 app name "$tab,0:setsel=9,0.1:press=A,0.2:press=R1,0.3:press=START" 1; conf 'rec_base = LIVE'
 app name2 "$tab,0:setsel=9,0.1:press=A,0.2:press=R1,0.3:press=B" 1; conf 'rec_base = LIVE'
 app name3 "$tab,0:setsel=9,0.1:press=A,0.2:type=/x:y,0.3:press=START" 1; conf 'rec_base = LIVExy'
-app name4 "$tab,0:setsel=9,0.1:press=A,0.2:press=X,0.2:press=X,0.2:press=X,0.2:press=X,0.2:press=X,0.2:press=X,0.3:press=START" 1; conf 'rec_base = SET'
+app name4 "$tab,0:setsel=9,0.1:press=A,0.2:press=X,0.2:press=X,0.2:press=X,0.2:press=X,0.2:press=X,0.2:press=X,0.3:press=START" 1; conf 'rec_base = REC-'
 # the button: SELECT by default, also for a mapping saved before the recorder; not once it was cleared
 M="$base/data/mapping.conf"
 app map "0:settings=1,0:sub=1,0.1:press=B" 1; grep -qx 'pad plain SELECT RECORD' "$M"; grep -qx 'record_button_saved 1' "$M"

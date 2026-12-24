@@ -34,7 +34,7 @@ void rec_tick(void) {
     c.blocked = split_decks(g_eng.out_mode) || remote_library_client();
     c.offline = g_eng.offline;
     current_dir(c.dir, sizeof c.dir); default_dir(c.alt, sizeof c.alt);
-    rec_clean_name(g_set.rec_base, c.base, sizeof c.base, "SET");
+    rec_clean_name(g_set.rec_base, c.base, sizeof c.base, "REC-");
     rec_config(&c);
     char m[160];
     if (rec_message(m, sizeof m)) ui_toast_for(3000, "%s", m);
@@ -131,7 +131,7 @@ static int look(const char *base) {                       /* 1: g_seen is up to 
     if (rec_active() != was) { was = rec_active(); files++; }
     memset(&want, 0, sizeof want);
     char dir[1100]; current_dir(dir, sizeof dir); snprintf(want.dir, sizeof want.dir, "%.1023s", dir);
-    rec_clean_name(base, want.base, sizeof want.base, "SET");
+    rec_clean_name(base, want.base, sizeof want.base, "REC-");
     want.set = g_set.rec_dir[0] != 0; want.by_date = g_set.rec_date; want.fmt = g_set.rec_fmt; want.rate = g_set.rec_rate; want.nr = files + 1;
     if (atomic_load(&g_looking) == 2) { g_seen = g_look; g_seen_free = g_look_free; memcpy(g_seen_name, g_look_name, sizeof g_seen_name); atomic_store(&g_looking, 0); }
     want.there = g_seen.there;
@@ -147,11 +147,11 @@ static int look(const char *base) {                       /* 1: g_seen is up to 
 void rec_file_example(const char *base, char *b, size_t n) {
     char c[64];
     if (look(base)) { const char *s = strrchr(g_seen_name, '/'); snprintf(b, n, "%.127s", s ? s + 1 : g_seen_name); return; }
-    rec_clean_name(base, c, sizeof c, "SET");
-    snprintf(b, n, "%s_....%s", c, rec_suffix(g_set.rec_fmt));
+    rec_clean_name(base, c, sizeof c, "REC-");
+    snprintf(b, n, "%s%s....%s", c, rec_joint(c), rec_suffix(g_set.rec_fmt));
 }
 
-/* "Next: RECORDINGS/SET_004.wav \xC2\xB7 45 GB free, about 70 h" */
+/* "Next: RECORDINGS/REC-004.wav \xC2\xB7 45 GB free, about 70 h" */
 void rec_status_line(char *b, size_t n) {
     RecStatus s; rec_status(&s);
     if (s.recording) { const char *p = strrchr(s.path, '/'); snprintf(b, n, "Recording %.200s", p ? p + 1 : s.path); return; }

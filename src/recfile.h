@@ -15,8 +15,10 @@ double      rec_bytes_per_s(int fmt, int rate);        /* FLAC: estimated */
 /* a name FAT, exFAT and Windows accept; `fallback` when nothing is left */
 void rec_clean_name(const char *in, char *out, size_t n, const char *fallback);
 /* the next free path: <dir>/<base>_NNN.<suffix> (one above the highest number
- * in the folder, whatever its format) or <base>_<date>_<time>.<suffix> */
+ * in the folder, whatever its format) or <base>_<date>_<time>.<suffix>;
+ * no _ after a base name that ends in - or _ */
 void rec_next_path(const char *dir, const char *base, int by_date, int fmt, time_t now, char *out, size_t n);
+const char *rec_joint(const char *base);               /* "_" or "" */
 /* SET_001.wav, 2 -> SET_001_part2.wav */
 void rec_part_path(const char *first, int part, char *out, size_t n);
 

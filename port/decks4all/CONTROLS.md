@@ -639,8 +639,8 @@ headphone cue is never in it. **Save to file** is OFF at first.
 | Recording format | WAV, FLAC, MP3 160 KBIT, MP3 320 KBIT |
 | Recording sampling rate | 44.1 / 48 KHZ |
 | Recording directory | A opens a folder list: USB sticks first, any folder, "+ NEW FOLDER" |
-| Base filename | A opens the keyboard (L1 small letters, R1 suggestions) |
-| Filename extension | 3 DIGIT NUMBER (`SET_001.wav`) or DATE / TIME (`SET_2026-12-24_22-15-00.wav`) |
+| Base filename | `REC-` by default; A opens the keyboard (L1 small letters, R1 suggestions). The number or date follows with a `_`, unless the name ends in `-` or `_` |
+| Filename extension | 3 DIGIT NUMBER (`REC-001.wav`) or DATE / TIME (`REC-2026-12-24_22-15-00.wav`) |
 | Record limit | OFF, 1, 2, 3 or 4 hours |
 
 The record button is **SELECT, pressed twice quickly** on the deck screen or in

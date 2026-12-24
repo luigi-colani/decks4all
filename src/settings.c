@@ -24,7 +24,7 @@ Settings g_set = { 0, 60, 600, 0, 1, 16, 1, 0, 6, 0, { { FX_HPF, FX_LPF }, { FX_
                    1, 1, 1, 1,              /* layout: stem faders, EQ, hint lines, stem lanes */
                    0, 0,                    /* look: palette, waveform colours (skin is the first field) */
                    BACKDROP_PILLS, 0, 0, 4, 0, 1,                     /* FRUTIGER AERO background, client cue output */
-                   .rec_start = REC_START_BUTTON, .rec_rate = 44100, .rec_base = "SET", .ana_limit = 500 };
+                   .rec_start = REC_START_BUTTON, .rec_rate = 44100, .rec_base = "REC-", .ana_limit = 500 };
 const char *STEM_FADE_NAMES[NSTEMFADE] = { "QUICK (15 ms)", "1/4 BEAT", "1/2 BEAT", "1 BEAT", "2 BEATS" };
 static char g_path[1100];
 
@@ -346,7 +346,7 @@ void settings_load(const char *data_dir) {
             if (!strncmp(line,"quad_dev = ",11)) { snprintf(g_set.quad_dev,256,"%s",line+11); continue; }
             if (!strncmp(line, "out_dev = ", 10)) { snprintf(g_set.out_dev, sizeof g_set.out_dev, "%s", line + 10); continue; }
             if (!strncmp(line, "rec_dir = ", 10)) { snprintf(g_set.rec_dir, sizeof g_set.rec_dir, "%s", line + 10); continue; }
-            if (!strncmp(line, "rec_base = ", 11)) { rec_clean_name(line + 11, g_set.rec_base, sizeof g_set.rec_base, "SET"); continue; }
+            if (!strncmp(line, "rec_base = ", 11)) { rec_clean_name(line + 11, g_set.rec_base, sizeof g_set.rec_base, "REC-"); continue; }
             if (!strncmp(line, "cue_dev = ", 10)) { snprintf(g_set.cue_dev, sizeof g_set.cue_dev, "%s", line + 10); continue; }
             if (sscanf(line, " %63[a-z_] = %d", k, &v) != 2) continue;
             if (!strcmp(k, "skin")) ui_legacy_skin(v, &g_set.skin, &g_set.palette);       /* 1.1: one list of 9 */

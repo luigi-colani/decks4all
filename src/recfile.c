@@ -45,11 +45,14 @@ void rec_clean_name(const char *in, char *out, size_t n, const char *fallback) {
 
 static int exists(const char *p) { struct stat st; return stat(p, &st) == 0; }
 
+/* between the base name and the number or date: "SET" -> SET_001, "REC-" -> REC-001 */
+const char *rec_joint(const char *base) { size_t l = strlen(base); return l && (base[l - 1] == '-' || base[l - 1] == '_') ? "" : "_"; }
+
 /* <base>_<digits>[_...].wav|flac|mp3 -> the number, else 0 */
 static long name_number(const char *name, const char *base) {
-    size_t bl = strlen(base);
-    if (strncasecmp(name, base, bl) || name[bl] != '_') return 0;
-    const char *d = name + bl + 1; char *e;
+    size_t bl = strlen(base), jl = strlen(rec_joint(base));
+    if (strncasecmp(name, base, bl) || (jl && name[bl] != '_')) return 0;
+    const char *d = name + bl + jl; char *e;
     if (!isdigit((unsigned char)*d) || strspn(d, "0123456789") < 3 || strspn(d, "0123456789") > 8) return 0;
     long v = strtol(d, &e, 10);
     if (*e == '_') {                       /* _part2, or _2 .. _999; "SET_2025_001" is another base name's file */
@@ -77,8 +80,8 @@ void rec_next_path(const char *dir, const char *base, int by_date, int fmt, time
         snprintf(tag, sizeof tag, "%03ld", top + 1);
     }
     size_t l = strlen(dir); const char *sl = l && (dir[l - 1] == '/' || dir[l - 1] == '\\') ? "" : "/";
-    snprintf(out, n, "%s%s%s_%s.%s", dir, sl, base, tag, rec_suffix(fmt));
-    for (int k = 2; exists(out) && k < 1000; k++) snprintf(out, n, "%s%s%s_%s_%d.%s", dir, sl, base, tag, k, rec_suffix(fmt));
+    snprintf(out, n, "%s%s%s%s%s.%s", dir, sl, base, rec_joint(base), tag, rec_suffix(fmt));
+    for (int k = 2; exists(out) && k < 1000; k++) snprintf(out, n, "%s%s%s%s%s_%d.%s", dir, sl, base, rec_joint(base), tag, k, rec_suffix(fmt));
 }
 
 void rec_part_path(const char *first, int part, char *out, size_t n) {

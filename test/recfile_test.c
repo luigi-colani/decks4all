@@ -38,6 +38,12 @@ static void names(void) {
     struct tm tm = { .tm_year = 126, .tm_mon = 11, .tm_mday = 24, .tm_hour = 21, .tm_min = 30, .tm_sec = 5, .tm_isdst = -1 };
     time_t t = mktime(&tm);
     rec_next_path(dir, "SET", 1, REC_WAV, t, P, sizeof P); is(base(P), "SET_2026-12-24_21-30-05_2.wav");
+    /* a base name that ends in - or _ is not given another _ */
+    rec_next_path(dir, "REC-", 0, REC_WAV, 0, P, sizeof P); is(base(P), "REC-001.wav");
+    touch("REC-004.mp3"); touch("REC-2026-12-24_21-30-05.wav"); touch("REC_070.wav"); touch("REC-004_part2.mp3");
+    rec_next_path(dir, "REC-", 0, REC_FLAC, 0, P, sizeof P); is(base(P), "REC-005.flac");
+    rec_next_path(dir, "REC-", 1, REC_WAV, t, P, sizeof P); is(base(P), "REC-2026-12-24_21-30-05_2.wav");
+    rec_next_path(dir, "REC_", 0, REC_WAV, 0, P, sizeof P); is(base(P), "REC_071.wav");
     rec_part_path("/a.b/SET_001.wav", 2, P, sizeof P); is(P, "/a.b/SET_001_part2.wav");
     snprintf(P, sizeof P, "%s/SET_010.wav", dir); char q[1300];
     rec_part_path(P, 2, q, sizeof q); is(base(q), "SET_010_part2_2.wav");

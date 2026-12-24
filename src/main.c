@@ -446,7 +446,7 @@ char bd_key(int r, int c) {                               /* file names: _ ( ) i
 }
 /* R1: ready-made names, one after the other */
 static void keyboard_suggest(void) {
-    static const char *const S[] = { "SET", "LIVE", "MIX", "PRACTICE" };
+    static const char *const S[] = { "REC-", "LIVE", "MIX", "PRACTICE" };
     int n = (int)(sizeof S / sizeof S[0]), i = 0;
     while (i < n && strcmp(S[i], g_bd.text)) i++;
     snprintf(g_bd.text, sizeof g_bd.text, "%s", S[i < n ? (i + 1) % n : 0]);
@@ -706,7 +706,7 @@ static void keyboard_done(void) {
     bd_close();
     char t[64]; snprintf(t, sizeof t, "%s", g_bd.text);
     if (g_bd.purpose == KP_RECDIR) recdir_make(t);
-    else if (g_bd.purpose == KP_RECBASE) { rec_clean_name(t, g_set.rec_base, sizeof g_set.rec_base, "SET"); settings_save(); }
+    else if (g_bd.purpose == KP_RECBASE) { rec_clean_name(t, g_set.rec_base, sizeof g_set.rec_base, "REC-"); settings_save(); }
     else if (g_bd.purpose == KP_SEARCH) {
         char keep[1024] = ""; LibEntry *e = cur_row(); if (e) snprintf(keep, sizeof keep, "%s", e->path);
         if (g_lib_filter[0]) reopen_keep(keep);       /* a new search starts from the whole list */
