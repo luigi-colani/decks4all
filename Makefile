@@ -26,8 +26,8 @@ SRC = src/main.c src/engine.c src/track.c src/decoder.c src/analysis.c src/libra
       src/recfile.c src/record.c src/recui.c $(wildcard third_party/lame/*.c) $(wildcard third_party/flac/src/*.c) \
       third_party/alac/alac_dec.c third_party/alac/ag_dec.c third_party/alac/dp_dec.c \
       third_party/alac/matrix_dec.c third_party/alac/ALACBitUtilities.c \
-      src/cuering.c src/btout.c src/audiodev.c src/sticklight.c src/remote_copy.c
-HDR = src/link_cache.inc third_party/stb_image.h src/od2.h src/tmpname.h src/cachesrc.h src/plat.h src/m4a.h src/cuering.h src/btout.h src/audiodev.h src/sticklight.h third_party/minimp4.h $(wildcard third_party/faad2/libfaad/*.h) $(wildcard third_party/alac/*.h) third_party/yxml/yxml.h $(wildcard third_party/xwax/*.h) \
+      src/cuering.c src/btout.c src/audiodev.c src/sticklight.c src/sysclock.c src/remote_copy.c
+HDR = src/link_cache.inc third_party/stb_image.h src/od2.h src/tmpname.h src/cachesrc.h src/plat.h src/m4a.h src/cuering.h src/btout.h src/audiodev.h src/sticklight.h src/sysclock.h third_party/minimp4.h $(wildcard third_party/faad2/libfaad/*.h) $(wildcard third_party/alac/*.h) third_party/yxml/yxml.h $(wildcard third_party/xwax/*.h) \
       src/recfile.h src/record.h $(wildcard third_party/lame/*.h) third_party/flac/flac_config.h $(wildcard third_party/flac/include/*/*.h) $(wildcard third_party/flac/src/include/*/*.h) $(wildcard third_party/flac/src/deduplication/*.c)
 
 CFLAGS  ?= -O3
@@ -251,6 +251,7 @@ checks: host tempo-test lowres-test acache-test track-valid-test cuering-test bt
 	sh test/record.sh
 	sh test/record_settings.sh
 	sh test/analysis_limit.sh
+	sh test/clock_settings.sh
 	sh test/media_rows.sh
 	bash test/usb_folder.sh
 

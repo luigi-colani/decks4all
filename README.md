@@ -102,6 +102,7 @@ reported on this fork's issue tracker.
 - [USB sticks and a Samba share](#usb-sticks-and-a-samba-share): sticks that
   can be pulled out when idle, a network folder, read-only
 - [Analysis limit](#analysis-limit) for very large folders
+- [System time](#system-time): see and set the clock in Settings > ADVANCED
 - Cue level in 1 % steps that keep going while held (proposed upstream,
   [#36](https://github.com/kimschultzdev/decks4all/pull/36))
 
@@ -640,6 +641,22 @@ it, decks4all estimates the space the analysis needs. If the card would keep
 less than 500 MB, the folder is not analysed in the background, a message
 says so for 5 s, and only loaded tracks are analysed
 (`test/analysis_limit.sh`).
+
+### System time
+
+Settings > ADVANCED > System time shows the clock; on a handheld it opens a
+page that sets it. The clock names recordings by date and dates the files.
+
+- **Automatic (internet)** switches systemd's time service on or off. While it
+  is on and online, a time set by hand would be corrected at once, so the page
+  says so instead of setting it.
+- **Setting it** needs root: the app runs itself through `sudo -n` with
+  `--set-clock SECONDS`, which sets the system clock and the clock chip
+  (`/dev/rtc0`). The time zone is not changed. On a computer the row only
+  shows the time.
+- **Tests:** `test/clock_settings.sh` (with a stand-in for the system). On the
+  R36 Ultra, `--set-clock` moved clock and chip by 90 s and back. Whether the
+  chip keeps the time with an empty battery is not tested.
 
 ### M4A playback: AAC and Apple Lossless
 

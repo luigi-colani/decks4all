@@ -672,6 +672,18 @@ A folder with more tracks than this (default 500) is only analysed in the
 background if the SD card keeps 500 MB free. If not, a message says so for 5 s,
 and only tracks loaded on a deck are analysed. OFF: always analyse.
 
+## System time (Settings > ADVANCED)
+
+Shows the clock. A opens the page (on a computer, use its own settings):
+
+| Row | What it does |
+|---|---|
+| Automatic (internet) | ON: the time sets itself over Wi-Fi. Switch it OFF to set another time while online |
+| Year, Month, Day, Hour, Minute | LEFT / RIGHT, hold to go faster. Nothing changes yet |
+| Set the clock | A sets the date and time shown in the row |
+
+The time zone stays as the system has it.
+
 ## Stick lights (R36 Ultra)
 The RGB rings around the sticks follow the set. Settings > APPEARANCE >
 **Stick lights** (only on devices with these rings) has a row per situation; LEFT / RIGHT

@@ -13,6 +13,7 @@
  *   676.. 720  hints              change while SELECT is held
  */
 #include "od2.h"
+#include "sysclock.h"
 #include "record.h"
 #include "cuering.h"
 #include "btout.h"
@@ -2305,8 +2306,8 @@ static void draw_pane_hints(int y0, int browser) {
     } else if (g_ui.settings && g_ui.sub == 3) {
         t1 = "@UP / @DOWN scroll";
         t2 = "@B back    @SELECT + @START quit";
-    } else if (g_ui.settings && (g_ui.sub == 2 || g_ui.sub == 4 || g_ui.sub == 5 || g_ui.sub == 6 || g_ui.sub == 7 || g_ui.sub == 8 || g_ui.sub == 9 || g_ui.sub == 10)) {
-        t1 = "@UP / @DOWN choose    @LEFT / @RIGHT change (applies at once)";
+    } else if (g_ui.settings && (g_ui.sub == 2 || g_ui.sub == 4 || g_ui.sub == 5 || g_ui.sub == 6 || g_ui.sub == 7 || g_ui.sub == 8 || g_ui.sub == 9 || g_ui.sub == 10 || g_ui.sub == SUB_CLOCK)) {
+        t1 = g_ui.sub == SUB_CLOCK ? "@UP / @DOWN choose    @LEFT / @RIGHT change    @A on the last row sets the clock" : "@UP / @DOWN choose    @LEFT / @RIGHT change (applies at once)";
         t2 = "@B back (saves)    @SELECT + @START quit";
     } else if (g_ui.settings) {
         t1 = "@L1 / @R1 switch tab    @UP / @DOWN choose    @LEFT / @RIGHT change (applies live)";
@@ -3656,6 +3657,13 @@ static void draw_settings_page(void) {
         draw_rows_page("STICK LIGHTS", NSTICKROWS, stick_row_name, stick_row_value, info, 2); return;
     }
     if (g_ui.sub == 5) { draw_stems_page(); return; }
+    if (g_ui.sub == SUB_CLOCK) {
+        char now[160]; int ok; sysclock_status(now, sizeof now, &ok);
+        const char *info[] = { now, "AUTOMATIC ON: with Wi-Fi the time sets itself. Switch it off to set another time.",
+            "Without Wi-Fi: choose date and time, then A on \"Set the clock\". The time zone stays.",
+            "The clock names recordings by DATE / TIME and dates the files." };
+        draw_rows_page("SYSTEM TIME", NCLOCKROWS, clock_row_name, clock_row_value, info, 4); return;
+    }
     if (g_ui.sub == 8) {
         const char *info[]={"Connect stereo line-level timecode to inputs 1 and 2. Turn direct monitoring off.",
           "Relative controls speed and direction. Absolute also follows needle position.",
@@ -3756,7 +3764,7 @@ static void draw_settings_page(void) {
     case 7: help = "Library controls played marks, key display source, the BPM analysis range for this folder, and how many files a folder may have before the analysis looks at the free space."; break;
     case 8: help = "Stems settings apply when a track has a Stems folder or sibling stem files."; break;
     case 9: help = "DVS decodes line-level timecode. Connect inputs, disable direct monitoring, then enable capture."; break;
-    case 10: help = "Advanced settings affect DSP locks, master trim, crossfader behavior, the audio cache for long tracks and diagnostics."; break;
+    case 10: help = "Advanced settings affect DSP locks, master trim, crossfader behavior, the audio cache for long tracks, diagnostics and the system time."; break;
     case 11: help = "Appearance controls the skin, colours, waveform, background, text size and, on the R36 Ultra, the stick lights."; break;
     case 12: help = "decks4all " OD2_VERSION " · Kim Schultz · @kimschultz.jpg · kimschultz.com.br"; break;
     }

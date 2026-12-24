@@ -31,6 +31,13 @@ static SDL_mutex *env_lock(void) {
     return g_env_lock;
 }
 
+FILE *bt_popen(const char *cmd) {
+    SDL_LockMutex(env_lock());                          /* only while the child is started */
+    FILE *p = popen(cmd, "r");
+    SDL_UnlockMutex(env_lock());
+    return p;
+}
+
 int bt_available(void) {
     const char *test = getenv("OD2_BT_CONF");
     if (test) return access(test, F_OK) == 0;
@@ -63,9 +70,7 @@ static char g_tool[512];                  /* the bluealsa-cli command, read once
 static void cli(const char *args, void (*fn)(const char *line, void *ud), void *ud) {
     char cmd[1200];
     snprintf(cmd, sizeof cmd, "timeout 2 %s %s 2>/dev/null", g_tool, args);
-    SDL_LockMutex(env_lock());                          /* only while the child is started */
-    FILE *p = popen(cmd, "r");
-    SDL_UnlockMutex(env_lock());
+    FILE *p = bt_popen(cmd);
     if (!p) return;
     char line[512];
     while (fgets(line, sizeof line, p)) { line[strcspn(line, "\r\n")] = 0; fn(line, ud); }

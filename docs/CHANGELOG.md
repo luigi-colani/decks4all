@@ -14,6 +14,9 @@
   read-only at `/media/samba`. The music folder lists both first.
 - **Analysis limit** (Settings > LIBRARY): folders with more tracks than the
   limit are only analysed in the background if the card has room.
+- **System time** (Settings > ADVANCED): shows the clock and, on handhelds,
+  sets it and the clock chip, or switches the automatic time on and off
+  (`src/sysclock.c`).
 - **Windows build:** missing include in `pcmcache.c` and `pread` in
   `sdtest.c`, both from the long-track work, fixed.
 - **Merged with upstream 1.6.1.** Audio cache is now in Settings > ADVANCED,

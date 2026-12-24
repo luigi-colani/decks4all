@@ -8,8 +8,13 @@
 #define OD2_BTOUT_H
 #include <SDL2/SDL.h>
 
+#include <stdio.h>
+
 #define BT_DEV_NAME "BLUETOOTH"           /* the device name stored in settings.conf */
 
+#if defined(__linux__) && !defined(__ANDROID__)
+FILE *bt_popen(const char *cmd);          /* popen for reading, never while bt_open changes the environment */
+#endif
 int bt_available(void);                   /* Linux with bluealsa's ALSA config installed (OD2_BT_CONF: test path) */
 int bt_is(const char *name);              /* the BLUETOOTH entry? */
 /* open bluealsa (the headphones that connected last); 0 when unavailable */
