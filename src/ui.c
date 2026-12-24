@@ -1907,6 +1907,18 @@ static int mixmode_label(int k, const Deck *d, char *nm, size_t nn, char *val, s
     return 0;
 }
 
+/* a file is being recorded: "REC 0:12:34" with a blinking red square, under
+ * the crossfader; draw_rec_badge() where no crossfader is on the screen */
+static int g_rec_shown;                                   /* the mixer strip of this frame has it */
+static int rec_label(char *b, size_t n, int *blink) {
+    if (!rec_active()) return 0;
+    RecStatus s; rec_status(&s);
+    int t = (int)s.seconds;
+    snprintf(b, n, "REC %d:%02d:%02d", t / 3600, t / 60 % 60, t % 60);
+    *blink = t % 2 == 0;
+    return s.recording;
+}
+
 /* The mixer strip. Mixer mode draws it bigger (MIX_H grows, the waveforms
  * give up the room): faders half as big again with bigger labels, and the
  * selected controls' names and values large over the crossfader, in place of
@@ -2054,11 +2066,18 @@ static void draw_mixer(int y0) {
         else snprintf(b, sizeof b, "MASTER %+.1f dB", tot);
         text_c(F_SEMI, 13, SCREEN_W / 2, big ? y0 + (cp ? 93 : 132) : y0 + (cp ? 68 : 84), fabsf(g_eng.master_db) >= 0.5f ? TEXT : FAINT, b);
     }
-    /* load / diagnostics */
-    if (g_set.show_stats) {
-        snprintf(b, sizeof b, "DSP %d%%  %d Hz  %.0f fps", (int)(g_eng.cb_load * 100), g_eng.rate, g_ui.fps);
-        text_c(F_SEMI, 13, SCREEN_W / 2, y0 + h - 15, FAINT, b);
-    }
+    /* the last line: a running recording, load / diagnostics */
+    char rec[32]; int blink, rs = cp ? 13 : 15, rec_on = rec_label(rec, sizeof rec, &blink);
+    b[0] = 0;
+    if (g_set.show_stats) snprintf(b, sizeof b, "DSP %d%%  %d Hz  %.0f fps", (int)(g_eng.cb_load * 100), g_eng.rate, g_ui.fps);
+    if (rec_on) {
+        int w = 15 + (int)text_w(F_BOLD, rs, rec), all = w + (b[0] ? 14 + (int)text_w(F_SEMI, 13, b) : 0);
+        int x = (SCREEN_W - all) / 2, y = y0 + h - 3 - rs;
+        if (blink) { col(MTC); fill(x, y + (cp ? 4 : 5), 9, 9); }
+        text(F_BOLD, rs, x + 15, y, MTC, rec);
+        if (b[0]) text(F_SEMI, 13, x + w + 14, y0 + h - 15, FAINT, b);
+        g_rec_shown = 1;
+    } else if (b[0]) text_c(F_SEMI, 13, SCREEN_W / 2, y0 + h - 15, FAINT, b);
 }
 
 /* ---- hint bar -------------------------------------------------------------------
@@ -3749,20 +3768,18 @@ static void draw_settings_page(void) {
     draw_hints(hint_y);
 }
 
-/* a file is being recorded: red dot, time, format -- on every screen */
+/* the recording, on a screen without a crossfader */
 static void draw_rec_badge(int player) {
-    if (screen_index || !rec_active()) return;
-    RecStatus s; rec_status(&s);
-    if (!s.recording) return;
-    char b[64]; int t = (int)s.seconds;
-    snprintf(b, sizeof b, "REC %d:%02d:%02d", t / 3600, t / 60 % 60, t % 60);
+    int shown = g_rec_shown, blink; g_rec_shown = 0;
+    char b[32];
+    if (screen_index || shown || !rec_label(b, sizeof b, &blink)) return;
     int w = (int)text_w(F_BOLD, 15, b) + 34, x, y;
     if (g_ui.settings || g_ui.browser || g_ed.open) { x = SCREEN_W - w - 8; y = SCREEN_H - 44 - 26; }
     else if (player) { x = (SCREEN_W - w) / 2; y = 4; }
     else { x = SCREEN_W * 2 / 3 - w; y = HDR_H - 24; }     /* deck A's header, between the marks and the times */
     cola(PANEL, 230); fill(x, y, w, 22);
     col(MTC); frame(x, y, w, 22);
-    if (t % 2 == 0) { fill(x + 8, y + 7, 9, 9); }
+    if (blink) fill(x + 8, y + 7, 9, 9);
     text(F_BOLD, 15, x + 24, y + 2, TEXT, b);
     text_flush();
 }
