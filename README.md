@@ -594,10 +594,14 @@ without the headphone cue. Rows, button and file names:
   file is the master output), `test/record_settings.sh` (rows, chooser, name,
   button).
 
-Measured on the R36 Ultra with two two-hour mixes playing, 9 s per format,
-without a dropout: the recording thread took about 5 % of one core for FLAC
-and 15 % for MP3 320 (48 kHz, CPU at full clock). At the clock the system
-chooses by itself, MP3 took about 30 % of one core.
+Measured on the R36 Ultra:
+
+- **One hour of MP3 320** with two two-hour mixes playing, ended by the 1 h
+  limit: the file is 3600.0 s long. The recording thread took 13 % of one
+  core; everything together 41 % of one of the four.
+- **Each format for 9 s**, also at 48 kHz: about 5 % of one core for FLAC.
+  At the clock the system chooses by itself (not started from the Ports
+  menu), MP3 took about 30 %.
 
 ### USB sticks and a Samba share
 
