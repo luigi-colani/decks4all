@@ -613,7 +613,7 @@ action rows. The rows, choices and defaults are listed in
 - **FREEZE:** catches the first quarter of a second after the push and holds
   it as a drone while the push or the lock lasts. With SWITCH, its default, it
   starts at the switch point and lets go when the push falls below 40 %; with
-  the other curves it starts right at the start of the push and lets go below
+  the other curves it starts as soon as the strength passes 4 % and lets go below
   half of the highest strength it reached. Easing the stick back less than
   that does not lower the drone.
 - **FX lock:** a locked effect follows changes of its curve and maximum.
@@ -624,12 +624,13 @@ action rows. The rows, choices and defaults are listed in
   is pushed, the sound settings from the device that plays. An older version
   ignores WASH-OUT and FREEZE. The settings apply to both decks and both
   directions.
-- **Measured on the R36 Ultra** (effect code alone): WASH-OUT and FREEZE 1.6 %
-  of one core each, the other effects 0.1 to 0.6 %.
+- **Measured on the R36 Ultra** (effect code alone, in a small test program):
+  WASH-OUT and FREEZE 1.6 % of one core each, the other effects 0.1 to 0.6 %.
+  Inside the running app they cost more, see the next figures.
 - **Measured on the R36 Ultra** (whole app, headless, two decks playing with
   key lock, share of one core): 7 % without effects and 14 % with ECHO and
   REVERB locked on both decks, both the same as the version before; 24 % with
-  WASH-OUT and FREEZE locked on both decks. No dropouts.
+  WASH-OUT and FREEZE locked on both decks, about 4 % per effect. No dropouts.
 - **Still to do:** judging the effects by ear, trying it by hand on the R36
   Ultra, trying touch on the Effect settings page, trying it with linked
   devices.

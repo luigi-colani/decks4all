@@ -507,8 +507,8 @@ Your 1.1 skin carries over: SKY GLASS is now FRUTIGER AERO · SKY and DESKTOP
 - **FREEZE** catches the first quarter of a second after the push and holds it
   as a steady drone while the push or the lock lasts. New sound no longer
   enters it. With SWITCH, its default, it starts at the switch point and lets
-  go when the push falls below 40 %; with the other curves it starts right at
-  the start of the push and lets go below half of the highest strength it
+  go when the push falls below 40 %; with the other curves it starts as
+  soon as the strength passes 4 % and lets go below half of the highest strength it
   reached. Easing the stick back less than that does not lower the drone;
   letting go fades it out (Fade-out).
 - **OFF** that direction does nothing.
@@ -521,7 +521,8 @@ locked effect can be adjusted by ear (a held stick keeps sounding on this
 page). LOW-PASS, HIGH-PASS, ECHO, ROLL, GATE and FREEZE have a line under the
 rows that explains them: with a maximum of 85 % or less a filter never mutes
 the deck, and ECHO, ROLL and GATE pick the beat division from the strength
-(1/2, then 1/4 from 35 %, 1/8 from 60 %, 1/16 from 85 %).
+(1/2, then 1/4 from 35 %, 1/8 from 60 %, 1/16 from 85 %), ROLL and GATE only
+while their Beat length is FROM THE STICK.
 
 Rows on every effect:
 
