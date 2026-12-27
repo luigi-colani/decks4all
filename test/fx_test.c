@@ -42,11 +42,15 @@ typedef struct { int type, after; float top, rise, release; double bpm; } Run;
 /* when set, may change what the dispatcher is given, block by block */
 static void (*hook)(float t, int *type, float *amount, double *bpm);
 
+static int catches;           /* times FREEZE began to catch in the last render */
+
 static void render(Init init, Process process, Run r, const float *in, float *out, int frames) {
     static FxSlot s;
     init(&s, RATE);
     s.rng = 0x12345678u;                 /* the noise must not depend on an address */
     memcpy(out, in, sizeof(float) * 2 * (size_t)frames);
+    catches = 0;
+    int was = 0;
     for (int i = 0; i < frames; i += BLOCK) {
         int n = frames - i < BLOCK ? frames - i : BLOCK;
         float t = (float)i / RATE;
@@ -56,6 +60,10 @@ static void render(Init init, Process process, Run r, const float *in, float *ou
         double bpm = r.bpm;
         if (hook) hook(t, &type, &a, &bpm);
         process(&s, type, a, out + 2 * i, n, bpm, i * bpm / 60.0 / RATE, RATE);
+        if (process == fx_process) {                    /* c_state 1: catching */
+            if (s.c_state == 1 && was != 1) catches++;
+            was = s.c_state;
+        }
     }
     free(s.eb); free(s.ro); free(s.rb);
 }
@@ -394,9 +402,10 @@ static void wash_length_raised(void) {
 
 /* pushed again after the tail, with silent input: nothing of the old is left */
 static float late_at;
+static int late_type;
 static void push_late(float t, int *type, float *a, double *bpm) {
     (void)bpm;
-    if (t >= late_at) { *type = FX_WASH; *a = 1; }
+    if (t >= late_at) { *type = late_type; *a = 1; }
 }
 static void cloud_is_gone(int cloud) {
     int frames = SEC(10);
@@ -405,6 +414,7 @@ static void cloud_is_gone(int cloud) {
     fxparam_defaults();
     g_fxp[FX_WASH].p[0] = 0;
     late_at = 8;
+    late_type = cloud;
     hook = push_late;
     render(fx_init, fx_process, (Run){ cloud, cloud, 1, 0, 2, 124 }, in, out, frames);
     hook = NULL;
@@ -542,6 +552,129 @@ static void freeze_again(void) {
     CHECK(at <= 1.5f * before, "freeze again: click %.4f, drone %.4f", at, before);
     fxparam_defaults();
     free(in); free(other); free(a); free(b); free(low);
+}
+
+/* the amount as main.c hands it over: it glides to the stick's position,
+ * 0.3 of the way per screen frame */
+static float (*stick)(float t);
+static float glide_amt, glide_t;
+static void glide(float t, int *type, float *a, double *bpm) {
+    (void)type; (void)bpm;
+    for (; glide_t <= t; glide_t += 1.f / 60) {
+        glide_amt += (stick(glide_t) - glide_amt) * 18.f / 60;
+        if (glide_amt < .002f) glide_amt = 0;
+    }
+    *a = glide_amt;
+}
+static void render_glide(int cloud, float (*position)(float), const float *in, float *out, int frames) {
+    stick = position; glide_amt = glide_t = 0;
+    hook = glide;
+    render(fx_init, fx_process, (Run){ cloud, cloud, 0, 0, 999, 124 }, in, out, frames);
+    hook = NULL;
+}
+
+static float top;                                     /* the stick's maximum */
+static float held(float t) { (void)t; return top; }
+static float let_go(float t) { return t < 2 ? top : 0; }
+static float let_go_6(float t) { return t < 6 ? top : 0; }
+static float eased(float t) { return t < 1.5f ? top : .6f * top; }   /* above half */
+static float twice(float t) { return t < 2 || t >= 3 ? top : 0; }
+static float hover(float t) { return (int)(t * 10) & 1 ? .03f : .05f; }
+static float to_hover(float t) { return t < 1 ? top : hover(t); }
+static float small_rise(float t) { return t < 2 ? top : t < 2.5f ? 0 : .08f; }
+
+static void freeze_glide_release(float max, int k) {
+    int frames = SEC(8);
+    float *in = noise(frames, .25f, 0), *a = buffer(frames), *b = buffer(frames);
+    silence(in, SEC(1.5f), frames);                   /* the drone alone */
+    top = max;
+    fxparam_defaults();
+    g_fxp[FX_FREEZE].p[1] = k;
+    float fade = fxparam_num(FX_FREEZE, 1);
+    render_glide(FX_FREEZE, held, in, a, frames);
+    render_glide(FX_FREEZE, let_go, in, b, frames);
+    float db = db_of(rms(b, 2.04f, 2.06f), rms(a, 2.04f, 2.06f));
+    int end = 0;
+    for (int i = 0; i < 2 * frames; i++) if (b[i] != 0) end = i / 2;
+    float took = (float)end / RATE - 2;
+    printf("freeze gliding release at %.1f, fade %g s: %+.1f dB after 50 ms, gone after %.2f s\n", max, fade, db, took);
+    CHECK(fabsf(db) <= 1.5f, "freeze gliding release at %.1f, fade %g: %+.1f dB after 50 ms", max, fade, db);
+    CHECK(fabsf(took - fade) <= .25f, "freeze gliding release at %.1f, fade %g: gone after %.2f s", max, fade, took);
+    CHECK(catches == 1, "freeze gliding release at %.1f, fade %g: %d catches", max, fade, catches);
+    fxparam_defaults();
+    free(in); free(a); free(b);
+}
+
+/* easing the stick, but not below half, moves neither the drone nor the dry */
+static void freeze_level_stays(float max) {
+    int frames = SEC(4);
+    float *in = noise(frames, .25f, 0), *a = buffer(frames), *b = buffer(frames);
+    top = max;
+    fxparam_defaults();
+    render_glide(FX_FREEZE, held, in, a, frames);
+    render_glide(FX_FREEZE, eased, in, b, frames);
+    CHECK(!differ(a, b, 1, 4), "freeze eased at %.1f: %d samples changed", max, differ(a, b, 1, 4));
+    fxparam_defaults();
+    free(in); free(a); free(b);
+}
+
+static void freeze_catches_once(const char *what, float (*position)(float), float max) {
+    int frames = SEC(4);          /* within the fade: after it, above 0.04 catches again */
+    float *in = noise(frames, .25f, 0), *out = buffer(frames);
+    top = max;
+    fxparam_defaults();
+    g_fxp[FX_FREEZE].p[1] = 2;                        /* 4 s: the fade outlasts the test */
+    render_glide(FX_FREEZE, position, in, out, frames);
+    CHECK(catches == 1, "freeze %s at %.1f: %d catches", what, max, catches);
+    fxparam_defaults();
+    free(in); free(out);
+}
+
+/* pushed again in the middle of the fade: the new sound, nothing of the old */
+static void freeze_glide_again(float max) {
+    int frames = SEC(6);
+    float *in = noise(frames, .25f, 0), *other = buffer(frames), *a = buffer(frames), *b = buffer(frames);
+    sine(in, SEC(2), frames, 1000, .25f);
+    sine(other, SEC(2), frames, 1000, .25f);
+    top = max;
+    fxparam_defaults();
+    g_fxp[FX_FREEZE].p[1] = 2;
+    render_glide(FX_FREEZE, twice, in, a, frames);
+    CHECK(catches == 2, "freeze pushed again at %.1f: %d catches", max, catches);
+    render_glide(FX_FREEZE, twice, other, b, frames);
+    CHECK(!differ(a, b, 3.5f, 6), "freeze pushed again at %.1f: old sound left (%d samples)", max, differ(a, b, 3.5f, 6));
+    CHECK(rms(a, 4, 6) > .03f, "freeze pushed again at %.1f: the new sound is not caught", max);
+    fxparam_defaults();
+    free(in); free(other); free(a); free(b);
+}
+
+/* the cloud 200 ms after a gliding release, against the cloud before it. The
+ * decay over 200 ms alone is 3 dB at 4 s, and the damped highs of white noise
+ * go faster, so only 15 s can stay within 3 dB; at every length the glide must
+ * not lose more than a release in one step does. */
+static float cloud_change(const float *in, const float *out, float max) {
+    double e = 0;
+    for (int i = 2 * SEC(5.5f); i < 2 * SEC(6); i++) { float d = out[i] - (1 - max) * in[i]; e += (double)d * d; }
+    return db_of(rms(out, 6.2f, 6.25f), (float)sqrt(e / (2 * (SEC(6) - SEC(5.5f)))));
+}
+static void wash_glide_release(float max) {
+    int frames = SEC(8);
+    float *in = noise(frames, .25f, 0), *out = buffer(frames);
+    silence(in, SEC(6.2f), frames);                   /* from here on: cloud only */
+    top = max;
+    for (int len = 0; len < 3; len++) {
+        fxparam_defaults();
+        g_fxp[FX_WASH].p[0] = len;
+        render(fx_init, fx_process, (Run){ FX_WASH, FX_WASH, max, 0, 6, 124 }, in, out, frames);
+        float step = cloud_change(in, out, max);
+        render_glide(FX_WASH, let_go_6, in, out, frames);
+        float db = cloud_change(in, out, max);
+        printf("wash release at %.1f, length %d: cloud after 200 ms %+.1f dB gliding, %+.1f dB in one step\n", max, len, db, step);
+        CHECK(db >= step - .1f, "wash gliding release at %.1f, length %d: %+.1f dB, step %+.1f dB", max, len, db, step);
+        if (len == 2) CHECK(fabsf(db) <= 3, "wash gliding release at %.1f, length %d: %+.1f dB", max, len, db);
+    }
+    fxparam_defaults();
+    free(in); free(out);
 }
 
 /* the type changed to ECHO at full stick while the cloud rings or is held.
@@ -684,6 +817,18 @@ int main(void) {
     cloud_is_gone(FX_WASH);
     cloud_is_gone(FX_FREEZE);
     wash_dies_to_zero();
+    for (int k = 1; k <= 2; k++) { freeze_glide_release(1, k); freeze_glide_release(.7f, k); }
+    freeze_level_stays(1);
+    freeze_level_stays(.7f);
+    freeze_catches_once("released", let_go, 1);
+    freeze_catches_once("released to a hover", to_hover, 1);
+    freeze_catches_once("hovering from rest", hover, 1);
+    freeze_catches_once("released, then a rise under 0.1", small_rise, 1);
+    freeze_catches_once("released, then a rise under 0.1", small_rise, .7f);
+    freeze_glide_again(1);
+    freeze_glide_again(.7f);
+    wash_glide_release(1);
+    wash_glide_release(.7f);
     roll_fixed_length(.2f);
     roll_fixed_length(1.0f);
     gate_open_time();

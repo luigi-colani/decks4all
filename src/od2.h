@@ -391,6 +391,7 @@ typedef struct FxSlot {
     uint32_t rng; float n_ic[2];                         /* noise */
     /* WASH-OUT and FREEZE: eight delay lines at the start of eb */
     int    c_len[8], c_pos[8], c_state, c_left; float c_lp[8], c_out, c_in, c_dry;
+    float  c_level, c_floor;      /* FREEZE: highest amount caught, lowest since the release */
     float  since;                 /* seconds since the stick let go */
 } FxSlot;
 void  fx_init(FxSlot *s, int rate);

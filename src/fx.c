@@ -82,13 +82,15 @@ static void sweep_clear(FxSlot *s) {
 
 static int is_cloud(int type) { return type == FX_WASH || type == FX_FREEZE; }
 
-/* empty the network (about 34000 floats, in one go) and put it at rest */
+/* empty the network and put it at rest, in one go: about 34000 floats at
+ * 44.1 kHz, 36400 at 48 kHz */
 static void clear_cloud(FxSlot *s) {
     int total = 0;
     for (int i = 0; i < 8; i++) total += s->c_len[i];
     memset(s->eb, 0, sizeof(float) * (size_t)total);
     memset(s->c_pos, 0, sizeof s->c_pos); memset(s->c_lp, 0, sizeof s->c_lp);
     s->c_state = 0; s->c_left = 0; s->c_out = 0; s->c_in = 0; s->c_dry = 1.f;
+    s->c_level = 0; s->c_floor = 0;
 }
 
 static void reset_state(FxSlot *s, int type) {
@@ -381,23 +383,33 @@ static void run_cloud(FxSlot *s, float *buf, int n, int rate, int freeze) {
         damp = fxparam_num(FX_WASH, 1);
         for (int k = 0; k < 8; k++) g[k] = powf(10.f, -3.f * s->c_len[k] / (len * rate));
         in_to = a * sqrtf(1.f - g[4] * g[4]);          /* as loud at any length */
-        dry_to = 1.f - a; out_to = s->c_out = 1.f;
+        dry_to = 1.f - a;
+        s->c_out = out_to = 1.f;                       /* the cloud itself is not scaled */
         ring_for(s, 1.2f * len);
     } else {
         float under = fxparam_num(FX_FREEZE, 0), fade = fxparam_num(FX_FREEZE, 1);
-        int pushed = a > 0.04f;
-        if (pushed && s->c_state == CL_REST) {
+        /* The amount glides (main.c), so a release is no step: the drone keeps
+         * the highest level of this catch until the amount is below half of
+         * it, and fades from there. Only a clear rise during the fade is a
+         * new push. */
+        if (s->c_state == CL_REST && a > 0.04f) {
             clear_cloud(s);
             s->c_state = CL_CATCH; s->c_left = (int)(0.25f * rate);
-        } else if (pushed && s->c_state == CL_FADE) {  /* 5 ms out, then catch anew */
-            if (s->c_left > rate / 200) s->c_left = rate / 200;
-        } else if (!pushed && (s->c_state == CL_CATCH || s->c_state == CL_HOLD)) {
-            s->c_state = CL_FADE; s->c_left = (int)(fade * rate);
+        } else if (s->c_state == CL_FADE) {
+            if (a < s->c_floor) s->c_floor = a;
+            else if (a >= s->c_floor + 0.1f && s->c_left > rate / 200)
+                s->c_left = rate / 200;                /* 5 ms out, then catch anew */
+        }
+        if (s->c_state == CL_CATCH || s->c_state == CL_HOLD) {
+            if (a > s->c_level) s->c_level = a;
+            if (a < 0.04f || a < 0.5f * s->c_level) {
+                s->c_state = CL_FADE; s->c_left = (int)(fade * rate); s->c_floor = a;
+            }
         }
         for (int k = 0; k < 8; k++) g[k] = 1.f;
         in_to = s->c_state == CL_CATCH ? FREEZE_IN : 0;
-        dry_to = s->c_state == CL_HOLD ? 1.f - a * (1.f - under) : 1.f;
-        out_to = s->c_state == CL_CATCH || s->c_state == CL_HOLD ? a : 0;
+        dry_to = s->c_state == CL_HOLD ? 1.f - s->c_level * (1.f - under) : 1.f;
+        out_to = s->c_state == CL_CATCH || s->c_state == CL_HOLD ? s->c_level : 0;
         if (s->c_state == CL_FADE && s->c_left > 0) fall = s->c_out / s->c_left;
         if (s->amt > 0) ring_for(s, fade + 0.1f);
     }
