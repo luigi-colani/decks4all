@@ -225,7 +225,7 @@ android-tools:
 	sh platform/android/prepare.sh
 android:
 	sh platform/android/package.sh
-checks: host tempo-test lowres-test acache-test track-valid-test cuering-test bt-test audiodev-test sticklight-test fxparam-test record-test
+checks: host tempo-test lowres-test acache-test track-valid-test cuering-test bt-test audiodev-test sticklight-test fxparam-test fx-test record-test
 	sh test/touch.sh
 	sh test/split_deck.sh
 	sh test/player_test.sh
@@ -279,6 +279,14 @@ fxparam-test: build/fxparam_test
 build/fxparam_test: test/fxparam_test.c src/fxparam.c src/fxparam.h
 	mkdir -p build
 	$(CC) $(CFLAGS) -o $@ test/fxparam_test.c src/fxparam.c -lm
+
+.PHONY: fx-test
+fx-test: build/fx_test
+	./build/fx_test
+# no fused multiply-add: equal arithmetic then gives equal bits (same_sound)
+build/fx_test: test/fx_test.c test/fx_reference.inc src/fx.c src/fxparam.c src/fxparam.h src/od2.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -O2 -ffp-contract=off $$(sdl2-config --cflags) -Isrc -o $@ test/fx_test.c src/fx.c src/fxparam.c -lm
 
 .PHONY: bt-test
 bt-test: build/bt_test

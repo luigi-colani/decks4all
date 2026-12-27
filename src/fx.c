@@ -8,6 +8,8 @@
  * keep ringing after the stick springs back (spill-over) and then go quiet.
  *
  * amount 0..1 comes from the stick (already scaled to the stick's real reach).
+ * The adjustable numbers come from the settings table (fxparam.c); the UI may
+ * change them at any time, so each is read once per block.
  * Tempo-based effects follow the deck's effective BPM and beat grid.
  */
 #include "od2.h"
@@ -15,11 +17,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-const char *FX_NAMES[NFX] = { "OFF", "LOW-PASS", "HIGH-PASS", "ECHO", "REVERB", "ROLL", "GATE", "CRUSH", "FLANGER", "NOISE", "WASH-OUT", "FREEZE" };
 const char *FX_SHORT[NFX] = { "OFF", "LPF", "HPF", "ECHO", "VERB", "ROLL", "GATE", "CRUSH", "FLANGE", "NOISE", "WASH", "FREEZE" };
 
 #define ECHO_MAX (48000 * 3)
 #define ROLL_MAX (48000 * 2)
+#define ECHO_TAIL 6.0f        /* seconds echo and reverb ring after the stick */
+#define ECHO_TAIL_MAX 25.0f
 static const int RV_COMB[4] = { 1116, 1188, 1277, 1356 };
 static const int RV_AP[2]   = { 556, 441 };
 #define RV_SPREAD 23
@@ -52,7 +55,14 @@ static inline float frand(uint32_t *r) {
 }
 /* stick depth -> beat division, shared by ROLL and GATE */
 static float division(float a) { return a < 0.35f ? 0.5f : a < 0.6f ? 0.25f : a < 0.85f ? 0.125f : 0.0625f; }
-float fx_division(float a) { return division(a); }
+/* ROLL and GATE can be set to a fixed beat length (0: from the stick) */
+float fx_division_of(int type, float a) {
+    if (type == FX_ROLL || type == FX_GATE) {
+        float beats = fxparam_num(type, 0);
+        if (beats > 0) return beats;
+    }
+    return division(a);
+}
 
 /* zero big buffers a slice per block after a tail dies, so the next use
  * starts clean without a millisecond-long memset in one callback */
@@ -89,8 +99,8 @@ static void run_filter(FxSlot *s, int hp, float *buf, int n, int rate) {
     s->f_cut += (cut - s->f_cut) * 0.3f;
     float fc = s->f_cut, nyq = rate * 0.45f; if (fc > nyq) fc = nyq;
     float g = fast_tanpif(fc / rate);
-    /* two stages: Q 0.54 and Q 1.5 -- Butterworth-ish with a little bite */
-    const float K[2] = { 1.85f, 0.66f };
+    /* two stages: Q 0.54 and, by default, Q 1.5 -- Butterworth-ish with a little bite */
+    const float K[2] = { 1.85f, fxparam_num(hp ? FX_HPF : FX_LPF, 0) };   /* resonance */
     float A1[2], A2[2], A3[2];
     for (int st = 0; st < 2; st++) { A1[st] = 1.f / (1.f + g * (g + K[st])); A2[st] = g * A1[st]; A3[st] = g * A2[st]; }
     float fade0 = s->f_fade, fade1 = a > 0.88f ? 1.f - (a - 0.88f) / 0.12f : 1.f;
@@ -146,7 +156,7 @@ static void run_echo(FxSlot *s, float *buf, int n, double bpm, int rate) {
     float xstep = 1.f / (0.02f * rate);
     /* send comes in over the first part of the push; repeats keep their level */
     float send0 = s->send, send1 = clampf((s->amt - 0.03f) / 0.15f, 0, 1);
-    const float fb = 0.55f;
+    const float fb = fxparam_num(FX_ECHO, 0), out = fxparam_num(FX_ECHO, 1);
     for (int i = 0; i < n; i++) {
         float send = send0 + (send1 - send0) * (i + 1) / n;
         float yl, yr;
@@ -162,15 +172,19 @@ static void run_echo(FxSlot *s, float *buf, int n, double bpm, int rate) {
         s->eb[2 * s->ew] = in + s->elp[1] * fb;                 /* L <- input + R */
         s->eb[2 * s->ew + 1] = s->elp[0] * fb;                  /* R <- L */
         if (++s->ew >= ECHO_MAX) s->ew = 0;
-        buf[2 * i] += yl * 0.75f; buf[2 * i + 1] += yr * 0.75f;
+        buf[2 * i] += yl * out; buf[2 * i + 1] += yr * out;
     }
     s->send = send1;
+    /* more repeats than the default 55 % ring longer than the dispatcher's
+     * ECHO_TAIL: until they are 60 dB down */
+    if (s->amt > 0 && fb > 0.55f)
+        s->tail = clampf(s->ed / rate * 3.f / -log10f(fb), ECHO_TAIL, ECHO_TAIL_MAX);
 }
 
 /* ---- reverb: Freeverb-lite (4 combs, 2 allpasses per side), mono send ----- */
 static void run_reverb(FxSlot *s, float *buf, int n) {
     float send0 = s->send, send1 = s->amt;
-    float fb = 0.80f + 0.06f * s->peak, damp = 0.32f;
+    float fb = fxparam_num(FX_REVERB, 0) + 0.06f * s->peak, damp = fxparam_num(FX_REVERB, 1);
     float *cb[4], *ab[2][2];
     float *p = s->rb;
     for (int i = 0; i < 4; i++) { cb[i] = p; p += s->rc_len[i]; }
@@ -209,7 +223,7 @@ static void run_roll(FxSlot *s, float *buf, int n, double bpm, double phase0, in
     float a = s->amt;
     double b = bpm > 0 ? bpm : 120.0;
     double bpf = b / 60.0 / rate;                     /* beats per output frame */
-    float div = division(a);
+    float div = fx_division_of(FX_ROLL, a);
     int len = (int)(div * 60.0 / b * rate); if (len < 64) len = 64; if (len > ROLL_MAX) len = ROLL_MAX;
     if (a < 0.04f) { if (s->r_state == 3) s->r_xf = 1; s->r_state = 0; }
     else if (s->r_state == 0) { s->r_state = 1; s->r_div = div; s->r_slot = -1e18; }
@@ -249,13 +263,14 @@ static void run_roll(FxSlot *s, float *buf, int n, double bpm, double phase0, in
 
 /* ---- gate: tempo-synced chop, depth grows with the stick ------------------- */
 static void run_gate(FxSlot *s, float *buf, int n, double bpm, double phase0, int rate) {
-    float a = s->amt, div = division(a), depth = clampf(a * 1.6f, 0, 1);
+    float a = s->amt, div = fx_division_of(FX_GATE, a), depth = clampf(a * 1.6f, 0, 1);
+    float open_time = fxparam_num(FX_GATE, 1);         /* share of each step */
     double b = bpm > 0 ? bpm : 120.0, bpf = b / 60.0 / rate;
     double ph = phase0 > -1e8 ? phase0 : s->g_ph;
     double x = ph / div; x -= floor(x);
     double inc = bpf / div;
     for (int i = 0; i < n; i++) {
-        float open = x < 0.5 ? 1.f : 0.f;
+        float open = x < open_time ? 1.f : 0.f;
         s->g_env += (open - s->g_env) * 0.08f;
         float gn = 1.f - depth * (1.f - s->g_env);
         buf[2 * i] *= gn; buf[2 * i + 1] *= gn;
@@ -269,13 +284,14 @@ static void run_crush(FxSlot *s, float *buf, int n) {
     float a = s->amt;
     float wet = clampf(a * 8, 0, 1);
     float q = fast_exp2f(15.f - 12.f * a), iq = 1.f / q;
-    float hold = 1.f + 22.f * a * a;
+    int type = (int)fxparam_num(FX_CRUSH, 0);           /* 0 both, 1 bits, 2 rate */
+    float hold = type == 1 ? 1.f : 1.f + 22.f * a * a;
     for (int i = 0; i < n; i++) {
         s->c_ph += 1.f;
         if (s->c_ph >= hold) {
             s->c_ph -= hold;
-            s->c_hold[0] = roundf(buf[2 * i] * q) * iq;
-            s->c_hold[1] = roundf(buf[2 * i + 1] * q) * iq;
+            for (int c = 0; c < 2; c++)
+                s->c_hold[c] = type == 2 ? buf[2 * i + c] : roundf(buf[2 * i + c] * q) * iq;
         }
         buf[2 * i] += (s->c_hold[0] - buf[2 * i]) * wet;
         buf[2 * i + 1] += (s->c_hold[1] - buf[2 * i + 1]) * wet;
@@ -286,8 +302,8 @@ static void run_crush(FxSlot *s, float *buf, int n) {
 static void run_flanger(FxSlot *s, float *buf, int n, double bpm, int rate) {
     float a = s->amt;
     double b = bpm > 0 ? bpm : 120.0;
-    double inc = (b / 60.0) / 8.0 / rate;              /* one sweep per 8 beats */
-    float mix = clampf(a * 2, 0, 1) * 0.5f, fb = 0.25f + 0.5f * a;
+    double inc = (b / 60.0) / fxparam_num(FX_FLANGER, 0) / rate;   /* beats per sweep */
+    float mix = clampf(a * 2, 0, 1) * 0.5f, fb = (0.25f + 0.5f * a) * fxparam_num(FX_FLANGER, 1);
     float l0 = fast_sin_full((float)s->lfo), l1 = fast_sin_full((float)(s->lfo + inc * n));
     for (int i = 0; i < n; i++) {
         float lf = l0 + (l1 - l0) * i / n;
@@ -311,7 +327,7 @@ static void run_noise(FxSlot *s, float *buf, int n, int rate) {
     float fc = 400.f * fast_powf(4.90689f, a), nyq = rate * 0.45f; if (fc > nyq) fc = nyq;
     float g = fast_tanpif(fc / rate), k = 1.2f;
     float a1 = 1.f / (1.f + g * (g + k)), a2 = g * a1, a3 = g * a2;
-    float lvl = 0.22f * a;
+    float lvl = 0.22f * a * fxparam_num(FX_NOISE, 0);  /* loudness */
     for (int i = 0; i < n; i++) {
         float v0 = frand(&s->rng);
         float v3 = v0 - s->n_ic[1];
@@ -340,7 +356,7 @@ void fx_process(FxSlot *s, int type, float target, float *buf, int n, double bpm
     if (s->amt > 0) {
         s->clear_pos = -1;
         if (s->amt > s->peak) s->peak = s->amt;
-        s->tail = spill ? 6.0f : 0.05f;
+        s->tail = spill ? ECHO_TAIL : 0.05f;
     } else {
         if (s->tail <= 0 && s->r_xf <= 0 && s->f_fade >= 1.f) {
             if (spill && s->peak > 0) { s->peak = 0; if (type == FX_ECHO) { s->clear_pos = 0; s->e_div = 0; } }

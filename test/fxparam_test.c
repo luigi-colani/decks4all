@@ -163,12 +163,17 @@ int main(void) {
     value(FX_ECHO, fxparam_rows(FX_ECHO) - 1, a, sizeof a); assert(a[0]);
     fxparam_defaults();
 
-    /* save to a file, change everything, load the file line by line: g_fxp is back */
+    /* save to a file, change everything, load the file line by line: g_fxp is back.
+     * One step each: a row with three choices would be back after three. */
     for (t = 1; t < NFX; t++) {
         int u = t;
-        for (int r = 1; r < fxparam_rows(t) - 1; r++)
-            for (int k = 0; k < 3; k++) fxparam_row_change(&u, r, +1);
-        g_fxp[t].max = 45;
+        for (int r = 1; r < fxparam_rows(t) - 1; r++) {
+            value(t, r, a, sizeof a);      /* at its default */
+            if (r == 2) g_fxp[t].max = 45;
+            else fxparam_row_change(&u, r, +1);
+            value(t, r, b, sizeof b);
+            assert(strcmp(a, b));
+        }
     }
     FxParam snap[NFX];
     memcpy(snap, g_fxp, sizeof snap);
@@ -192,6 +197,51 @@ int main(void) {
     assert(loaded > 0);
     assert(!memcmp(snap, g_fxp, sizeof snap));
     fxparam_defaults();
+
+    /* an index out of range, loaded for every own row, gives the default */
+    FxParam def[NFX];
+    memcpy(def, g_fxp, sizeof def);
+    f = tmpfile();
+    assert(f);
+    fxparam_save(f);
+    rewind(f);
+    int own = 0;
+    while (fgets(line, sizeof line, f)) {
+        char key[64];
+        int v;
+        if (sscanf(line, "%63[^ =] = %d", key, &v) != 2) continue;
+        size_t len = strlen(key);
+        if (strcmp(key + len - 2, "_1") && strcmp(key + len - 2, "_2")) continue;
+        const int bad[] = { -1, 99 };
+        for (int k = 0; k < 2; k++) {
+            for (t = 1; t < NFX; t++) {        /* away from the defaults first */
+                int u = t;
+                for (int r = 3; r < fxparam_rows(t) - 1; r++) fxparam_row_change(&u, r, +1);
+            }
+            FxParam before[NFX];
+            memcpy(before, g_fxp, sizeof before);
+            assert(fxparam_load(key, bad[k]));
+            int changed = 0;
+            for (t = 1; t < NFX; t++)
+                for (int j = 0; j < 2; j++)
+                    if (g_fxp[t].p[j] != before[t].p[j]) {
+                        assert(g_fxp[t].p[j] == def[t].p[j]);
+                        changed++;
+                    }
+            assert(changed == 1);
+            fxparam_defaults();
+        }
+        own++;
+    }
+    fclose(f);
+    assert(own == 17);
+
+    /* one list of effect names, also the text of row 0 */
+    for (t = 1; t < NFX; t++) {
+        value(t, 0, a, sizeof a);
+        assert(!strcmp(a, FX_NAMES[t]));
+    }
+    assert(!strcmp(FX_NAMES[FX_OFF], "OFF"));
 
     printf("fxparam_test: passed\n");
     return 0;

@@ -18,6 +18,7 @@ enum { FXC_LINEAR, FXC_SOFT, FXC_HARD, FXC_SWITCH, NFXCURVE };
 
 typedef struct { int curve, max, p[2]; } FxParam;   /* max in %, p: index into the row's choices */
 extern FxParam g_fxp[NFX];
+extern const char *FX_NAMES[NFX];                   /* the effects' full names */
 
 void  fxparam_defaults(void);
 void  fxparam_reset(int type);

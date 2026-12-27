@@ -68,7 +68,7 @@ static const Own *const OWN[NFX][2] = {
     [FX_FREEZE] = { &R_FTRK, &R_FFADE },
 };
 
-static const char *const NAME[NFX] = {
+const char *FX_NAMES[NFX] = {
     "OFF", "LOW-PASS", "HIGH-PASS", "ECHO", "REVERB", "ROLL", "GATE", "CRUSH", "FLANGER", "NOISE",
     "WASH-OUT", "FREEZE" };
 static const char *const KEY[NFX] = {
@@ -138,7 +138,7 @@ void fxparam_row_value(int type, int row, char *b, size_t n) {
     type = ok(type);
     const FxParam *p = &g_fxp[type];
     int own = nown(type);
-    if (row == 0) snprintf(b, n, "%s", NAME[type]);
+    if (row == 0) snprintf(b, n, "%s", FX_NAMES[type]);
     else if (row == 1) snprintf(b, n, "%s", CURVE_TXT[p->curve >= 0 && p->curve < NFXCURVE ? p->curve : FXC_LINEAR]);
     else if (row == 2) snprintf(b, n, "%d %%", p->max);
     else if (row >= 3 && row < 3 + own) {

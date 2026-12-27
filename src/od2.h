@@ -374,7 +374,7 @@ typedef struct {
 } Wsola;
 
 /* ---- stick FX (fx.c) ---------------------------------------------------- */
-extern const char *FX_NAMES[NFX], *FX_SHORT[NFX];
+extern const char *FX_SHORT[NFX];          /* FX_NAMES: fxparam.h */
 #define FL_MAX 1024
 typedef struct FxSlot {
     int    type;                  /* effect the state belongs to */
@@ -393,7 +393,7 @@ typedef struct FxSlot {
 void  fx_init(FxSlot *s, int rate);
 void  fx_process(FxSlot *s, int type, float amount, float *buf, int n, double bpm, double phase0, int rate);
 float fx_filter_hz(int type, float amount);
-float fx_division(float amount);
+float fx_division_of(int type, float amount);   /* beat length of ROLL, GATE, ECHO */
 
 /* ---- decks & mixer (engine.c) ------------------------------------------ */
 #define NHOTCUES 8
