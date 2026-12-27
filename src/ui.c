@@ -3659,10 +3659,7 @@ static void draw_settings_page(void) {
     if (g_ui.sub == 5) { draw_stems_page(); return; }
     if (g_ui.sub == SUB_FX) {
         int t = g_ui.fx_page;
-        const char *info[2] = { "Maximum strength: what a full push gives. The whole travel of the stick stays in use." };
-        info[1] = t == FX_LPF || t == FX_HPF ? "At 85 % or less the filter never mutes the deck."
-                : t == FX_ECHO || t == FX_ROLL || t == FX_GATE ? "The push picks the beat: 1/4 from 35 %, 1/8 from 60 %, 1/16 from 85 %."
-                : t == FX_FREEZE ? "Catches the first quarter of a second after the push, then holds it." : NULL;
+        const char *info[2] = { "Maximum strength: what a full push gives. The whole travel of the stick stays in use.", fxparam_help(t) };
         draw_rows_page("EFFECT SETTINGS", fxparam_rows(t), fx_page_row_name, fx_page_row_value, info, info[1] ? 2 : 1); return;
     }
     if (g_ui.sub == SUB_CLOCK) {

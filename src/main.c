@@ -1801,10 +1801,7 @@ static void continuous(float dt) {
                     else if (g_ui.sub == 4) gain_row_change(g_ui.sub_sel, b == B_LEFT ? -1 : 1);
                     else if (g_ui.sub == SUB_CLOCK && g_ui.sub_sel >= CLK_YEAR && g_ui.sub_sel <= CLK_MINUTE) clock_row_change(g_ui.sub_sel, b == B_LEFT ? -1 : 1);
                     else if (g_ui.sub == 9 && g_ui.sub_sel <= 1) acache_row_change(g_ui.sub_sel, b == B_LEFT ? -1 : 1);
-                    else if (g_ui.sub == SUB_FX) {             /* the maximum and the percentages */
-                        char v[32]; fx_page_row_value(g_ui.sub_sel, v, sizeof v);
-                        if (strchr(v, '%')) fx_page_row_change(g_ui.sub_sel, b == B_LEFT ? -1 : 1);
-                    }
+                    else if (g_ui.sub == SUB_FX && fxparam_row_repeats(g_ui.fx_page, g_ui.sub_sel)) fx_page_row_change(g_ui.sub_sel, b == B_LEFT ? -1 : 1);
                 }
             }
     } else if (g_ui.settings) {

@@ -175,6 +175,31 @@ void fxparam_row_change(int *type, int row, int dir) {
     }
 }
 
+/* the maximum and the percentage lists longer than three choices */
+int fxparam_row_repeats(int type, int row) {
+    type = ok(type);
+    if (row == 2) return 1;
+    if (row < 3 || row >= 3 + nown(type)) return 0;
+    const Own *r = OWN[type][row - 3];
+    return r->pct_step && r->n > 3;
+}
+
+int fxparam_row_is_reset(int type, int row) { return row == fxparam_rows(type) - 1; }
+
+const char *fxparam_help(int type) {
+    type = ok(type);
+    int fixed = (type == FX_ROLL || type == FX_GATE) && fxparam_num(type, 0) > 0;   /* Beat length */
+    switch (type) {
+    case FX_LPF: case FX_HPF: return "With a maximum of 85 % or less the filter never mutes the deck.";
+    case FX_ECHO: case FX_ROLL: case FX_GATE:
+        if (!fixed) return "The strength picks the beat: 1/2, then 1/4 from 35 %, 1/8 from 60 %, 1/16 from 85 %.";
+        return type == FX_ROLL ? "The beat length is fixed: the push only switches the roll on."
+                               : "The beat length is fixed: the push sets how deep the gate cuts.";
+    case FX_FREEZE: return "Catches the first quarter of a second after the push, then holds it.";
+    default: return NULL;
+    }
+}
+
 float fxparam_num(int type, int i) {
     type = ok(type);
     if (i < 0 || i > 1 || !OWN[type][i]) return 0;

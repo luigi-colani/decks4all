@@ -243,6 +243,39 @@ int main(void) {
     }
     assert(!strcmp(FX_NAMES[FX_OFF], "OFF"));
 
+    /* held LEFT / RIGHT repeats on the maximum and the longer percentage lists:
+     * not on Effect, curve, choice rows, Open time / Track underneath, Reset */
+    fxparam_defaults();
+    for (t = 1; t < NFX; t++)
+        for (int r = 0; r < fxparam_rows(t); r++) {
+            int want = r == 2 || (t == FX_ECHO && (r == 3 || r == 4)) || (t == FX_NOISE && r == 3);
+            assert(fxparam_row_repeats(t, r) == want);
+        }
+    assert(!fxparam_row_repeats(FX_ECHO, -1) && !fxparam_row_repeats(FX_ECHO, 99));
+
+    /* the last row of each effect is Reset */
+    for (t = 1; t < NFX; t++)
+        for (int r = 0; r < fxparam_rows(t); r++)
+            assert(fxparam_row_is_reset(t, r) == (r == fxparam_rows(t) - 1));
+
+    /* the second line under the page: follows the effect and its Beat length */
+#define HELP(type, text) assert(fxparam_help(type) && !strcmp(fxparam_help(type), text))
+    const char *picks = "The strength picks the beat: 1/2, then 1/4 from 35 %, 1/8 from 60 %, 1/16 from 85 %.";
+    const char *filter = "With a maximum of 85 % or less the filter never mutes the deck.";
+    fxparam_defaults();
+    HELP(FX_ECHO, picks); HELP(FX_ROLL, picks); HELP(FX_GATE, picks);
+    HELP(FX_LPF, filter); HELP(FX_HPF, filter);
+    HELP(FX_FREEZE, "Catches the first quarter of a second after the push, then holds it.");
+    for (int i = 1; i < 5; i++) {
+        g_fxp[FX_ROLL].p[0] = g_fxp[FX_GATE].p[0] = i;
+        HELP(FX_ROLL, "The beat length is fixed: the push only switches the roll on.");
+        HELP(FX_GATE, "The beat length is fixed: the push sets how deep the gate cuts.");
+        HELP(FX_ECHO, picks);
+    }
+    assert(!fxparam_help(FX_OFF) && !fxparam_help(FX_REVERB) && !fxparam_help(FX_CRUSH) &&
+           !fxparam_help(FX_FLANGER) && !fxparam_help(FX_NOISE) && !fxparam_help(FX_WASH));
+    fxparam_defaults();
+
     printf("fxparam_test: passed\n");
     return 0;
 }

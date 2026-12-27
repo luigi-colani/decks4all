@@ -327,8 +327,8 @@ void settings_change(int i, int dir) {
 const char *fx_page_row_name(int i) { return fxparam_row_name(g_ui.fx_page, i); }
 void fx_page_row_value(int i, char *b, size_t n) { fxparam_row_value(g_ui.fx_page, i, b, n); }
 void fx_page_row_change(int i, int dir) {
-    if (i != fxparam_rows(g_ui.fx_page) - 1) fxparam_row_change(&g_ui.fx_page, i, dir);
-    else if (dir > 0) fxparam_reset(g_ui.fx_page);       /* the last row: Reset this effect */
+    if (!fxparam_row_is_reset(g_ui.fx_page, i)) fxparam_row_change(&g_ui.fx_page, i, dir);
+    else if (dir > 0) fxparam_reset(g_ui.fx_page);       /* Reset this effect */
 }
 
 /* Settings > Stick lights (sticklight.h): keys and rows in SLS_* order */
