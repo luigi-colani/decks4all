@@ -611,9 +611,14 @@ action rows. The rows, choices and defaults are listed in
   at a full push only the cloud is left. Letting go brings the track back and
   the cloud rings out.
 - **FREEZE:** catches the first quarter of a second after the push and holds
-  it as a drone while the push or the lock lasts. Easing the stick back does
-  not lower the drone; it fades out once the push falls below 40 %.
-- **Echo:** with Repeats above the default 55 % it rings out longer than the
+  it as a drone while the push or the lock lasts. With SWITCH, its default, it
+  starts at the switch point and lets go when the push falls below 40 %; with
+  the other curves it starts right at the start of the push and lets go below
+  half of the highest strength it reached. Easing the stick back less than
+  that does not lower the drone.
+- **FX lock:** a locked effect follows changes of its curve and maximum.
+- **Tuning by ear:** on the Effect settings page a held stick keeps sounding.
+- **Echo:** with Repeats above the default 55 % it can ring out longer than the
   usual 6 s, at most 25 s.
 - **Linked devices:** the curve and the maximum come from the controller that
   is pushed, the sound settings from the device that plays. An older version
@@ -621,8 +626,13 @@ action rows. The rows, choices and defaults are listed in
   directions.
 - **Measured on the R36 Ultra** (effect code alone): WASH-OUT and FREEZE 1.6 %
   of one core each, the other effects 0.1 to 0.6 %.
-- **Not tested yet:** judged by ear, tried by hand on the R36 Ultra, touch on
-  the Effect settings page, tried with linked devices.
+- **Measured on the R36 Ultra** (whole app, headless, two decks playing with
+  key lock, share of one core): 7 % without effects and 14 % with ECHO and
+  REVERB locked on both decks, both the same as the version before; 24 % with
+  WASH-OUT and FREEZE locked on both decks. No dropouts.
+- **Still to do:** judging the effects by ear, trying it by hand on the R36
+  Ultra, trying touch on the Effect settings page, trying it with linked
+  devices.
 - **Tests:** `test/fxparam_test.c` (the rows, choices, defaults and saving),
   `test/fx_test.c` (the same sound as before, every setting audible, WASH-OUT
   and FREEZE), `test/stick_curve.sh` (curve, maximum and dead zone from the
@@ -1078,8 +1088,10 @@ The OTG port takes a USB hub, so several devices can be connected at once.
   - beat-synced echo and roll
   - reverb, gate, crush, flanger, noise
   - wash-out and freeze
-  - eleven effects in all; settings under Settings > CONTROLS (an Effect
-    settings page per effect, stick curves, maximum strength, dead zone)
+
+  There are eleven effects in all. Their settings are under Settings >
+  CONTROLS: an Effect settings page per effect, stick curves, maximum strength
+  and dead zone.
 - **3-band isolator EQ per deck**, for DJ controllers:
   - Linkwitz-Riley crossovers at 250 Hz and 2.5 kHz
   - full kill, up to +6 dB, no clicks

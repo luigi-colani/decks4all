@@ -414,7 +414,8 @@ Push a deck's stick first, then press SELECT:
   **DN LOCK**). The two directions are independent: with the down FX locked
   the stick still plays the up FX, and the other way round -- you can lock
   both. To unlock one, push the stick that way again and press SELECT. A push
-  that gives no effect does not lock.
+  that gives no effect does not lock. A locked effect follows changes of its
+  stick curve and maximum strength.
 - **Backspin** -- stick at least 75 % left or right + SELECT: the deck spins
   backwards like a flicked record, slows down and stops (about 1.4 s); press
   PLAY to start it again.
@@ -505,18 +506,22 @@ Your 1.1 skin carries over: SKY GLASS is now FRUTIGER AERO · SKY and DESKTOP
   cloud rings out.
 - **FREEZE** catches the first quarter of a second after the push and holds it
   as a steady drone while the push or the lock lasts. New sound no longer
-  enters it. Easing the stick back does not lower the drone; it fades out
-  (Fade-out) once the push falls below 40 %.
+  enters it. With SWITCH, its default, it starts at the switch point and lets
+  go when the push falls below 40 %; with the other curves it starts right at
+  the start of the push and lets go below half of the highest strength it
+  reached. Easing the stick back less than that does not lower the drone;
+  letting go fades it out (Fade-out).
 - **OFF** that direction does nothing.
 
 #### Effect settings (Settings > CONTROLS)
 **Effect settings** (its value shows OPEN) opens a page for one effect at a time. The first row
 chooses the effect (it never goes to OFF); the rows below belong to it. Last
 is **Reset this effect** (press A). Changes are heard at once, so a held or
-locked effect can be adjusted by ear. A line under the rows explains the
-effect: with a maximum of 85 % or less a filter never mutes the deck, and ECHO,
-ROLL and GATE pick the beat division from the strength (1/2, then 1/4 from
-35 %, 1/8 from 60 %, 1/16 from 85 %).
+locked effect can be adjusted by ear (a held stick keeps sounding on this
+page). LOW-PASS, HIGH-PASS, ECHO, ROLL, GATE and FREEZE have a line under the
+rows that explains them: with a maximum of 85 % or less a filter never mutes
+the deck, and ECHO, ROLL and GATE pick the beat division from the strength
+(1/2, then 1/4 from 35 %, 1/8 from 60 %, 1/16 from 85 %).
 
 Rows on every effect:
 
@@ -558,7 +563,7 @@ Rows of each effect:
 | FREEZE | Fade-out | 0.2 s, 1 s, 4 s | 1 s |
 
 With the settings untouched the nine older effects sound exactly as before.
-Echo with Repeats above 55 % rings out longer than the usual 6 s, at most 25 s.
+Echo with Repeats above 55 % can ring out longer than the usual 6 s, at most 25 s.
 
 **Stick dead zone** (below the four stick action rows) is 5 % to 30 % in steps
 of 1, 14 % by default, for both sticks. Until it is changed, `OD2_DEADZONE` in
