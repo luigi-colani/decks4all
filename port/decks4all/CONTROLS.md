@@ -325,8 +325,10 @@ pushed fully it fast-searches through the track.
 
 Stick FX: pushing a stick up plays that deck's UP effect, down its DOWN
 effect; the push depth is the amount. Defaults: up = HIGH-PASS, down =
-LOW-PASS, and both filters go all the way to silence at full push. The stick's
-real reach is learned, so a full push is always full effect.
+LOW-PASS, and both filters go all the way to silence at full push (with the
+default maximum of 100 %). The stick's real reach is learned, so a full push
+gives the maximum strength. The effects, their stick curves and maximum
+strength are set in Settings > CONTROLS; see Stick FX below.
 
 Waveforms are drawn at each deck's tempo: with two synced decks the beat
 lines match across the whole screen, not only under the playhead.
@@ -411,7 +413,8 @@ Push a deck's stick first, then press SELECT:
   that amount after you let go of the stick (the deck shows **UP LOCK** or
   **DN LOCK**). The two directions are independent: with the down FX locked
   the stick still plays the up FX, and the other way round -- you can lock
-  both. To unlock one, push the stick that way again and press SELECT.
+  both. To unlock one, push the stick that way again and press SELECT. A push
+  that gives no effect does not lock.
 - **Backspin** -- stick at least 75 % left or right + SELECT: the deck spins
   backwards like a flicked record, slows down and stops (about 1.4 s); press
   PLAY to start it again.
@@ -449,6 +452,7 @@ HPF lock frequency (300–1500 Hz, default 600), master gain (manual, -12 to
 +6 dB), key lock on new decks, pitch range (±6 / ±10 / ±16 / WIDE ±100 %),
 quantize, DSP/FPS readout, default waveform zoom, crossfader curve, and the
 four stick FX: **Deck A stick UP / DOWN, Deck B stick UP / DOWN**,
+**Effect settings** (see Stick FX), **Stick dead zone**,
 **Play button quantization**, **Gain & loudness** (a page of its own, see
 below), **Played-track marks** (RIGHT clears them), **Key shown**, **BPM range
 for this folder** (AUTO, or one octave from 60 - 120 up to 130 - 260 BPM:
@@ -496,7 +500,73 @@ Your 1.1 skin carries over: SKY GLASS is now FRUTIGER AERO · SKY and DESKTOP
 - **CRUSH** bit depth and sample-rate reduction.
 - **FLANGER** slow sweep over 8 beats.
 - **NOISE** a white-noise riser laid over the track.
+- **WASH-OUT** the push fades the track out while a long reverb takes over; at
+  a full push only the cloud is left. Letting go brings the track back and the
+  cloud rings out.
+- **FREEZE** catches the first quarter of a second after the push and holds it
+  as a steady drone while the push or the lock lasts. New sound no longer
+  enters it. Easing the stick back does not lower the drone; it fades out
+  (Fade-out) once the push falls below 40 %.
 - **OFF** that direction does nothing.
+
+#### Effect settings (Settings > CONTROLS)
+**Effect settings** (its value shows OPEN) opens a page for one effect at a time. The first row
+chooses the effect (it never goes to OFF); the rows below belong to it. Last
+is **Reset this effect** (press A). Changes are heard at once, so a held or
+locked effect can be adjusted by ear. A line under the rows explains the
+effect: with a maximum of 85 % or less a filter never mutes the deck, and ECHO,
+ROLL and GATE pick the beat division from the strength (1/2, then 1/4 from
+35 %, 1/8 from 60 %, 1/16 from 85 %).
+
+Rows on every effect:
+
+| Row | Choices | Default |
+|--|--|--|
+| Stick curve | LINEAR, SOFT, HARD, SWITCH | LINEAR (FREEZE: SWITCH) |
+| Maximum strength | 10 % to 100 %, steps of 5 | 100 % |
+
+- **LINEAR** is the push as it is. **SOFT** is the push squared, so small
+  pushes give little. **HARD** is 1 - (1 - push) squared, so small pushes give
+  a lot. **SWITCH** is on above 50 % of the push and off below 40 %, so it does
+  not flutter in between.
+- **Maximum strength** scales the whole travel: at 70 % a full push gives 70 %
+  and half a push 35 % (LINEAR). The effect does not stop part of the way
+  through the push. It applies to both decks and both directions.
+- The order is: dead zone, learned reach, stick curve, maximum strength.
+- A MIDI FX knob follows the maximum strength of its effect, not the stick
+  curve.
+
+Rows of each effect:
+
+| Effect | Row | Choices | Default |
+|--|--|--|--|
+| LOW-PASS, HIGH-PASS | Resonance | SOFT, NORMAL, SHARP | NORMAL |
+| ECHO | Repeats | 20 % to 85 %, steps of 5 | 55 % |
+| ECHO | Loudness | 25 % to 100 %, steps of 5 | 75 % |
+| REVERB | Length | SHORT, NORMAL, LONG | NORMAL |
+| REVERB | Brightness | DARK, NORMAL, BRIGHT | NORMAL |
+| ROLL | Beat length | FROM THE STICK, 1/2 BEAT, 1/4 BEAT, 1/8 BEAT, 1/16 BEAT | FROM THE STICK |
+| GATE | Beat length | as ROLL | FROM THE STICK |
+| GATE | Open time | 25 %, 50 %, 75 % | 50 % |
+| CRUSH | Type | BOTH, BITS ONLY, SAMPLE RATE ONLY | BOTH |
+| FLANGER | Sweep | 2 BEATS, 4 BEATS, 8 BEATS, 16 BEATS | 8 BEATS |
+| FLANGER | Feedback | LOW, NORMAL, HIGH | NORMAL |
+| NOISE | Loudness | 25 % to 200 %, steps of 25 | 100 % |
+| WASH-OUT | Length | 4 s, 8 s, 15 s | 8 s |
+| WASH-OUT | Brightness | DARK, NORMAL, BRIGHT | NORMAL |
+| FREEZE | Track underneath | 0 %, 50 %, 100 % | 0 % |
+| FREEZE | Fade-out | 0.2 s, 1 s, 4 s | 1 s |
+
+With the settings untouched the nine older effects sound exactly as before.
+Echo with Repeats above 55 % rings out longer than the usual 6 s, at most 25 s.
+
+**Stick dead zone** (below the four stick action rows) is 5 % to 30 % in steps
+of 1, 14 % by default, for both sticks. Until it is changed, `OD2_DEADZONE` in
+`pad.conf` sets it.
+
+With two linked devices, the curve and the maximum come from the controller
+that is pushed; the sound settings come from the device that plays. A version
+before WASH-OUT and FREEZE ignores those two choices.
 
 ### Crossfader curves
 - **SMOOTH** equal power: constant loudness all the way across (default).
@@ -571,7 +641,8 @@ Extra functions with no button by default: beat jump -16, headphone cue per
 deck, EQ HI / MID / LOW kill and EQ reset per deck. MIDI-only: crossfader,
 channel volumes, 3-band EQ knobs, stem levels (one fader per stem and deck), stick-FX amount (centre = off), tempo
 faders, headphone mix and level. Pads and keys send notes, knobs and
-faders send CCs; a CC can also work as a button (pressed above half).
+faders send CCs; a CC can also work as a button (pressed above half). A
+stick-FX knob follows the maximum strength of its effect, not its stick curve.
 Fixed so you can never lock yourself out: SELECT and START are the layer
 keys, SELECT + START quits, and BROWSE always keeps a pad button. A
 `mapping.conf` from 1.1 gets the START stem layer added where those buttons

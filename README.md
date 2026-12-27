@@ -21,7 +21,9 @@ A single- or double-deck DJ player written in C11 on SDL2.
 > lights** ([#35](https://github.com/kimschultzdev/decks4all/pull/35)) are
 > proposed upstream too. In this fork only: **recording the set** to WAV,
 > FLAC or MP3, **USB sticks and a Samba share** as music folders, a limit for
-> the background analysis, and the system time in the settings. See
+> the background analysis, the system time in the settings, and **stick
+> effect settings** (an Effect settings page, four stick curves, a maximum
+> strength, a stick dead zone) with the new WASH-OUT and FREEZE effects. See
 > [Specific features of this fork](#specific-features-of-this-fork).
 >
 > Upstream's additions from 1.5.6 to 1.6.2 (FN layer hot cues, the shared
@@ -104,6 +106,8 @@ reported on this fork's issue tracker.
   headphone cue (proposed upstream, [#34](https://github.com/kimschultzdev/decks4all/pull/34))
 - [Stick lights](#stick-lights): the LED rings of the R36 Ultra show what the
   decks do (proposed upstream, [#35](https://github.com/kimschultzdev/decks4all/pull/35))
+- [Stick effects](#stick-effects): settings for each stick effect, a response
+  curve and a maximum strength, and the WASH-OUT and FREEZE effects
 - [Recording the set](#recording-the-set) to WAV, FLAC or MP3
 - [USB sticks and a Samba share](#usb-sticks-and-a-samba-share): sticks that
   can be pulled out when idle, a network folder, read-only
@@ -588,6 +592,43 @@ Stick lights
   plays, restore at the end and on switching off, a read-only file);
   `OD2_LED_DIR` stands in for `/sys/class/leds/joyled`.
 
+### Stick effects
+
+Settings > CONTROLS has **Effect settings**, a page with the rows of each
+stick effect (`src/fxparam.c`), and **Stick dead zone** below the four stick
+action rows. The rows, choices and defaults are listed in
+[CONTROLS.md](port/decks4all/CONTROLS.md#stick-fx-all-light-on-the-cpu).
+
+- **Stick curve:** LINEAR, SOFT (x squared), HARD (1 - (1 - x) squared) or
+  SWITCH (on above 50 % of the push, off below 40 %). FREEZE starts on SWITCH.
+- **Maximum strength:** 10 to 100 % in steps of 5. A full push gives that
+  much of the effect; the whole travel of the stick stays in use.
+- **Dead zone:** 5 to 30 %, default 14 %, for both sticks. Until the row is
+  changed, `OD2_DEADZONE` in `pad.conf` sets it.
+- **Defaults:** with the settings untouched, the nine older effects sound
+  exactly as before (compared sample for sample with the old code).
+- **WASH-OUT:** the push fades the track out while a long reverb takes over;
+  at a full push only the cloud is left. Letting go brings the track back and
+  the cloud rings out.
+- **FREEZE:** catches the first quarter of a second after the push and holds
+  it as a drone while the push or the lock lasts. Easing the stick back does
+  not lower the drone; it fades out once the push falls below 40 %.
+- **Echo:** with Repeats above the default 55 % it rings out longer than the
+  usual 6 s, at most 25 s.
+- **Linked devices:** the curve and the maximum come from the controller that
+  is pushed, the sound settings from the device that plays. An older version
+  ignores WASH-OUT and FREEZE. The settings apply to both decks and both
+  directions.
+- **Measured on the R36 Ultra** (effect code alone): WASH-OUT and FREEZE 1.6 %
+  of one core each, the other effects 0.1 to 0.6 %.
+- **Not tested yet:** judged by ear, tried by hand on the R36 Ultra, touch on
+  the Effect settings page, tried with linked devices.
+- **Tests:** `test/fxparam_test.c` (the rows, choices, defaults and saving),
+  `test/fx_test.c` (the same sound as before, every setting audible, WASH-OUT
+  and FREEZE), `test/stick_curve.sh` (curve, maximum and dead zone from the
+  stick to the effect), `test/fx_page.sh` (the Effect settings page and the
+  dead zone row, read back from `settings.conf`).
+
 ### Recording the set
 
 Settings > AUDIO OUTPUTS records the master output, after the limiter and
@@ -1036,6 +1077,9 @@ The OTG port takes a USB hub, so several devices can be connected at once.
   - low-pass and high-pass (both go all the way to silence)
   - beat-synced echo and roll
   - reverb, gate, crush, flanger, noise
+  - wash-out and freeze
+  - eleven effects in all; settings under Settings > CONTROLS (an Effect
+    settings page per effect, stick curves, maximum strength, dead zone)
 - **3-band isolator EQ per deck**, for DJ controllers:
   - Linkwitz-Riley crossovers at 250 Hz and 2.5 kHz
   - full kill, up to +6 dB, no clicks

@@ -37,7 +37,8 @@ working. Please use it for new internal names too.
 | `src/main.c` | `main()`, command line, pad/keyboard/gamepad input, button repeat, the frame loop and idle logic, `screen_pick()`, the offline test mode (`run_test`, `run_cmd`) |
 | `src/plat.c`, `src/plat.h` | everything per operating system: folders, safe file replace, thread priority, desktop/handheld mode, MIDI backends, the handheld FN key |
 | `src/engine.c` | the audio engine: SDL audio callback, decks, sync PLL, quantized play, key lock (WSOLA, NEON on ARM), 3-band EQ, filters, crossfader, headphone cue, output routing |
-| `src/fx.c` | the stick FX (filters, echo, roll, reverb, gate, crush, flanger, noise) |
+| `src/fx.c` | the stick FX (filters, echo, roll, reverb, gate, crush, flanger, noise, wash-out, freeze) |
+| `src/fxparam.c`, `src/fxparam.h` | stick effect settings: the rows, choices and defaults of Settings > CONTROLS > Effect settings, stick curves, maximum strength, saving (no SDL, so the unit test builds without it) |
 | `src/decoder.c` | the decoder behind `decoder_open()` / `decoder_read()` / `decoder_seek()`: dr_mp3 (with seek tables) / dr_flac / dr_wav / M4A, from a file or from memory, cubic resampler to the output rate whose position follows the output frame exactly |
 | `src/acache.c`, `src/pcmcache.c`, `src/lowres.c`, `src/sdtest.c` | long tracks: memory planning (`acache_*`), the per-track cache manager that keeps the playhead window and the jump points decoded (`pcmcache_*`; the engine's late join in `jump_to()` / `deck_render()`), low-res backup audio (11 kHz IMA-ADPCM; made by the library in the background or on a deck's first load, `src/library.c`, which also cleans up old copies and seek tables), the SD card speed test |
 | `src/record.c`, `src/recfile.c`, `src/recui.c` | set recording: the audio callback only copies the limited master into a ring (22 s at 48 kHz), a writer thread does the rest (start / stop, limits, 4 GB parts, falling back to another folder: `record.c`); file formats, names and the resampler (`recfile.c`, no SDL, no `od2.h`); settings rows, folder chooser, button (`recui.c`) |
@@ -284,6 +285,11 @@ No audio or video hardware needed; runs faster than real time.
 `eqlow=`, `killhi` / `killmid` / `killlow`, `jog=`). Others: `xfade=`,
 `xcurve=`, `skin=` (1.1 numbers), `look=`, `pal=`, `wave=`, `shot=FILE.png`, `browser=1`, `settings=1`,
 `setsel=N`, `subsel=N`, `press=BUTTON`, `release=BUTTON`, `midi=B0_14_7F`,
+`fxp_<effect>_<what>=N` (a stick effect setting: `what` is `curve`, `max`,
+`1` or `2`; the effect is `lpf`, `hpf`, `echo`, `reverb`, `roll`, `gate`,
+`crush`, `flanger`, `noise`, `wash` or `freeze`, e.g. `fxp_echo_max=80`),
+`midifxA=N` (deck A's MIDI FX knob), `rawdz=V` (logs the dead zone's result
+for a raw stick value V),
 `outmode=`, `pflA=1`, `pflB=1`, `hpauto=0/1`, `kbhints=0/1`, `select=1` (hold SELECT), `start=1` (show the START layer), `fn=1` (hold FN), `eqstate` (log the EQ kills), `bpmrange=K` (0 AUTO, K = 50+10K .. 2x), `waitlib` (wait for analysis), `stickAx=` / `stickAy=` / `stickBx=` / `stickBy=` (fake stick positions, -1..1), `fxstate`, `map=LBBAA` (layer L: 0 plain, 1 SELECT, 2 START, 3 FN; button BB, action AA, e.g. `map=312`), `cuemix=`, `cuelvl=`, `mono`, `pq`,
 `fxAu` / `fxAd` / `fxBu` / `fxBd`, `hpfA` / `hpfB`, `editor=N`, `edseek=`,
 `edshift=`, `edbpm=`, `edbeat`, `edzoom=`, `edlog`, `edclose`, `state`, `mixstate` (mixer mode, its selections, faders and EQ),
@@ -328,7 +334,8 @@ identical unless you meant to change it. Then look at 640x480 and
 | `OD2_FPS` | frame rate cap (normally from Settings) |
 | `OD2_RATE`, `OD2_BLOCK` | audio sample rate and block size |
 | `OD2_MIDI_DEV` | MIDI device: a path on Linux, part of the name on Windows/macOS |
-| `OD2_BTN_*`, `OD2_AXIS_*`, `OD2_INVERT_*`, `OD2_DEADZONE` | raw joystick layout (set by the PortMaster launcher) |
+| `OD2_BTN_*`, `OD2_AXIS_*`, `OD2_INVERT_*` | raw joystick layout (set by the PortMaster launcher) |
+| `OD2_DEADZONE` | stick dead zone as a fraction, 0.05 to 0.30 in whole percent (default 0.14 = 14 %); the Settings > CONTROLS row is used once it was changed |
 | `OD2_PAD_DEBUG=1` | shows raw button numbers on screen |
 | `OD2_LOG_STDERR=1` | desktop: log to the terminal instead of `log.txt` |
 | `OD2_DEBUG_TEMPO=1` | prints the tempo decisions (octave check) for each analysed track |

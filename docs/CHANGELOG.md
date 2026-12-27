@@ -2,6 +2,18 @@
 
 ## Unreleased (fork)
 
+- **Stick effect settings** (Settings > CONTROLS): Effect settings opens a
+  page with the rows of each stick effect: a stick curve (LINEAR, SOFT, HARD,
+  SWITCH), a maximum strength (10-100 %) and the effect's own rows. Stick dead
+  zone (5-30 %, default 14 %) for both sticks; `OD2_DEADZONE` is the default
+  until it is changed. With the settings untouched the nine older effects
+  sound exactly as before. A push that gives no effect does not lock. Saved
+  in `settings.conf` (`src/fxparam.c`, `src/fxparam.h`).
+- **WASH-OUT and FREEZE** stick effects: WASH-OUT fades the track into a long
+  reverb cloud; FREEZE holds the first quarter second after the push as a
+  drone. Both are new, after NOISE. ECHO with Repeats above 55 % rings out up
+  to 25 s instead of the usual 6 s. A linked version without these effects
+  ignores the choice.
 - **Set recording:** Settings > AUDIO OUTPUTS records the master to WAV,
   FLAC, MP3 160 or 320 kbit/s at 44.1 or 48 kHz, started by a double click
   (SELECT, can be changed) or with the audio. Directory chooser with new
