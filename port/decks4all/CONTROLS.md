@@ -504,8 +504,8 @@ Your 1.1 skin carries over: SKY GLASS is now FRUTIGER AERO · SKY and DESKTOP
 - **WASH-OUT** the push fades the track out while a long reverb takes over; at
   a full push only the cloud is left. Letting go brings the track back and the
   cloud rings out.
-- **FREEZE** catches the first quarter of a second after the push and holds it
-  as a steady drone while the push or the lock lasts. New sound no longer
+- **FREEZE** catches the first moment after the push (a quarter of a second, up
+  to 0.7 s with a long Repeat time) and holds it as a steady drone while the push or the lock lasts. New sound no longer
   enters it. With SWITCH, its default, it starts at the switch point and lets
   go when the push falls below 40 %; with the other curves it starts as
   soon as the strength passes 4 % and lets go below half of the highest strength it
@@ -562,6 +562,13 @@ Rows of each effect:
 | WASH-OUT | Brightness | DARK, NORMAL, BRIGHT | NORMAL |
 | FREEZE | Track underneath | 0 %, 50 %, 100 % | 0 % |
 | FREEZE | Fade-out | 0.2 s, 1 s, 4 s | 1 s |
+| FREEZE | Repeat time | 25, 50, 100, 200, 350, 500 ms | 100 ms |
+
+**Repeat time** is how long the caught sound takes, on average, to come round
+again: FREEZE repeats it through eight delays of different length (0.6 to 1.3
+times the set value), so the repeats blur into each other. Short times turn the
+drone into a buzzing tone, long ones let you hear the caught sound come back.
+Changed while FREEZE sounds, it catches the track anew with the new time.
 
 With the settings untouched the nine older effects sound exactly as before.
 Echo with Repeats above 55 % can ring out longer than the usual 6 s, at most 25 s.

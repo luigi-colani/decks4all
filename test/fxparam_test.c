@@ -92,7 +92,8 @@ int main(void) {
     /* the numbers behind the rows */
     assert(near(fxparam_num(FX_ECHO, 0), .55f) && near(fxparam_num(FX_ECHO, 1), .75f));
     assert(near(fxparam_num(FX_NOISE, 0), 1.f));
-    assert(near(fxparam_num(FX_FREEZE, 0), 0.f) && near(fxparam_num(FX_FREEZE, 1), 1.f));
+    assert(near(fxparam_num(FX_FREEZE, 0), 0.f) && near(fxparam_num(FX_FREEZE, 1), 1.f) && near(fxparam_num(FX_FREEZE, 2), .1f));
+    assert(fxparam_num(FX_WASH, 2) == 0 && !fxparam_load("fxp_wash_3", 1));
     assert(near(fxparam_num(FX_GATE, 0), 0.f) && near(fxparam_num(FX_GATE, 1), .5f));
     assert(near(fxparam_num(FX_FLANGER, 0), 8.f) && near(fxparam_num(FX_FLANGER, 1), 1.f));
     assert(near(fxparam_num(FX_WASH, 0), 8.f) && near(fxparam_num(FX_WASH, 1), .25f));
@@ -154,6 +155,8 @@ int main(void) {
     value(FX_ROLL, 3, a, sizeof a);   assert(!strcmp(a, "FROM THE STICK"));
     value(FX_ROLL, 4, a, sizeof a);   assert(!strcmp(a, "PRESS"));   /* the reset row */
     value(FX_FREEZE, 4, a, sizeof a); assert(!strcmp(a, "1 s"));
+    value(FX_FREEZE, 5, a, sizeof a); assert(!strcmp(a, "100 ms"));
+    assert(!strcmp(fxparam_row_name(FX_FREEZE, 5), "Repeat time"));
     value(FX_WASH, 3, a, sizeof a);   assert(!strcmp(a, "8 s"));
     value(FX_GATE, 4, a, sizeof a);   assert(!strcmp(a, "50 %"));
     value(FX_ECHO, 1, a, sizeof a);   assert(!strcmp(a, "LINEAR"));
@@ -211,7 +214,7 @@ int main(void) {
         int v;
         if (sscanf(line, "%63[^ =] = %d", key, &v) != 2) continue;
         size_t len = strlen(key);
-        if (strcmp(key + len - 2, "_1") && strcmp(key + len - 2, "_2")) continue;
+        if (strcmp(key + len - 2, "_1") && strcmp(key + len - 2, "_2") && strcmp(key + len - 2, "_3")) continue;
         const int bad[] = { -1, 99 };
         for (int k = 0; k < 2; k++) {
             for (t = 1; t < NFX; t++) {        /* away from the defaults first */
@@ -223,7 +226,7 @@ int main(void) {
             assert(fxparam_load(key, bad[k]));
             int changed = 0;
             for (t = 1; t < NFX; t++)
-                for (int j = 0; j < 2; j++)
+                for (int j = 0; j < 3; j++)
                     if (g_fxp[t].p[j] != before[t].p[j]) {
                         assert(g_fxp[t].p[j] == def[t].p[j]);
                         changed++;
@@ -234,7 +237,7 @@ int main(void) {
         own++;
     }
     fclose(f);
-    assert(own == 17);
+    assert(own == 18);
 
     /* one list of effect names, also the text of row 0 */
     for (t = 1; t < NFX; t++) {
@@ -265,7 +268,13 @@ int main(void) {
     fxparam_defaults();
     HELP(FX_ECHO, picks); HELP(FX_ROLL, picks); HELP(FX_GATE, picks);
     HELP(FX_LPF, filter); HELP(FX_HPF, filter);
-    HELP(FX_FREEZE, "Catches the first quarter of a second after the push, then holds it.");
+    const char *caught[] = { "0.25", "0.25", "0.25", "0.3", "0.5", "0.7" };   /* by Repeat time */
+    for (int i = 0; i < 6; i++) {
+        char want[96];
+        snprintf(want, sizeof want, "Catches the first %s s after the push, then holds it.", caught[i]);
+        g_fxp[FX_FREEZE].p[2] = i;
+        HELP(FX_FREEZE, want);
+    }
     for (int i = 1; i < 5; i++) {
         g_fxp[FX_ROLL].p[0] = g_fxp[FX_GATE].p[0] = i;
         HELP(FX_ROLL, "The beat length is fixed: the push only switches the roll on.");

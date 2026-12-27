@@ -610,8 +610,10 @@ action rows. The rows, choices and defaults are listed in
 - **WASH-OUT:** the push fades the track out while a long reverb takes over;
   at a full push only the cloud is left. Letting go brings the track back and
   the cloud rings out.
-- **FREEZE:** catches the first quarter of a second after the push and holds
-  it as a drone while the push or the lock lasts. With SWITCH, its default, it
+- **FREEZE:** catches the first moment after the push and holds it as a drone
+  while the push or the lock lasts. **Repeat time** (25 to 500 ms, default 100)
+  sets how fast the caught sound comes round again; a change is heard at once,
+  with newly caught sound. With SWITCH, its default, it
   starts at the switch point and lets go when the push falls below 40 %; with
   the other curves it starts as soon as the strength passes 4 % and lets go below
   half of the highest strength it reached. Easing the stick back less than

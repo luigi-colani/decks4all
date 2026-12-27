@@ -36,6 +36,8 @@ static const char *const T_WBRI[]  = { "DARK", "NORMAL", "BRIGHT" };
 static const float       N_WBRI[]  = { .5f, .25f, .1f };
 static const char *const T_FFADE[] = { "0.2 s", "1 s", "4 s" };
 static const float       N_FFADE[] = { .2f, 1, 4 };
+static const char *const T_FREP[]  = { "25 ms", "50 ms", "100 ms", "200 ms", "350 ms", "500 ms" };
+static const float       N_FREP[]  = { .025f, .05f, .1f, .2f, .35f, .5f };
 
 static const Own R_RES   = { "Resonance",        3, 1,   0,  0, T_RES,   N_RES };
 static const Own R_REP   = { "Repeats",         14, 7,  20,  5, NULL,    NULL };
@@ -52,9 +54,10 @@ static const Own R_WLEN  = { "Length",           3, 1,   0,  0, T_WLEN,  N_WLEN 
 static const Own R_WBRI  = { "Brightness",       3, 1,   0,  0, T_WBRI,  N_WBRI };
 static const Own R_FTRK  = { "Track underneath", 3, 0,   0, 50, NULL,    NULL };
 static const Own R_FFADE = { "Fade-out",         3, 1,   0,  0, T_FFADE, N_FFADE };
+static const Own R_FREP  = { "Repeat time",      6, 2,   0,  0, T_FREP,  N_FREP };
 
 /* the own rows of each effect, in page order (contiguous, then NULL) */
-static const Own *const OWN[NFX][2] = {
+static const Own *const OWN[NFX][3] = {
     [FX_LPF]    = { &R_RES },
     [FX_HPF]    = { &R_RES },
     [FX_ECHO]   = { &R_REP, &R_ELOUD },
@@ -65,7 +68,7 @@ static const Own *const OWN[NFX][2] = {
     [FX_FLANGER] = { &R_SWEEP, &R_FB },
     [FX_NOISE]  = { &R_NLOUD },
     [FX_WASH]   = { &R_WLEN, &R_WBRI },
-    [FX_FREEZE] = { &R_FTRK, &R_FFADE },
+    [FX_FREEZE] = { &R_FTRK, &R_FFADE, &R_FREP },
 };
 
 const char *FX_NAMES[NFX] = {
@@ -88,7 +91,7 @@ static const char *const CURVE_TXT[NFXCURVE] = { "LINEAR", "SOFT", "HARD", "SWIT
     [FX_FLANGER] = { FXC_LINEAR, 100, { 2, 1 } },                                  \
     [FX_NOISE]   = { FXC_LINEAR, 100, { 3, 0 } },                                  \
     [FX_WASH]    = { FXC_LINEAR, 100, { 1, 1 } },                                  \
-    [FX_FREEZE]  = { FXC_SWITCH, 100, { 0, 1 } },                                  \
+    [FX_FREEZE]  = { FXC_SWITCH, 100, { 0, 1, 2 } },                               \
 }
 static const FxParam FXP_DEF[NFX] = FXP_DEFAULTS;
 FxParam g_fxp[NFX] = FXP_DEFAULTS;
@@ -97,7 +100,7 @@ static int ok(int type) { return type >= 0 && type < NFX ? type : FX_OFF; }
 
 static int nown(int type) {
     int n = 0;
-    for (int j = 0; j < 2; j++) if (OWN[type][j]) n++;
+    for (int j = 0; j < 3; j++) if (OWN[type][j]) n++;
     return n;
 }
 
@@ -195,14 +198,20 @@ const char *fxparam_help(int type) {
         if (!fixed) return "The strength picks the beat: 1/2, then 1/4 from 35 %, 1/8 from 60 %, 1/16 from 85 %.";
         return type == FX_ROLL ? "The beat length is fixed: the push only switches the roll on."
                                : "The beat length is fixed: the push sets how deep the gate cuts.";
-    case FX_FREEZE: return "Catches the first quarter of a second after the push, then holds it.";
+    case FX_FREEZE: {     /* the time follows Repeat time: see freeze_catch in fx.c */
+        float rep = fxparam_num(FX_FREEZE, 2);
+        return rep > .4f  ? "Catches the first 0.7 s after the push, then holds it."
+             : rep > .3f  ? "Catches the first 0.5 s after the push, then holds it."
+             : rep > .15f ? "Catches the first 0.3 s after the push, then holds it."
+                          : "Catches the first 0.25 s after the push, then holds it.";
+    }
     default: return NULL;
     }
 }
 
 float fxparam_num(int type, int i) {
     type = ok(type);
-    if (i < 0 || i > 1 || !OWN[type][i]) return 0;
+    if (i < 0 || i > 2 || !OWN[type][i]) return 0;
     const Own *r = OWN[type][i];
     return choice_num(r, pidx(r, g_fxp[type].p[i]));
 }
@@ -233,7 +242,7 @@ float fxparam_limit(int type, float x) {
     return clamp01(x) * g_fxp[ok(type)].max / 100.f;
 }
 
-/* "fxp_<name>_curve", "_max", "_1", "_2"; 1 when the key was one of this
+/* "fxp_<name>_curve", "_max", "_1", "_2", "_3"; 1 when the key was one of this
  * effect's keys (and was stored, valid or defaulted) */
 int fxparam_load(const char *key, int v) {
     if (!key || strncmp(key, "fxp_", 4)) return 0;
@@ -254,7 +263,7 @@ int fxparam_load(const char *key, int v) {
         p->max = v >= 10 && v <= 100 && v % 5 == 0 ? v : FXP_DEF[t].max;
         return 1;
     }
-    if ((what[0] == '1' || what[0] == '2') && !what[1]) {
+    if (what[0] >= '1' && what[0] <= '3' && !what[1]) {
         int j = what[0] - '1';
         const Own *r = OWN[t][j];
         if (!r) return 0;

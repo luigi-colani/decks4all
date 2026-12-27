@@ -28,8 +28,11 @@ const char *FX_SHORT[NFX] = { "OFF", "LPF", "HPF", "ECHO", "VERB", "ROLL", "GATE
 static const int RV_COMB[4] = { 1116, 1188, 1277, 1356 };
 static const int RV_AP[2]   = { 556, 441 };
 #define RV_SPREAD 23
-/* the delay lines of WASH-OUT and FREEZE, in samples at 44100 Hz */
+/* the delay lines of WASH-OUT and FREEZE, in samples at 44100 Hz: 0.1 s on
+ * average. FREEZE stretches them to its Repeat time (0.5 s: 3.8 s in all, eb
+ * holds 6 s at 48 kHz). */
 static const int CL_LEN[8] = { 2657, 3049, 3527, 3907, 4337, 4787, 5303, 5861 };
+#define CL_REP 0.1f           /* the Repeat time CL_LEN stands for */
 #define FREEZE_IN 0.43f       /* into the network: the drone as loud as the input */
 
 void fx_init(FxSlot *s, int rate) {
@@ -44,7 +47,8 @@ void fx_init(FxSlot *s, int rate) {
         for (int i = 0; i < 2; i++) { s->ra_len[c][i] = (int)((RV_AP[i] + c * RV_SPREAD) * sc); total += s->ra_len[c][i]; }
     s->rb = calloc((size_t)total + 8, sizeof(float));
     s->rng = 0x12345678u ^ (uint32_t)(uintptr_t)s;
-    for (int i = 0; i < 8; i++) s->c_len[i] = (int)(CL_LEN[i] * sc);
+    for (int i = 0; i < 8; i++) s->c_len[i] = s->c_base[i] = (int)(CL_LEN[i] * sc);
+    s->c_rep = CL_REP;
 }
 
 /* cutoff for the two filter effects; shared with the UI label */
@@ -83,7 +87,7 @@ static void sweep_clear(FxSlot *s) {
 static int is_cloud(int type) { return type == FX_WASH || type == FX_FREEZE; }
 
 /* empty the network and put it at rest, in one go: about 34000 floats at
- * 44.1 kHz, 36400 at 48 kHz */
+ * 44.1 kHz, 36400 at 48 kHz (FREEZE: up to five times that) */
 static void clear_cloud(FxSlot *s) {
     int total = 0;
     for (int i = 0; i < 8; i++) total += s->c_len[i];
@@ -93,8 +97,21 @@ static void clear_cloud(FxSlot *s) {
     s->c_level = 0; s->c_floor = 0; s->c_wait = 0;
 }
 
+/* an empty network with the delay lines of a Repeat time: emptied over the old
+ * lengths too, so nothing is left behind the new ones */
+static void set_cloud(FxSlot *s, float rep) {
+    clear_cloud(s);
+    if (rep == s->c_rep) return;
+    for (int i = 0; i < 8; i++) s->c_len[i] = rep == CL_REP ? s->c_base[i] : (int)(s->c_base[i] * (rep / CL_REP));
+    s->c_rep = rep;
+    clear_cloud(s);
+}
+
+/* seconds FREEZE catches: enough to fill its longest line (1.33 x Repeat time) */
+static float freeze_catch(float rep) { return fmaxf(0.25f, 1.35f * rep); }
+
 static void reset_state(FxSlot *s, int type) {
-    if (is_cloud(s->type) || is_cloud(type)) clear_cloud(s);
+    if (is_cloud(s->type) || is_cloud(type)) set_cloud(s, CL_REP);
     s->type = type; s->since = 0; s->amt = 0; s->peak = 0; s->tail = 0;
     memset(s->f_ic, 0, sizeof s->f_ic); s->f_cut = 0; s->f_fade = 1.f; s->clear_pos = -1; s->send = 0;
     s->ed = 0; s->elp[0] = s->elp[1] = 0; s->ed_old = 0; s->exf = 0; s->e_div = 0; s->e_pend = 0; s->e_cnt = 0;
@@ -387,7 +404,7 @@ static void run_cloud(FxSlot *s, float *buf, int n, int rate, int freeze) {
         s->c_out = out_to = 1.f;                       /* the cloud itself is not scaled */
         ring_for(s, 1.2f * len);
     } else {
-        float under = fxparam_num(FX_FREEZE, 0), fade = fxparam_num(FX_FREEZE, 1);
+        float under = fxparam_num(FX_FREEZE, 0), fade = fxparam_num(FX_FREEZE, 1), rep = fxparam_num(FX_FREEZE, 2);
         /* The amount glides (main.c), so a release is no step: the drone keeps
          * the highest level of this catch until the amount is below half of
          * it, and fades from there. After that a clear rise is a new push,
@@ -395,12 +412,16 @@ static void run_cloud(FxSlot *s, float *buf, int n, int rate, int freeze) {
          * catches nothing. Once the amount has been below 0.04, the fade over,
          * a push from 0.04 on catches as the first one did. */
         if (a < 0.04f) s->c_wait = 0;
+        if ((s->c_state == CL_CATCH || s->c_state == CL_HOLD) && rep != s->c_rep && a >= 0.04f) {
+            s->c_state = CL_FADE; s->c_left = rate / 200;   /* a new Repeat time: 5 ms out, then catch anew */
+            s->c_floor = a; s->c_wait = 0;
+        }
         if (s->c_state == CL_REST || s->c_state == CL_FADE) {
             if (a < s->c_floor) s->c_floor = a;
             int rise = a > 0.04f && a >= s->c_floor + fminf(0.1f, 0.5f * s->c_level);
             if (s->c_state == CL_REST && a > 0.04f && (!s->c_wait || rise)) {
-                clear_cloud(s);
-                s->c_state = CL_CATCH; s->c_left = (int)(0.25f * rate);
+                set_cloud(s, rep);
+                s->c_state = CL_CATCH; s->c_left = (int)(freeze_catch(rep) * rate);
             } else if (s->c_state == CL_FADE && rise && s->c_left > rate / 200)
                 s->c_left = rate / 200;                /* 5 ms out, then catch anew */
         }
@@ -412,7 +433,8 @@ static void run_cloud(FxSlot *s, float *buf, int n, int rate, int freeze) {
             }
         }
         for (int k = 0; k < 8; k++) g[k] = 1.f;
-        in_to = s->c_state == CL_CATCH ? FREEZE_IN : 0;
+        /* as loud at any Repeat time: the caught energy spreads over the lines */
+        in_to = s->c_state == CL_CATCH ? FREEZE_IN * sqrtf(s->c_rep / CL_REP * 0.25f / freeze_catch(s->c_rep)) : 0;
         dry_to = s->c_state == CL_HOLD ? 1.f - s->c_level * (1.f - under) : 1.f;
         out_to = s->c_state == CL_CATCH || s->c_state == CL_HOLD ? s->c_level : 0;
         if (s->c_state == CL_FADE && s->c_left > 0) fall = s->c_out / s->c_left;

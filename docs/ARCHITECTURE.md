@@ -286,7 +286,7 @@ No audio or video hardware needed; runs faster than real time.
 `xcurve=`, `skin=` (1.1 numbers), `look=`, `pal=`, `wave=`, `shot=FILE.png`, `browser=1`, `settings=1`,
 `setsel=N`, `subsel=N`, `press=BUTTON`, `release=BUTTON`, `midi=B0_14_7F`,
 `fxp_<effect>_<what>=N` (a stick effect setting: `what` is `curve`, `max`,
-`1` or `2`; the effect is `lpf`, `hpf`, `echo`, `reverb`, `roll`, `gate`,
+`1`, `2` or `3`; the effect is `lpf`, `hpf`, `echo`, `reverb`, `roll`, `gate`,
 `crush`, `flanger`, `noise`, `wash` or `freeze`, e.g. `fxp_echo_max=80`),
 `midifxA=N` (deck A's MIDI FX knob), `rawdz=V` (logs the dead zone's result
 for a raw stick value V),

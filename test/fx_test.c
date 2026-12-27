@@ -554,6 +554,82 @@ static void freeze_again(void) {
     free(in); free(other); free(a); free(b); free(low);
 }
 
+/* Repeat time: a click comes back first after the shortest delay line (0.60 of
+ * the set time), and at every setting the drone is as loud and stays */
+static void freeze_repeat_time(void) {
+    int n = choices(FX_FREEZE, 2), frames = SEC(22);
+    float *in = noise(frames, .25f, 0), *out = buffer(frames), *click = buffer(frames);
+    float level = rms(in, 0, 1);
+    silence(in, SEC(1), frames);
+    click[2 * SEC(.05f)] = click[2 * SEC(.05f) + 1] = .5f;
+    CHECK(n == 6, "freeze repeat time: %d choices", n);
+    for (int k = 0; k < n; k++) {
+        Run r = { FX_FREEZE, FX_FREEZE, 1, 0, 99, 124 };
+        g_fxp[FX_FREEZE].p[2] = k;
+        float set = fxparam_num(FX_FREEZE, 2);
+        render(fx_init, fx_process, r, click, out, SEC(2));
+        int i = SEC(.05f) + 2;
+        while (i < SEC(2) && fabsf(out[2 * i]) < 1e-4f && fabsf(out[2 * i + 1]) < 1e-4f) i++;
+        float first = (float)i / RATE - .05f;
+        CHECK(fabsf(first - .602f * set) < .03f * set, "freeze repeat %g s: first repeat after %.4f s", set, first);
+        render(fx_init, fx_process, r, in, out, frames);
+        float a = rms(out, 1.5f, 3.5f), b = rms(out, 19.5f, 21.5f);
+        printf("freeze repeat %g s: first after %.4f s, drone %+.1f dB, after 20 s %+.2f dB\n", set, first, db_of(a, level), db_of(b, a));
+        CHECK(fabsf(db_of(a, level)) <= 6, "freeze repeat %g s: drone %+.1f dB", set, db_of(a, level));
+        CHECK(fabsf(db_of(b, a)) <= 1, "freeze repeat %g s: %+.2f dB after 20 s", set, db_of(b, a));
+    }
+    fxparam_defaults();
+    free(in); free(out); free(click);
+}
+
+/* a new Repeat time while the drone sounds: it catches anew at once, nothing
+ * of the old drone is left and there is no click */
+static int rep_from, rep_to;
+static void repeat_moves(float t, int *type, float *a, double *bpm) {
+    (void)type; (void)bpm; (void)a;
+    g_fxp[FX_FREEZE].p[2] = t < 2 ? rep_from : rep_to;
+}
+static void freeze_repeat_changed(int from, int to) {
+    int frames = SEC(6);
+    float *in = noise(frames, .25f, 0), *other = buffer(frames), *a = buffer(frames), *b = buffer(frames);
+    sine(in, SEC(1), frames, 100, .25f);
+    sine(other, 0, frames, 100, .25f);
+    fxparam_defaults();
+    rep_from = from; rep_to = to; hook = repeat_moves;
+    Run r = { FX_FREEZE, FX_FREEZE, 1, 0, 99, 124 };
+    render(fx_init, fx_process, r, in, a, frames);
+    CHECK(catches == 2, "freeze repeat %d -> %d: %d catches", from, to, catches);
+    render(fx_init, fx_process, r, other, b, frames);
+    CHECK(!differ(a, b, 2.1f, 6), "freeze repeat %d -> %d: the old sound is left (%d samples)", from, to, differ(a, b, 2.1f, 6));
+    CHECK(rms(b, 4, 6) > .03f, "freeze repeat %d -> %d: no drone", from, to);
+    float before = step_in(b, 1, 2), at = step_in(b, 2, 2.05f);
+    CHECK(at <= 1.5f * before + .01f, "freeze repeat %d -> %d: click %.4f, drone %.4f", from, to, at, before);
+    hook = NULL; fxparam_defaults();
+    free(in); free(other); free(a); free(b);
+}
+
+/* a long Repeat time leaves nothing behind for the next effect in the slot */
+static int then_type;
+static void then_other(float t, int *type, float *a, double *bpm) {
+    (void)bpm;
+    *type = t < 3 ? FX_FREEZE : then_type;
+    *a = (t >= .5f && t < 1.5f) || t >= 4 ? 1 : 0;
+}
+static void freeze_repeat_then(int type) {
+    int frames = SEC(8);
+    float *in = noise(frames, .25f, 0), *a = buffer(frames), *b = buffer(frames);
+    fxparam_defaults();
+    then_type = type; hook = then_other;
+    g_fxp[FX_FREEZE].p[1] = 0;                        /* faded long before 3 s */
+    Run r = { FX_FREEZE, FX_FREEZE, 1, 0, 99, 124 };
+    render(fx_init, fx_process, r, in, a, frames);
+    g_fxp[FX_FREEZE].p[2] = 5;
+    render(fx_init, fx_process, r, in, b, frames);
+    CHECK(!differ(a, b, 3, 8), "freeze repeat 0.5 s, then %s: %d samples differ", FX_NAMES[type], differ(a, b, 3, 8));
+    hook = NULL; fxparam_defaults();
+    free(in); free(a); free(b);
+}
+
 /* the amount as main.c hands it over: it glides to the stick's position,
  * 0.3 of the way per screen frame */
 static float (*stick)(float t);
@@ -845,6 +921,11 @@ int main(void) {
     freeze_fades(.7f);
     freeze_of_silence();
     freeze_again();
+    freeze_repeat_time();
+    freeze_repeat_changed(1, 5);
+    freeze_repeat_changed(5, 0);
+    freeze_repeat_then(FX_WASH);
+    freeze_repeat_then(FX_ECHO);
     cloud_then_echo(FX_WASH, 2);
     cloud_then_echo(FX_FREEZE, 99);
     cloud_is_gone(FX_WASH);

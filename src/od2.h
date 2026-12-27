@@ -392,6 +392,8 @@ typedef struct FxSlot {
     /* WASH-OUT and FREEZE: eight delay lines at the start of eb */
     int    c_len[8], c_pos[8], c_state, c_left; float c_lp[8], c_out, c_in, c_dry;
     float  c_level, c_floor;      /* FREEZE: highest amount caught, lowest since the release */
+    int    c_base[8];             /* c_len of WASH-OUT and of FREEZE at 100 ms */
+    float  c_rep;                 /* FREEZE: the Repeat time c_len is set to, seconds */
     int    c_wait;                /* FREEZE: released, the amount not yet below 0.04 */
     float  since;                 /* seconds since the stick let go */
 } FxSlot;

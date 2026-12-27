@@ -12,8 +12,8 @@
   sounding on the Effect settings page. Saved
   in `settings.conf` (`src/fxparam.c`, `src/fxparam.h`).
 - **WASH-OUT and FREEZE** stick effects: WASH-OUT fades the track into a long
-  reverb cloud; FREEZE holds the first quarter second after the push as a
-  drone. Both are new, after NOISE. ECHO with Repeats above 55 % can ring out
+  reverb cloud; FREEZE holds the first moment after the push as a
+  drone, with a Repeat time of 25 to 500 ms. Both are new, after NOISE. ECHO with Repeats above 55 % can ring out
   up to 25 s instead of the usual 6 s. A linked version without these effects
   ignores the choice.
 - **Set recording:** Settings > AUDIO OUTPUTS records the master to WAV,

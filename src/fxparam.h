@@ -16,7 +16,7 @@ enum { FX_OFF, FX_LPF, FX_HPF, FX_ECHO, FX_REVERB, FX_ROLL, FX_GATE, FX_CRUSH, F
 /* the stick curve: LINEAR x, SOFT x^2, HARD 1-(1-x)^2, SWITCH on/off */
 enum { FXC_LINEAR, FXC_SOFT, FXC_HARD, FXC_SWITCH, NFXCURVE };
 
-typedef struct { int curve, max, p[2]; } FxParam;   /* max in %, p: index into the row's choices */
+typedef struct { int curve, max, p[3]; } FxParam;   /* max in %, p: index into the row's choices */
 extern FxParam g_fxp[NFX];
 extern const char *FX_NAMES[NFX];                   /* the effects' full names */
 

@@ -89,6 +89,10 @@ saved fxp_crush_curve 1
 run open-off 'fx_au = 0\n' s5 A DOWN RIGHT B
 saved fxp_lpf_curve 1; saved fxp_hpf_curve 0
 
+# FREEZE has three rows of its own: Repeat time is the last, 100 -> 200 ms
+run freeze-repeat 'fx_au = 11\n' s5 A DOWN DOWN DOWN DOWN DOWN RIGHT B
+saved fxp_freeze_1 0; saved fxp_freeze_2 1; saved fxp_freeze_3 3
+
 # the dead zone: from the one in use, 1 % a step, 5 to 30
 run dz '' s6 RIGHT B
 saved deadzone 15
