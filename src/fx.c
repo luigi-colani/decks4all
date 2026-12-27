@@ -4,8 +4,9 @@
  *
  * Every effect here is cheap on purpose (a Cortex-A35 runs two decks of
  * WSOLA key lock beside them): a handful of multiply-adds per sample, no FFT,
- * no oversampling. A slot costs nothing while it is at rest; echo and reverb
- * keep ringing after the stick springs back (spill-over) and then go quiet.
+ * no oversampling. A slot costs nothing while it is at rest; echo, reverb,
+ * wash-out and freeze keep ringing after the stick springs back (spill-over)
+ * and then go quiet.
  *
  * amount 0..1 comes from the stick (already scaled to the stick's real reach).
  * The adjustable numbers come from the settings table (fxparam.c); the UI may
@@ -23,9 +24,13 @@ const char *FX_SHORT[NFX] = { "OFF", "LPF", "HPF", "ECHO", "VERB", "ROLL", "GATE
 #define ROLL_MAX (48000 * 2)
 #define ECHO_TAIL 6.0f        /* seconds echo and reverb ring after the stick */
 #define ECHO_TAIL_MAX 25.0f
+#define ECHO_FB_DEF 0.55f     /* the table's default for Repeats (fxparam.c) */
 static const int RV_COMB[4] = { 1116, 1188, 1277, 1356 };
 static const int RV_AP[2]   = { 556, 441 };
 #define RV_SPREAD 23
+/* the delay lines of WASH-OUT and FREEZE, in samples at 44100 Hz */
+static const int CL_LEN[8] = { 2657, 3049, 3527, 3907, 4337, 4787, 5303, 5861 };
+#define FREEZE_IN 0.43f       /* into the network: the drone as loud as the input */
 
 void fx_init(FxSlot *s, int rate) {
     memset(s, 0, sizeof *s);
@@ -39,6 +44,7 @@ void fx_init(FxSlot *s, int rate) {
         for (int i = 0; i < 2; i++) { s->ra_len[c][i] = (int)((RV_AP[i] + c * RV_SPREAD) * sc); total += s->ra_len[c][i]; }
     s->rb = calloc((size_t)total + 8, sizeof(float));
     s->rng = 0x12345678u ^ (uint32_t)(uintptr_t)s;
+    for (int i = 0; i < 8; i++) s->c_len[i] = (int)(CL_LEN[i] * sc);
 }
 
 /* cutoff for the two filter effects; shared with the UI label */
@@ -74,8 +80,20 @@ static void sweep_clear(FxSlot *s) {
     s->clear_pos = e >= total ? -1 : e;
 }
 
+static int is_cloud(int type) { return type == FX_WASH || type == FX_FREEZE; }
+
+/* empty the network (about 34000 floats, in one go) and put it at rest */
+static void clear_cloud(FxSlot *s) {
+    int total = 0;
+    for (int i = 0; i < 8; i++) total += s->c_len[i];
+    memset(s->eb, 0, sizeof(float) * (size_t)total);
+    memset(s->c_pos, 0, sizeof s->c_pos); memset(s->c_lp, 0, sizeof s->c_lp);
+    s->c_state = 0; s->c_left = 0; s->c_out = 0; s->c_in = 0; s->c_dry = 1.f;
+}
+
 static void reset_state(FxSlot *s, int type) {
-    s->type = type; s->amt = 0; s->peak = 0; s->tail = 0;
+    if (is_cloud(s->type) || is_cloud(type)) clear_cloud(s);
+    s->type = type; s->since = 0; s->amt = 0; s->peak = 0; s->tail = 0;
     memset(s->f_ic, 0, sizeof s->f_ic); s->f_cut = 0; s->f_fade = 1.f; s->clear_pos = -1; s->send = 0;
     s->ed = 0; s->elp[0] = s->elp[1] = 0; s->ed_old = 0; s->exf = 0; s->e_div = 0; s->e_pend = 0; s->e_cnt = 0;
     memset(s->rc_lp, 0, sizeof s->rc_lp);
@@ -137,6 +155,13 @@ static inline void echo_tap(const FxSlot *s, float d, float *yl, float *yr) {
     *yr = s->eb[2 * r0 + 1] + (s->eb[2 * r1 + 1] - s->eb[2 * r0 + 1]) * fr;
 }
 
+/* let the tail last `secs` from the release; only ever makes it longer, so
+ * the settings and the tempo may change during the ring-out */
+static void ring_for(FxSlot *s, float secs) {
+    float left = secs - s->since;
+    if (left > s->tail) s->tail = left;
+}
+
 static void run_echo(FxSlot *s, float *buf, int n, double bpm, int rate) {
     /* division: from the stick, debounced; kept as is once the stick is released */
     if (s->target >= 0.04f) {
@@ -175,10 +200,10 @@ static void run_echo(FxSlot *s, float *buf, int n, double bpm, int rate) {
         buf[2 * i] += yl * out; buf[2 * i + 1] += yr * out;
     }
     s->send = send1;
-    /* more repeats than the default 55 % ring longer than the dispatcher's
-     * ECHO_TAIL: until they are 60 dB down */
-    if (s->amt > 0 && fb > 0.55f)
-        s->tail = clampf(s->ed / rate * 3.f / -log10f(fb), ECHO_TAIL, ECHO_TAIL_MAX);
+    /* more repeats than the default ring longer than the dispatcher's
+     * ECHO_TAIL: until they are 60 dB down, counted from the release */
+    if (fb > ECHO_FB_DEF)
+        ring_for(s, clampf(s->ed / rate * 3.f / -log10f(fb), ECHO_TAIL, ECHO_TAIL_MAX));
 }
 
 /* ---- reverb: Freeverb-lite (4 combs, 2 allpasses per side), mono send ----- */
@@ -339,31 +364,107 @@ static void run_noise(FxSlot *s, float *buf, int n, int rate) {
     }
 }
 
+/* ---- wash-out and freeze: an eight-line feedback delay network ------------
+ * The lines lie end to end in the slot's echo buffer. They are mixed by a
+ * Householder matrix, which keeps the energy exactly: WASH-OUT takes a share
+ * away per pass (and damps the highs) so the cloud falls 60 dB in the set
+ * length; FREEZE takes nothing away, so what it caught stays. */
+enum { CL_REST, CL_CATCH, CL_HOLD, CL_FADE };         /* FREEZE only */
+
+static inline float slew(float v, float to, float step) { return v + clampf(to - v, -step, step); }
+
+static void run_cloud(FxSlot *s, float *buf, int n, int rate, int freeze) {
+    float a = s->amt;
+    float g[8], damp = 0, in_to, dry_to, out_to, fall = 0;
+    if (!freeze) {
+        float len = fxparam_num(FX_WASH, 0);
+        damp = fxparam_num(FX_WASH, 1);
+        for (int k = 0; k < 8; k++) g[k] = powf(10.f, -3.f * s->c_len[k] / (len * rate));
+        in_to = a * sqrtf(1.f - g[4] * g[4]);          /* as loud at any length */
+        dry_to = 1.f - a; out_to = s->c_out = 1.f;
+        ring_for(s, 1.2f * len);
+    } else {
+        float under = fxparam_num(FX_FREEZE, 0), fade = fxparam_num(FX_FREEZE, 1);
+        int pushed = a > 0.04f;
+        if (pushed && s->c_state == CL_REST) {
+            clear_cloud(s);
+            s->c_state = CL_CATCH; s->c_left = (int)(0.25f * rate);
+        } else if (pushed && s->c_state == CL_FADE) {  /* 5 ms out, then catch anew */
+            if (s->c_left > rate / 200) s->c_left = rate / 200;
+        } else if (!pushed && (s->c_state == CL_CATCH || s->c_state == CL_HOLD)) {
+            s->c_state = CL_FADE; s->c_left = (int)(fade * rate);
+        }
+        for (int k = 0; k < 8; k++) g[k] = 1.f;
+        in_to = s->c_state == CL_CATCH ? FREEZE_IN : 0;
+        dry_to = s->c_state == CL_HOLD ? 1.f - a * (1.f - under) : 1.f;
+        out_to = s->c_state == CL_CATCH || s->c_state == CL_HOLD ? a : 0;
+        if (s->c_state == CL_FADE && s->c_left > 0) fall = s->c_out / s->c_left;
+        if (s->amt > 0) ring_for(s, fade + 0.1f);
+    }
+    float *line[8], *p = s->eb;
+    for (int k = 0; k < 8; k++) { line[k] = p; p += s->c_len[k]; }
+    const float step = 1.f / (0.02f * rate);           /* 20 ms for a full swing */
+    const int fading = freeze && s->c_state == CL_FADE;
+    for (int i = 0; i < n; i++) {
+        float l = buf[2 * i], r = buf[2 * i + 1];
+        s->c_in = slew(s->c_in, in_to, step);
+        s->c_dry = slew(s->c_dry, dry_to, step);
+        if (fading) { s->c_out -= fall; if (s->c_out < 0) s->c_out = 0; }
+        else s->c_out = slew(s->c_out, out_to, step);
+        float in = (l + r) * 0.5f * s->c_in, y[8], sum = 0;
+        for (int k = 0; k < 8; k++) {
+            y[k] = line[k][s->c_pos[k]];
+            float v = y[k] + (s->c_lp[k] - y[k]) * damp;
+            /* -240 dB: a dying tail ends in exact 0, never in denormals */
+            s->c_lp[k] = fabsf(v) > 1e-12f ? v : 0;
+            sum += s->c_lp[k];
+        }
+        sum *= 0.25f;
+        for (int k = 0; k < 8; k++) {
+            line[k][s->c_pos[k]] = in + g[k] * (s->c_lp[k] - sum);
+            if (++s->c_pos[k] >= s->c_len[k]) s->c_pos[k] = 0;
+        }
+        buf[2 * i] = l * s->c_dry + (y[0] - y[2] + y[4] - y[6]) * s->c_out;
+        buf[2 * i + 1] = r * s->c_dry + (y[1] - y[3] + y[5] - y[7]) * s->c_out;
+    }
+    if (s->c_state == CL_CATCH || s->c_state == CL_FADE) {
+        s->c_left -= n;
+        if (s->c_left <= 0) {
+            if (s->c_state == CL_CATCH) s->c_state = CL_HOLD;
+            else { s->c_state = CL_REST; s->c_out = 0; }
+        }
+    }
+}
+
 /* ---- dispatcher ----------------------------------------------------------- */
 void fx_process(FxSlot *s, int type, float target, float *buf, int n, double bpm, double phase0, int rate) {
     /* Restoring the host selection after a remote gesture must let the
      * delay decay. A new gesture can still take over immediately. */
-    if (target==0 && s->tail>0 && (s->type==FX_ECHO || s->type==FX_REVERB))
+    if (target==0 && s->tail>0 && (s->type==FX_ECHO || s->type==FX_REVERB || is_cloud(s->type)))
         type=s->type;
     if (type != s->type) reset_state(s, type);
     if (s->clear_pos >= 0 && type == FX_ECHO && s->amt <= 0 && target <= 0 && s->tail <= 0) { sweep_clear(s); return; }
     if (type == FX_OFF) return;
     if (target < 0) target = 0; if (target > 1) target = 1;
     s->target = target;
-    s->amt += (target - s->amt) * 0.3f;               /* ~5 ms smoothing */
+    /* ~5 ms smoothing; the cloud ramps its own gains, sample by sample */
+    s->amt += (target - s->amt) * (is_cloud(type) ? 1.f : 0.3f);
     if (s->amt < 1e-4f && target == 0) s->amt = 0;
-    int spill = type == FX_ECHO || type == FX_REVERB;
+    int spill = type == FX_ECHO || type == FX_REVERB;   /* ring for ECHO_TAIL */
     if (s->amt > 0) {
         s->clear_pos = -1;
         if (s->amt > s->peak) s->peak = s->amt;
-        s->tail = spill ? ECHO_TAIL : 0.05f;
+        s->tail = spill ? ECHO_TAIL : 0.05f;           /* the cloud asks for more */
+        s->since = 0;
     } else {
         if (s->tail <= 0 && s->r_xf <= 0 && s->f_fade >= 1.f) {
             if (spill && s->peak > 0) { s->peak = 0; if (type == FX_ECHO) { s->clear_pos = 0; s->e_div = 0; } }
+            if (is_cloud(type) && s->peak > 0) { s->peak = 0; clear_cloud(s); }
             if (s->f_cut > 0) { memset(s->f_ic, 0, sizeof s->f_ic); s->f_cut = 0; }
             return;                                    /* at rest: costs nothing */
         }
         s->tail -= (float)n / rate;
+        s->since += (float)n / rate;
         if (s->tail <= 0 && type != FX_ROLL && !(type == FX_LPF || type == FX_HPF)) return;
     }
     s->peak *= 0.9995f;
@@ -377,5 +478,7 @@ void fx_process(FxSlot *s, int type, float target, float *buf, int n, double bpm
     case FX_CRUSH:   run_crush(s, buf, n); break;
     case FX_FLANGER: run_flanger(s, buf, n, bpm, rate); break;
     case FX_NOISE:   run_noise(s, buf, n, rate); break;
+    case FX_WASH:    run_cloud(s, buf, n, rate, 0); break;
+    case FX_FREEZE:  run_cloud(s, buf, n, rate, 1); break;
     }
 }

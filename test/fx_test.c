@@ -3,7 +3,7 @@
 /* Stick effects and their settings (src/fx.c): with untouched settings the
  * sound is bit for bit the one of test/fx_reference.inc (src/fx.c of 48f7b76,
  * before the settings), and every setting can be heard. No SDL is linked.
- * WASH-OUT and FREEZE are not covered here. */
+ * WASH-OUT and FREEZE are new and have tests of their own. */
 #include "../src/od2.h"
 #include <assert.h>
 #include <math.h>
@@ -39,6 +39,9 @@ typedef void (*Process)(FxSlot *, int, float, float *, int, double, double, int)
  * `release`, then let go. From the release the dispatcher is given `after`. */
 typedef struct { int type, after; float top, rise, release; double bpm; } Run;
 
+/* when set, may change what the dispatcher is given, block by block */
+static void (*hook)(float t, int *type, float *amount, double *bpm);
+
 static void render(Init init, Process process, Run r, const float *in, float *out, int frames) {
     static FxSlot s;
     init(&s, RATE);
@@ -49,7 +52,10 @@ static void render(Init init, Process process, Run r, const float *in, float *ou
         float t = (float)i / RATE;
         int held = t < r.release;
         float a = !held ? 0 : t < r.rise ? r.top * t / r.rise : r.top;
-        process(&s, held ? r.type : r.after, a, out + 2 * i, n, r.bpm, i * r.bpm / 60.0 / RATE, RATE);
+        int type = held ? r.type : r.after;
+        double bpm = r.bpm;
+        if (hook) hook(t, &type, &a, &bpm);
+        process(&s, type, a, out + 2 * i, n, bpm, i * bpm / 60.0 / RATE, RATE);
     }
     free(s.eb); free(s.ro); free(s.rb);
 }
@@ -107,7 +113,7 @@ static void same_sound(void) {
 static void each_setting_is_heard(void) {
     int frames = SEC(8);
     float *in = music(frames, 124), *def = buffer(frames), *out = buffer(frames);
-    for (int t = FX_LPF; t <= FX_NOISE; t++) {
+    for (int t = FX_LPF; t < NFX; t++) {
         Run r = { t, t, 1, 3, 4, 124 };
         fxparam_defaults();
         render(fx_init, fx_process, r, in, def, frames);
@@ -134,13 +140,17 @@ static void bounds(void) {
     int frames = SEC(4);
     float *in = music(frames, 124), *out = buffer(frames);
     float worst = 0;
-    for (int t = FX_LPF; t <= FX_NOISE; t++) {
+    float *full = buffer(frames);                     /* full-scale noise */
+    uint32_t rng = 0xFEEDu;
+    for (int i = 0; i < 2 * frames; i++) full[i] = frand(&rng);
+    for (int t = FX_LPF; t < NFX; t++) {
         int n0 = own_rows(t) > 0 ? choices(t, 0) : 1, n1 = own_rows(t) > 1 ? choices(t, 1) : 1;
         for (int u = 0; u < n0; u++)
             for (int v = 0; v < n1; v++) {
                 fxparam_defaults();
                 g_fxp[t].p[0] = u; g_fxp[t].p[1] = v;
-                render(fx_init, fx_process, (Run){ t, t, 1, 0, 99, 124 }, in, out, frames);
+                render(fx_init, fx_process, (Run){ t, t, 1, 0, 99, 124 },
+                       t >= FX_WASH ? full : in, out, frames);
                 float peak = 0;
                 int finite = 1;
                 for (int i = 0; i < 2 * frames; i++) {
@@ -153,7 +163,7 @@ static void bounds(void) {
     }
     printf("bounds: largest sample %.2f\n", worst);
     fxparam_defaults();
-    free(in); free(out);
+    free(in); free(out); free(full);
 }
 
 /* largest output / input of a slow 20 Hz .. 16 kHz sine sweep, stick at half */
@@ -184,10 +194,26 @@ static void resonance(void) {
     }
 }
 
+/* how far the tail had come down (dB below its peak, over `window` seconds)
+ * where the output became the input again; *rang: seconds after `release` */
+static float cut_level(const float *in, const float *out, int frames, float release, float window, float *rang) {
+    int cut = 0;                          /* from here on the output is the input */
+    float peak = 0, last = 0;
+    for (int i = 0; i < 2 * frames; i++) {
+        float e = fabsf(out[i] - in[i]);
+        if (e > 0) cut = i / 2 + 1;
+        if (e > peak) peak = e;
+    }
+    for (int i = cut > SEC(window) ? cut - SEC(window) : 0; i < cut; i++)
+        for (int c = 0; c < 2; c++) if (fabsf(out[2 * i + c] - in[2 * i + c]) > last) last = fabsf(out[2 * i + c] - in[2 * i + c]);
+    *rang = (float)cut / RATE - release;
+    return 20 * log10f(last / peak);
+}
+
 /* repeats 85 %, 60 BPM, 1/2 beat: the tail dies away, it is not cut off. The
  * same when the dispatcher is handed another type after the release. */
 static void echo_rings_out(int after) {
-    float release = 3;
+    float release = 3, rang;
     int frames = SEC(release + 27);
     float *in = music(frames, 60), *out = buffer(frames);
     fxparam_defaults();
@@ -196,19 +222,367 @@ static void echo_rings_out(int after) {
     fxparam_row_value(FX_ECHO, 3, val, sizeof val);
     assert(!strcmp(val, "85 %"));
     render(fx_init, fx_process, (Run){ FX_ECHO, after, .2f, .5f, release, 60 }, in, out, frames);
-    int cut = 0;                          /* from here on the output is the input */
-    float peak = 0, last = 0;
-    for (int i = 0; i < 2 * frames; i++) {
-        float e = fabsf(out[i] - in[i]);
-        if (e > 0) cut = i / 2 + 1;
-        if (e > peak) peak = e;
-    }
-    for (int i = cut - SEC(.5); i < cut; i++)         /* one delay time */
-        for (int c = 0; c < 2; c++) if (fabsf(out[2 * i + c] - in[2 * i + c]) > last) last = fabsf(out[2 * i + c] - in[2 * i + c]);
-    float db = 20 * log10f(last / peak), rang = (float)cut / RATE - release;
+    float db = cut_level(in, out, frames, release, .5f, &rang);      /* one delay time */
     printf("echo ring-out (after = %s): %.2f s after the release, last repeat %.1f dB\n", FX_NAMES[after], rang, db);
     CHECK(db <= -55, "ring-out: cut at %.1f dB", db);
     CHECK(rang <= 25.5f, "ring-out: still going after %.2f s", rang);
+    fxparam_defaults();
+    free(in); free(out);
+}
+
+/* Repeats raised, or the tempo dropped, one second into the ring-out */
+static void raise_repeats(float t, int *type, float *a, double *bpm) {
+    (void)type; (void)a; (void)bpm;
+    g_fxp[FX_ECHO].p[0] = t < 4 ? 7 : 13;
+}
+static void drop_tempo(float t, int *type, float *a, double *bpm) {
+    (void)type; (void)a;
+    if (t >= 4) *bpm = 60;
+}
+
+static void echo_tail_follows(const char *what, double bpm, int repeats,
+                              void (*change)(float, int *, float *, double *)) {
+    float release = 3, rang;
+    int frames = SEC(release + 27);
+    float *in = music(frames, bpm), *out = buffer(frames);
+    fxparam_defaults();
+    g_fxp[FX_ECHO].p[0] = repeats;
+    hook = change;
+    render(fx_init, fx_process, (Run){ FX_ECHO, FX_ECHO, .2f, .5f, release, bpm }, in, out, frames);
+    hook = NULL;
+    float db = cut_level(in, out, frames, release, .5f, &rang);
+    printf("echo ring-out, %s: %.2f s after the release, last repeat %.1f dB\n", what, rang, db);
+    CHECK(db <= -55, "ring-out, %s: cut at %.1f dB", what, db);
+    CHECK(rang <= 25.5f, "ring-out, %s: still going after %.2f s", what, rang);
+    fxparam_defaults();
+    free(in); free(out);
+}
+
+/* ---- WASH-OUT and FREEZE -------------------------------------------------- */
+/* white noise, L and R independent unless mono */
+static float *noise(int frames, float level, int mono) {
+    float *p = buffer(frames);
+    uint32_t r = 0xBEEFu;
+    for (int i = 0; i < frames; i++) {
+        p[2 * i] = level * frand(&r);
+        p[2 * i + 1] = mono ? p[2 * i] : level * frand(&r);
+    }
+    return p;
+}
+static void sine(float *p, int from, int to, float hz, float level) {
+    for (int i = from; i < to; i++) p[2 * i] = p[2 * i + 1] = level * (float)sin(2 * M_PI * hz * i / RATE);
+}
+static void silence(float *p, int from, int to) { memset(p + 2 * from, 0, sizeof(float) * 2 * (size_t)(to - from)); }
+
+static float rms(const float *p, float from, float to) {
+    double e = 0;
+    for (int i = 2 * SEC(from); i < 2 * SEC(to); i++) e += (double)p[i] * p[i];
+    return (float)sqrt(e / (2 * (SEC(to) - SEC(from))));
+}
+static float db_of(float x, float ref) { return 20 * log10f(x / ref + 1e-20f); }
+/* samples in [from, to) seconds that differ */
+static int differ(const float *a, const float *b, float from, float to) {
+    int n = 0;
+    for (int i = 2 * SEC(from); i < 2 * SEC(to); i++) if (a[i] != b[i]) n++;
+    return n;
+}
+
+static void wash_hides_the_dry(void) {
+    int frames = SEC(3), click = SEC(1);
+    float *in = buffer(frames), *out = buffer(frames);
+    in[2 * click] = in[2 * click + 1] = .5f;
+    fxparam_defaults();
+    render(fx_init, fx_process, (Run){ FX_WASH, FX_WASH, 1, 0, 99, 124 }, in, out, frames);
+    int early = 0, late = 0;
+    for (int i = 2 * click; i < 2 * (click + 2600); i++) if (out[i] != 0) early++;
+    for (int i = 2 * (click + 2600); i < 2 * frames; i++) if (out[i] != 0) late++;
+    CHECK(!early && late > 1000, "wash click: %d samples undelayed, %d in the cloud", early, late);
+    free(in); free(out);
+}
+
+static void wash_level(void) {
+    int frames = SEC(20);
+    float *in = noise(frames, .25f, 0), *out = buffer(frames);
+    for (int len = 0; len < 3; len++)
+        for (int bri = 0; bri < 3; bri++) {
+            fxparam_defaults();
+            g_fxp[FX_WASH].p[0] = len; g_fxp[FX_WASH].p[1] = bri;
+            render(fx_init, fx_process, (Run){ FX_WASH, FX_WASH, 1, 0, 99, 124 }, in, out, frames);
+            float db = db_of(rms(out, 18, 20), rms(in, 18, 20));
+            printf("wash level: length %d brightness %d: %+.1f dB\n", len, bri, db);
+            CHECK(fabsf(db) <= 6, "wash level: length %d brightness %d: %+.1f dB", len, bri, db);
+        }
+    fxparam_defaults();
+    free(in); free(out);
+}
+
+/* noise below 700 Hz, then silence: how long until the cloud is 60 dB down,
+ * and after 1.3 lengths of new input the output is the input again */
+static void wash_decay(float amount) {
+    static const float LEN[3] = { 4, 8, 15 };
+    float release = 6;
+    int frames = SEC(release + 15 * 1.3f + 2);
+    float *in = noise(frames, .5f, 0), *out = buffer(frames);
+    float lp[2][4] = { { 0 } };
+    for (int i = 0; i < frames; i++)
+        for (int c = 0; c < 2; c++) {
+            float x = in[2 * i + c];
+            for (int k = 0; k < 4; k++) x = lp[c][k] += (x - lp[c][k]) * .095f;
+            in[2 * i + c] = x;
+        }
+    float *quiet = buffer(frames);
+    memcpy(quiet, in, sizeof(float) * 2 * (size_t)SEC(release));
+    for (int len = 0; len < 3; len++) {
+        fxparam_defaults();
+        g_fxp[FX_WASH].p[0] = len; g_fxp[FX_WASH].p[1] = 2;      /* BRIGHT */
+        char val[32];
+        fxparam_row_value(FX_WASH, 3, val, sizeof val);
+        assert(atoi(val) == (int)LEN[len]);
+        Run r = { FX_WASH, FX_WASH, amount, 0, release, 124 };
+        render(fx_init, fx_process, r, quiet, out, frames);
+        /* the cloud alone: at a lower amount the dry sound lies on top */
+        float ref = 0, fell = 0;
+        for (int i = SEC(release - .5f); i < SEC(release); i++)
+            for (int c = 0; c < 2; c++) {
+                float e = out[2 * i + c] - (1 - amount) * quiet[2 * i + c];
+                ref += e * e;
+            }
+        ref = sqrtf(ref / (2 * SEC(.5)));
+        for (float t = release + .1f; t + .1f < release + 1.3f * LEN[len]; t += .1f)
+            if (db_of(rms(out, t, t + .1f), ref) > -60) fell = t + .1f - release;
+        printf("wash decay: %g s at %.1f: 60 dB after %.2f s\n", LEN[len], amount, fell);
+        CHECK(fabsf(fell - LEN[len]) <= .25f * LEN[len], "wash decay: %g s at %.1f: %.2f s", LEN[len], amount, fell);
+        render(fx_init, fx_process, r, in, out, frames);
+        float end = release + 1.3f * LEN[len];
+        CHECK(!differ(out, in, end, (float)frames / RATE), "wash %g s: not the input after %g s", LEN[len], end);
+        CHECK(differ(out, in, release + .5f * LEN[len], release + .6f * LEN[len]), "wash %g s: no tail", LEN[len]);
+    }
+    fxparam_defaults();
+    free(in); free(out); free(quiet);
+}
+
+/* a click 50 ms after the release comes through as it is */
+static void wash_dry_returns(void) {
+    int frames = SEC(3), click = SEC(2.05f);
+    float *in = buffer(frames), *out = buffer(frames);
+    in[2 * click] = .5f; in[2 * click + 1] = -.5f;
+    fxparam_defaults();
+    render(fx_init, fx_process, (Run){ FX_WASH, FX_OFF, 1, 0, 2, 124 }, in, out, frames);
+    CHECK(out[2 * click] == .5f && out[2 * click + 1] == -.5f, "wash: dry after 50 ms is %g", out[2 * click]);
+    free(in); free(out);
+}
+
+/* the length raised while the cloud rings: it is not cut off early */
+static void lengthen(float t, int *type, float *a, double *bpm) {
+    (void)type; (void)a; (void)bpm;
+    g_fxp[FX_WASH].p[0] = t < 3 ? 0 : 2;
+}
+static void wash_length_raised(void) {
+    float release = 2, rang;
+    int frames = SEC(release + 21);
+    float *in = noise(frames, .25f, 0), *out = buffer(frames);
+    fxparam_defaults();
+    hook = lengthen;
+    render(fx_init, fx_process, (Run){ FX_WASH, FX_WASH, 1, 0, release, 124 }, in, out, frames);
+    hook = NULL;
+    float db = cut_level(in, out, frames, release, .2f, &rang);
+    printf("wash length raised while ringing: %.2f s after the release, cut at %.1f dB\n", rang, db);
+    CHECK(db <= -45 && rang > 12 && rang <= 18.5f, "wash raised: cut at %.1f dB after %.2f s", db, rang);
+    fxparam_defaults();
+    free(in); free(out);
+}
+
+/* pushed again after the tail, with silent input: nothing of the old is left */
+static float late_at;
+static void push_late(float t, int *type, float *a, double *bpm) {
+    (void)bpm;
+    if (t >= late_at) { *type = FX_WASH; *a = 1; }
+}
+static void cloud_is_gone(int cloud) {
+    int frames = SEC(10);
+    float *in = noise(frames, .25f, 0), *out = buffer(frames);
+    silence(in, SEC(2), frames);
+    fxparam_defaults();
+    g_fxp[FX_WASH].p[0] = 0;
+    late_at = 8;
+    hook = push_late;
+    render(fx_init, fx_process, (Run){ cloud, cloud, 1, 0, 2, 124 }, in, out, frames);
+    hook = NULL;
+    CHECK(rms(out, 2.2f, 2.5f) > .01f, "%s: no tail", FX_NAMES[cloud]);
+    CHECK(!differ(out, in, 8, 10), "%s pushed after its tail: %d old samples", FX_NAMES[cloud], differ(out, in, 8, 10));
+    fxparam_defaults();
+    free(in); free(out);
+}
+
+/* held over silence the cloud ends in exact 0, not in denormals */
+static void wash_dies_to_zero(void) {
+    int frames = SEC(60);
+    float *in = noise(frames, .25f, 0), *out = buffer(frames);
+    silence(in, SEC(1), frames);
+    fxparam_defaults();
+    g_fxp[FX_WASH].p[0] = 0;
+    render(fx_init, fx_process, (Run){ FX_WASH, FX_WASH, 1, 0, 99, 124 }, in, out, frames);
+    int left = 0;
+    for (int i = 2 * SEC(50); i < 2 * frames; i++) if (out[i] != 0) left++;
+    CHECK(rms(out, 2, 3) > .001f && !left, "wash over silence: %d samples not 0 after 50 s", left);
+    fxparam_defaults();
+    free(in); free(out);
+}
+
+/* 60 s of drone from 1 s of noise: as loud as the input, and it stays */
+static void freeze_holds(float amount, int mono) {
+    int frames = SEC(61);
+    float *in = noise(frames, .25f, mono), *out = buffer(frames);
+    float level = rms(in, 0, 1);
+    silence(in, SEC(1), frames);                /* what is heard then is the drone */
+    fxparam_defaults();
+    render(fx_init, fx_process, (Run){ FX_FREEZE, FX_FREEZE, amount, 0, 99, 124 }, in, out, frames);
+    float first = rms(out, 1.25f, 2.25f), last = rms(out, 59.9f, 60.9f);
+    float db = db_of(first, level);
+    printf("freeze at %.1f (%s): drone %+.1f dB, after 60 s %+.2f dB\n", amount, mono ? "mono" : "stereo", db, db_of(last, first));
+    CHECK(fabsf(db - 20 * log10f(amount)) <= 6, "freeze drone at %.1f: %+.1f dB", amount, db);
+    CHECK(fabsf(db_of(last, first)) <= 1, "freeze held: %+.2f dB after 60 s", db_of(last, first));
+    fxparam_defaults();
+    free(in); free(out);
+}
+
+/* what is played after catching does not get into the drone; with Track
+ * underneath at 100 % it is heard unchanged below it */
+static void freeze_is_closed(void) {
+    int frames = SEC(4);
+    float *in = noise(frames, .25f, 0), *hush = noise(frames, .25f, 0), *a = buffer(frames), *b = buffer(frames);
+    sine(in, SEC(1), frames, 1000, .5f);
+    silence(hush, SEC(1), frames);
+    Run r = { FX_FREEZE, FX_FREEZE, 1, 0, 99, 124 };
+    fxparam_defaults();
+    render(fx_init, fx_process, r, in, a, frames);
+    render(fx_init, fx_process, r, hush, b, frames);
+    CHECK(rms(b, 2, 4) > .05f, "freeze: no drone");
+    CHECK(!differ(a, b, 1, 4), "freeze: the new input is heard (%d samples)", differ(a, b, 1, 4));
+    g_fxp[FX_FREEZE].p[0] = 2;
+    char val[32];
+    fxparam_row_value(FX_FREEZE, 3, val, sizeof val);
+    assert(!strcmp(val, "100 %"));
+    render(fx_init, fx_process, r, in, a, frames);
+    render(fx_init, fx_process, r, hush, b, frames);
+    float worst = 0;
+    for (int i = 2 * SEC(1); i < 2 * frames; i++) if (fabsf(a[i] - b[i] - in[i]) > worst) worst = fabsf(a[i] - b[i] - in[i]);
+    CHECK(worst < 1e-5f, "freeze underneath 100 %%: the dry sound is changed by %g", worst);
+    fxparam_defaults();
+    free(in); free(hush); free(a); free(b);
+}
+
+/* released: a linear fade over the set time, then the input alone */
+static void freeze_fades(float amount) {
+    static const float FADE[3] = { .2f, 1, 4 };
+    float release = 2;
+    int frames = SEC(8);
+    float *in = noise(frames, .25f, 0), *hush = noise(frames, .25f, 0), *out = buffer(frames);
+    silence(hush, SEC(1), frames);
+    for (int k = 0; k < 3; k++) {
+        fxparam_defaults();
+        g_fxp[FX_FREEZE].p[1] = k;
+        float fade = fxparam_num(FX_FREEZE, 1), end = release + fade + .1f;
+        assert(fade == FADE[k]);
+        Run r = { FX_FREEZE, FX_FREEZE, amount, 0, release, 124 };
+        render(fx_init, fx_process, r, in, out, frames);
+        CHECK(!differ(out, in, end, 8), "freeze fade %g: not the input after %g s", fade, end);
+        CHECK(differ(out, in, release, release + .5f * fade), "freeze fade %g: cut at once", fade);
+        render(fx_init, fx_process, r, hush, out, frames);       /* the drone alone */
+        float mid = db_of(rms(out, release + .4f * fade, release + .6f * fade), rms(out, 1.5f, 2));
+        printf("freeze fade %g s at %.1f: %+.1f dB half way\n", fade, amount, mid);
+        CHECK(fabsf(mid + 6) <= 3, "freeze fade %g: %+.1f dB half way", fade, mid);
+        float left = 0;
+        for (int i = 2 * SEC(end); i < 2 * frames; i++) left += fabsf(out[i]);
+        CHECK(left == 0, "freeze fade %g: not silent", fade);
+    }
+    fxparam_defaults();
+    free(in); free(hush); free(out);
+}
+
+static void freeze_of_silence(void) {
+    int frames = SEC(6);
+    float *in = buffer(frames), *out = buffer(frames);
+    fxparam_defaults();
+    render(fx_init, fx_process, (Run){ FX_FREEZE, FX_FREEZE, 1, 0, 3, 124 }, in, out, frames);
+    CHECK(!differ(in, out, 0, 6), "freeze of silence: %d samples not 0", differ(in, out, 0, 6));
+    free(in); free(out);
+}
+
+/* pushed, released, pushed again while the 4 s fade runs */
+static void push_again(float t, int *type, float *a, double *bpm) {
+    (void)type; (void)bpm;
+    *a = t < 2 || t >= 3 ? 1 : 0;
+}
+static float step_in(const float *p, float from, float to) {
+    float d = 0;
+    for (int i = 2 * SEC(from); i < 2 * SEC(to); i++) if (fabsf(p[i + 2] - p[i]) > d) d = fabsf(p[i + 2] - p[i]);
+    return d;
+}
+static void freeze_again(void) {
+    int frames = SEC(6);
+    float *in = noise(frames, .25f, 0), *other = buffer(frames), *a = buffer(frames), *b = buffer(frames);
+    sine(in, SEC(2), frames, 1000, .25f);
+    sine(other, SEC(2), frames, 1000, .25f);
+    fxparam_defaults();
+    g_fxp[FX_FREEZE].p[1] = 2;
+    Run r = { FX_FREEZE, FX_FREEZE, 1, 0, 99, 124 };
+    hook = push_again;
+    render(fx_init, fx_process, r, in, a, frames);
+    render(fx_init, fx_process, r, other, b, frames);     /* first catch: silence */
+    CHECK(!differ(a, b, 3.1f, 6), "freeze again: the old sound is left (%d samples)", differ(a, b, 3.1f, 6));
+    CHECK(rms(a, 4, 6) > .05f, "freeze again: the new sound is not caught");
+    /* no click where the old drone is cleared */
+    float *low = buffer(frames);
+    sine(low, 0, SEC(1), 100, .25f);
+    render(fx_init, fx_process, r, low, a, frames);
+    hook = NULL;
+    float before = step_in(a, 2.5f, 3), at = step_in(a, 3, 3.05f);
+    printf("freeze again: largest step %.4f before, %.4f at the second push\n", before, at);
+    CHECK(at <= 1.5f * before, "freeze again: click %.4f, drone %.4f", at, before);
+    fxparam_defaults();
+    free(in); free(other); free(a); free(b); free(low);
+}
+
+/* the type changed to ECHO at full stick while the cloud rings or is held.
+ * The echo has run for 0.3 s before: its read position then lies in
+ * the part of the buffer the network has used. */
+static float switch_at;
+static void to_echo(float t, int *type, float *a, double *bpm) {
+    (void)bpm;
+    if (t < .3f || t >= switch_at) { *type = FX_ECHO; *a = 1; }
+}
+static void cloud_then_echo(int cloud, float release) {
+    int frames = SEC(8);
+    float *in = noise(frames, .25f, 0), *out = buffer(frames);
+    silence(in, 0, SEC(.4f));
+    silence(in, SEC(2), frames);
+    fxparam_defaults();
+    switch_at = 2.5f;
+    hook = to_echo;
+    render(fx_init, fx_process, (Run){ cloud, cloud, 1, 0, release, 124 }, in, out, frames);
+    hook = NULL;
+    CHECK(rms(out, 2.2f, 2.5f) > .01f, "%s: nothing rings before the change", FX_NAMES[cloud]);
+    CHECK(!differ(out, in, 2.52f, 8), "%s then ECHO: %d samples of old sound", FX_NAMES[cloud], differ(out, in, 2.52f, 8));
+    free(in); free(out);
+}
+
+/* length and damping flipped every block while the cloud sounds */
+static void flip(float t, int *type, float *a, double *bpm) {
+    (void)type; (void)a; (void)bpm;
+    int k = (int)(t * RATE / BLOCK);
+    g_fxp[FX_WASH].p[0] = k % 3; g_fxp[FX_WASH].p[1] = (k / 3) % 3;
+}
+static void wash_settings_move(void) {
+    int frames = SEC(6);
+    float *in = noise(frames, 1, 0), *out = buffer(frames);
+    fxparam_defaults();
+    hook = flip;
+    render(fx_init, fx_process, (Run){ FX_WASH, FX_WASH, 1, 0, 99, 124 }, in, out, frames);
+    hook = NULL;
+    float peak = 0;
+    for (int i = 0; i < 2 * frames; i++) if (!(fabsf(out[i]) <= peak)) peak = fabsf(out[i]);
+    CHECK(peak < 8, "wash, settings moving: peak %g", peak);
     fxparam_defaults();
     free(in); free(out);
 }
@@ -288,6 +662,28 @@ int main(void) {
     resonance();
     echo_rings_out(FX_ECHO);
     echo_rings_out(FX_OFF);
+    echo_tail_follows("repeats raised", 60, 7, raise_repeats);
+    echo_tail_follows("tempo dropped", 124, 13, drop_tempo);
+    wash_hides_the_dry();
+    wash_level();
+    wash_decay(1);
+    wash_decay(.7f);
+    wash_dry_returns();
+    wash_length_raised();
+    wash_settings_move();
+    freeze_holds(1, 0);
+    freeze_holds(1, 1);
+    freeze_holds(.7f, 0);
+    freeze_is_closed();
+    freeze_fades(1);
+    freeze_fades(.7f);
+    freeze_of_silence();
+    freeze_again();
+    cloud_then_echo(FX_WASH, 2);
+    cloud_then_echo(FX_FREEZE, 99);
+    cloud_is_gone(FX_WASH);
+    cloud_is_gone(FX_FREEZE);
+    wash_dies_to_zero();
     roll_fixed_length(.2f);
     roll_fixed_length(1.0f);
     gate_open_time();

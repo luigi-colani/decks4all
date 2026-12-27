@@ -389,6 +389,9 @@ typedef struct FxSlot {
     float  c_hold[2], c_ph;                              /* crush */
     float  fl[2][FL_MAX]; int fw; double lfo;            /* flanger */
     uint32_t rng; float n_ic[2];                         /* noise */
+    /* WASH-OUT and FREEZE: eight delay lines at the start of eb */
+    int    c_len[8], c_pos[8], c_state, c_left; float c_lp[8], c_out, c_in, c_dry;
+    float  since;                 /* seconds since the stick let go */
 } FxSlot;
 void  fx_init(FxSlot *s, int rate);
 void  fx_process(FxSlot *s, int type, float amount, float *buf, int n, double bpm, double phase0, int rate);
