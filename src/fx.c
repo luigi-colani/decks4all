@@ -90,7 +90,7 @@ static void clear_cloud(FxSlot *s) {
     memset(s->eb, 0, sizeof(float) * (size_t)total);
     memset(s->c_pos, 0, sizeof s->c_pos); memset(s->c_lp, 0, sizeof s->c_lp);
     s->c_state = 0; s->c_left = 0; s->c_out = 0; s->c_in = 0; s->c_dry = 1.f;
-    s->c_level = 0; s->c_floor = 0;
+    s->c_level = 0; s->c_floor = 0; s->c_wait = 0;
 }
 
 static void reset_state(FxSlot *s, int type) {
@@ -390,20 +390,25 @@ static void run_cloud(FxSlot *s, float *buf, int n, int rate, int freeze) {
         float under = fxparam_num(FX_FREEZE, 0), fade = fxparam_num(FX_FREEZE, 1);
         /* The amount glides (main.c), so a release is no step: the drone keeps
          * the highest level of this catch until the amount is below half of
-         * it, and fades from there. Only a clear rise during the fade is a
-         * new push. */
-        if (s->c_state == CL_REST && a > 0.04f) {
-            clear_cloud(s);
-            s->c_state = CL_CATCH; s->c_left = (int)(0.25f * rate);
-        } else if (s->c_state == CL_FADE) {
+         * it, and fades from there. After that a clear rise is a new push,
+         * during the fade and after it, so an eased stick that is still held
+         * catches nothing. Once the amount has been below 0.04, the fade over,
+         * a push from 0.04 on catches as the first one did. */
+        if (a < 0.04f) s->c_wait = 0;
+        if (s->c_state == CL_REST || s->c_state == CL_FADE) {
             if (a < s->c_floor) s->c_floor = a;
-            else if (a >= s->c_floor + 0.1f && s->c_left > rate / 200)
+            int rise = a > 0.04f && a >= s->c_floor + fminf(0.1f, 0.5f * s->c_level);
+            if (s->c_state == CL_REST && a > 0.04f && (!s->c_wait || rise)) {
+                clear_cloud(s);
+                s->c_state = CL_CATCH; s->c_left = (int)(0.25f * rate);
+            } else if (s->c_state == CL_FADE && rise && s->c_left > rate / 200)
                 s->c_left = rate / 200;                /* 5 ms out, then catch anew */
         }
         if (s->c_state == CL_CATCH || s->c_state == CL_HOLD) {
             if (a > s->c_level) s->c_level = a;
             if (a < 0.04f || a < 0.5f * s->c_level) {
                 s->c_state = CL_FADE; s->c_left = (int)(fade * rate); s->c_floor = a;
+                s->c_wait = a >= 0.04f;
             }
         }
         for (int k = 0; k < 8; k++) g[k] = 1.f;

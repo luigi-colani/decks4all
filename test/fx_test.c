@@ -583,6 +583,38 @@ static float hover(float t) { return (int)(t * 10) & 1 ? .03f : .05f; }
 static float to_hover(float t) { return t < 1 ? top : hover(t); }
 static float small_rise(float t) { return t < 2 ? top : t < 2.5f ? 0 : .08f; }
 
+/* eased to 0.3 and held: the fade, then nothing, until it is pushed on to 0.6 */
+static float eased_low(float t) { return t < 1 ? 1 : t < 3.5f ? .3f : .6f; }
+/* eased, then let go for a moment only, then a push smaller than the eased stick */
+static float eased_let_go(float t) { return t < 1 ? 1 : t < 3.5f ? .3f : t < 3.8f ? 0 : .08f; }
+/* let go and pushed again when the slot has long been at rest */
+static float pushed_later(float t) { return t < 1 || t >= 4 ? top : 0; }
+
+static void freeze_eased_stays_off(void) {
+    int frames = SEC(5);
+    float *in = noise(frames, .25f, 0), *out = buffer(frames);
+    fxparam_defaults();                               /* fade-out 1 s */
+    render_glide(FX_FREEZE, eased_low, in, out, SEC(3.5f));
+    CHECK(catches == 1, "freeze eased to 0.3 and held: %d catches", catches);
+    CHECK(!differ(out, in, 2.2f, 3.5f), "freeze eased to 0.3: %d samples are not the input", differ(out, in, 2.2f, 3.5f));
+    render_glide(FX_FREEZE, eased_low, in, out, frames);
+    CHECK(catches == 2, "freeze eased to 0.3, then 0.6: %d catches", catches);
+    CHECK(differ(out, in, 4, 5), "freeze eased to 0.3, then 0.6: nothing is heard");
+    render_glide(FX_FREEZE, eased_let_go, in, out, frames);
+    CHECK(catches == 2, "freeze eased, let go, pushed to 0.08: %d catches", catches);
+    free(in); free(out);
+}
+
+static void freeze_later(float max) {
+    int frames = SEC(5);
+    float *in = noise(frames, .25f, 0), *out = buffer(frames);
+    top = max;
+    fxparam_defaults();
+    render_glide(FX_FREEZE, pushed_later, in, out, frames);
+    CHECK(catches == 2, "freeze pushed again after its fade at %.1f: %d catches", max, catches);
+    free(in); free(out);
+}
+
 static void freeze_glide_release(float max, int k) {
     int frames = SEC(8);
     float *in = noise(frames, .25f, 0), *a = buffer(frames), *b = buffer(frames);
@@ -634,8 +666,9 @@ static void freeze_catches_once(const char *what, float (*position)(float), floa
 static void freeze_glide_again(float max) {
     int frames = SEC(6);
     float *in = noise(frames, .25f, 0), *other = buffer(frames), *a = buffer(frames), *b = buffer(frames);
-    sine(in, SEC(2), frames, 1000, .25f);
-    sine(other, SEC(2), frames, 1000, .25f);
+    sine(in, SEC(2), SEC(4), 1000, .25f);
+    sine(other, SEC(2), SEC(4), 1000, .25f);
+    silence(in, SEC(4), frames);                      /* then the drone alone */
     top = max;
     fxparam_defaults();
     g_fxp[FX_FREEZE].p[1] = 2;
@@ -643,7 +676,7 @@ static void freeze_glide_again(float max) {
     CHECK(catches == 2, "freeze pushed again at %.1f: %d catches", max, catches);
     render_glide(FX_FREEZE, twice, other, b, frames);
     CHECK(!differ(a, b, 3.5f, 6), "freeze pushed again at %.1f: old sound left (%d samples)", max, differ(a, b, 3.5f, 6));
-    CHECK(rms(a, 4, 6) > .03f, "freeze pushed again at %.1f: the new sound is not caught", max);
+    CHECK(rms(a, 4.2f, 6) > .03f * max, "freeze pushed again at %.1f: the new sound is not caught", max);
     fxparam_defaults();
     free(in); free(other); free(a); free(b);
 }
@@ -827,6 +860,10 @@ int main(void) {
     freeze_catches_once("released, then a rise under 0.1", small_rise, .7f);
     freeze_glide_again(1);
     freeze_glide_again(.7f);
+    freeze_glide_again(.1f);
+    freeze_eased_stays_off();
+    freeze_later(1);
+    freeze_later(.1f);
     wash_glide_release(1);
     wash_glide_release(.7f);
     roll_fixed_length(.2f);
