@@ -12,7 +12,7 @@ echo "Test output in $base"
 mkdir "$base/music"
 unset OD2_DEADZONE
 
-fail() { echo "stick_curve: $name: $1"; exit 1; }
+fail() { echo "stick_curve: $name: $1" >&2; exit 1; }
 run() {   # run <name> <settings.conf lines> <script> [VAR=value]
   name=$1; mkdir "$base/$name"; log="$base/$name.log"; conf="$base/$name/settings.conf"
   [ -z "$2" ] || printf '%b' "$2" > "$conf"
@@ -68,6 +68,12 @@ run switch 'fxp_hpf_curve = 3\nfxp_lpf_curve = 3\n' "0.1:stickAy=-0.5,0.7:fxstat
 2.3:stickAy=-0.5,2.9:stickAy=0.33,3.5:fxstate,3.6:stickAy=-0.33,4.2:fxstate" OD2_SECONDS=5
 up 1 1.00 0; up 2 1.00 0; up 3 0.00 0; up 4 0.00 0; up 5 0.00 0
 grep '] fxstate:' "$log" | sed -n 4p | grep -q 'dn 0.00' || fail "down is off between 40 and 50 %"
+# at rest both directions are off again, also when the curve was changed while
+# the stick was pushed (the curve comes back in the same frame as the next half
+# push): that push does not come on by itself
+run switch-stale 'fxp_hpf_curve = 3\n' "0.1:stickAy=-0.5,0.7:fxstate,0.8:fxp_hpf_curve=0,\
+0.9:stickAy=0,1.1:fxp_hpf_curve=3,1.1:stickAy=-0.33,1.7:fxstate" OD2_SECONDS=2
+up 1 1.00 0; up 2 0.00 0
 # a MIDI FX knob: the maximum, no curve; both effects, stick deck and mixer mode
 midi='0.1:stickAy=0,0.1:midifxA=1,0.7:fxstate,0.8:midifxA=0.5,1.4:fxstate,1.5:midifxA=-1,2.1:fxstate'
 midiconf='fxp_hpf_curve = 1\nfxp_hpf_max = 50\nfxp_lpf_max = 60\n'

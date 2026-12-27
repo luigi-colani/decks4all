@@ -969,6 +969,7 @@ typedef struct {
     int   mixmode_sel[2];         /* each deck's selected strip control, see mixmode_control() */
     int   sub;                    /* settings submenu: 0 none, 1 mapping, 2 audio */
     int   sub_sel, sub_scroll;
+    int   fx_page;                /* Effect settings page: the effect shown, FX_* */
     int   map_wait;               /* waiting for a pad button to assign */
     Uint32 map_wait_until;
     int   map_confirm;
@@ -1090,6 +1091,10 @@ int settings_row_height(int n);
 /* recording: what the user sees (recui.c) */
 #define NRECROWS 8
 #define SUB_RECDIR 11             /* g_ui.sub: the folder chooser */
+#define SUB_FX 13                 /* g_ui.sub: Effect settings (fxparam.h), the rows of g_ui.fx_page */
+const char *fx_page_row_name(int i);
+void        fx_page_row_value(int i, char *buf, size_t n);
+void        fx_page_row_change(int i, int dir);
 int  settings_rec_row(int setting);                       /* 0..NRECROWS-1, -1: another setting */
 const char *rec_row_name(int i);
 void rec_row_value(int i, char *b, size_t n);

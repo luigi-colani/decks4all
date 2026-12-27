@@ -2306,7 +2306,7 @@ static void draw_pane_hints(int y0, int browser) {
     } else if (g_ui.settings && g_ui.sub == 3) {
         t1 = "@UP / @DOWN scroll";
         t2 = "@B back    @SELECT + @START quit";
-    } else if (g_ui.settings && (g_ui.sub == 2 || g_ui.sub == 4 || g_ui.sub == 5 || g_ui.sub == 6 || g_ui.sub == 7 || g_ui.sub == 8 || g_ui.sub == 9 || g_ui.sub == 10 || g_ui.sub == SUB_CLOCK)) {
+    } else if (g_ui.settings && (g_ui.sub == 2 || g_ui.sub == 4 || g_ui.sub == 5 || g_ui.sub == 6 || g_ui.sub == 7 || g_ui.sub == 8 || g_ui.sub == 9 || g_ui.sub == 10 || g_ui.sub == SUB_CLOCK || g_ui.sub == SUB_FX)) {
         t1 = g_ui.sub == SUB_CLOCK ? "@UP / @DOWN choose    @LEFT / @RIGHT change    @A on the last row sets the clock" : "@UP / @DOWN choose    @LEFT / @RIGHT change (applies at once)";
         t2 = "@B back (saves)    @SELECT + @START quit";
     } else if (g_ui.settings) {
@@ -3657,6 +3657,14 @@ static void draw_settings_page(void) {
         draw_rows_page("STICK LIGHTS", NSTICKROWS, stick_row_name, stick_row_value, info, 2); return;
     }
     if (g_ui.sub == 5) { draw_stems_page(); return; }
+    if (g_ui.sub == SUB_FX) {
+        int t = g_ui.fx_page;
+        const char *info[2] = { "Maximum strength: what a full push gives. The whole travel of the stick stays in use." };
+        info[1] = t == FX_LPF || t == FX_HPF ? "At 85 % or less the filter never mutes the deck."
+                : t == FX_ECHO || t == FX_ROLL || t == FX_GATE ? "The push picks the beat: 1/4 from 35 %, 1/8 from 60 %, 1/16 from 85 %."
+                : t == FX_FREEZE ? "Catches the first quarter of a second after the push, then holds it." : NULL;
+        draw_rows_page("EFFECT SETTINGS", fxparam_rows(t), fx_page_row_name, fx_page_row_value, info, info[1] ? 2 : 1); return;
+    }
     if (g_ui.sub == SUB_CLOCK) {
         char now[160]; int ok; sysclock_status(now, sizeof now, &ok);
         const char *info[] = { now, "AUTOMATIC ON: with Wi-Fi the time sets itself. Switch it off to set another time.",
@@ -3760,7 +3768,7 @@ static void draw_settings_page(void) {
     case 3: help = "Gain & Safety controls auto-gain, manual trim, the leveler and the soft limiter."; break;
     case 4: help = "Decks controls the deck mode, screen arrangement and per-deck display options."; break;
     case 5: help = "Playback controls beat grids, quantization, pitch range, key lock and sync behavior."; break;
-    case 6: help = "Controls includes pad / MIDI mapping and the FX actions for each deck."; break;
+    case 6: help = "Controls includes pad / MIDI mapping, the FX actions, the effect settings and the stick dead zone."; break;
     case 7: help = "Library controls played marks, key display source, the BPM analysis range for this folder, and how many files a folder may have before the analysis looks at the free space."; break;
     case 8: help = "Stems settings apply when a track has a Stems folder or sibling stem files."; break;
     case 9: help = "DVS decodes line-level timecode. Connect inputs, disable direct monitoring, then enable capture."; break;

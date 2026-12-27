@@ -1148,6 +1148,7 @@ static void settings_press(int b) {
     if (g_ui.sub == 9) { rows_menu_press(b, NACACHEROWS, acache_row_change); return; }
     if (g_ui.sub == 10) { rows_menu_press(b, NSTICKROWS, stick_row_change); return; }
     if (g_ui.sub == SUB_CLOCK) { rows_menu_press(b, NCLOCKROWS, clock_row_change); return; }
+    if (g_ui.sub == SUB_FX) { rows_menu_press(b, fxparam_rows(g_ui.fx_page), fx_page_row_change); return; }
     if (g_ui.sub == 8) { rows_menu_press(b, DVS_ROWS, dvs_change); return; }
     if (g_ui.sub == 7 || g_ui.sub == 6) {
         if (g_ui.sub == 7) rows_menu_press(b, LINK_ROWS, link_change);
@@ -1340,10 +1341,12 @@ static float reach_scale(int a, float v);
 
 /* A stick push (-1..1 after reach_scale, + up) as a signed effect amount: the
  * curve and maximum of the effect in that direction. SWITCH keeps a state per
- * deck and direction; the side the stick is not on is off again. */
+ * deck and direction; the side the stick is not on is off again, and at rest
+ * both are. */
 static int g_fx_switch[2][2];                      /* [deck][0 up, 1 down] */
 static float fx_stick(int k, float s) {
     int dir = s < 0;
+    if (s == 0) { g_fx_switch[k][0] = g_fx_switch[k][1] = 0; return 0; }
     g_fx_switch[k][!dir] = 0;
     float a = fxparam_shape(g_eng.fx_type[k][dir], fabsf(s), &g_fx_switch[k][dir]);
     return dir ? -a : a;
@@ -1791,13 +1794,17 @@ static void continuous(float dt) {
                 if (g_ui.sub == 2 && g_ui.sub_sel == 6 && cue_level_hold(b, now)) continue;
                 if (g_held[b] && now - g_down_at[b] > 350 && now - g_repeat_at[b] > 90) {
                     g_repeat_at[b] = now;
-                    int n = g_ui.sub == 1 ? NACT : g_ui.sub == 4 ? NGAINROWS : g_ui.sub == 5 ? NSTEMROWS : g_ui.sub == 6 ? NLAYOUTROWS : g_ui.sub == 7 ? LINK_ROWS : g_ui.sub == 8 ? DVS_ROWS : g_ui.sub == 9 ? NACACHEROWS : g_ui.sub == 10 ? NSTICKROWS : g_ui.sub == SUB_CLOCK ? NCLOCKROWS : audio_row_count();
+                    int n = g_ui.sub == 1 ? NACT : g_ui.sub == 4 ? NGAINROWS : g_ui.sub == 5 ? NSTEMROWS : g_ui.sub == 6 ? NLAYOUTROWS : g_ui.sub == 7 ? LINK_ROWS : g_ui.sub == 8 ? DVS_ROWS : g_ui.sub == 9 ? NACACHEROWS : g_ui.sub == 10 ? NSTICKROWS : g_ui.sub == SUB_CLOCK ? NCLOCKROWS : g_ui.sub == SUB_FX ? fxparam_rows(g_ui.fx_page) : audio_row_count();
                     if (g_ui.sub == 3) { if (b <= B_DOWN) settings_press(b); continue; }
                     if (b <= B_DOWN) g_ui.sub_sel = (g_ui.sub_sel + (b == B_UP ? n - 1 : 1)) % n;
                     else if (g_ui.sub == 2 && (g_ui.sub_sel == 5 || g_ui.sub_sel == 6 || g_ui.sub_sel == 9)) audio_row_change(g_ui.sub_sel, b == B_LEFT ? -1 : 1);
                     else if (g_ui.sub == 4) gain_row_change(g_ui.sub_sel, b == B_LEFT ? -1 : 1);
                     else if (g_ui.sub == SUB_CLOCK && g_ui.sub_sel >= CLK_YEAR && g_ui.sub_sel <= CLK_MINUTE) clock_row_change(g_ui.sub_sel, b == B_LEFT ? -1 : 1);
                     else if (g_ui.sub == 9 && g_ui.sub_sel <= 1) acache_row_change(g_ui.sub_sel, b == B_LEFT ? -1 : 1);
+                    else if (g_ui.sub == SUB_FX) {             /* the maximum and the percentages */
+                        char v[32]; fx_page_row_value(g_ui.sub_sel, v, sizeof v);
+                        if (strchr(v, '%')) fx_page_row_change(g_ui.sub_sel, b == B_LEFT ? -1 : 1);
+                    }
                 }
             }
     } else if (g_ui.settings) {
@@ -3029,8 +3036,8 @@ int main(int argc, char **argv) {
                         } else if (sub==2) {
                             int i=(y-56)/audio_row_height();
                             if (y>=56 && i<audio_row_count()) { g_ui.sub_sel=i; settings_press(x<SCREEN_W/2?B_LEFT:B_A); }
-                        } else if ((sub>=5 && sub<=8) || sub==10 || sub==SUB_CLOCK) {
-                            int count=sub==5?NSTEMROWS:sub==6?NLAYOUTROWS:sub==7?LINK_ROWS:sub==10?NSTICKROWS:sub==SUB_CLOCK?NCLOCKROWS:DVS_ROWS;
+                        } else if ((sub>=5 && sub<=8) || sub==10 || sub==SUB_CLOCK || sub==SUB_FX) {
+                            int count=sub==5?NSTEMROWS:sub==6?NLAYOUTROWS:sub==7?LINK_ROWS:sub==10?NSTICKROWS:sub==SUB_CLOCK?NCLOCKROWS:sub==SUB_FX?fxparam_rows(g_ui.fx_page):DVS_ROWS;
                             int i=(y-56)/settings_row_height(count);
                             if (i>=0 && i<count) { g_ui.sub_sel=i; settings_press(x<SCREEN_W/2?B_LEFT:B_A); }
                         } else settings_press(x<SCREEN_W/2?B_LEFT:B_A);

@@ -32,7 +32,8 @@ static char g_path[1100];
 /* Every former submenu is represented by rows in one of these tabs.  The
  * synthetic IDs keep the old setting IDs and persistence keys untouched. */
 enum { PAGE_GAIN = 1000, PAGE_AUDIO = 1100, PAGE_CUE = 1200, PAGE_LINK = 1300, PAGE_MAPPING = 1400,
-       PAGE_STEMS = 1500, PAGE_DVS = 1600, PAGE_LAYOUT = 1700, PAGE_CREDITS = 1800, PAGE_REC = 1900, SET_ANA_LIMIT = 2000, SET_SYSTIME = 2001 };
+       PAGE_STEMS = 1500, PAGE_DVS = 1600, PAGE_LAYOUT = 1700, PAGE_CREDITS = 1800, PAGE_REC = 1900, SET_ANA_LIMIT = 2000, SET_SYSTIME = 2001,
+       SET_FXPAGE = 2002, SET_DEADZONE = 2003 };
 static const int SETTINGS_ORDER[] = {
     SET_SKIN, SET_PALETTE, SET_WAVE, SET_BACKDROP, SET_STICKLIGHT,
     PAGE_LAYOUT + 12,
@@ -43,7 +44,7 @@ static const int SETTINGS_ORDER[] = {
     PAGE_REC + 0, PAGE_REC + 1, PAGE_REC + 2, PAGE_REC + 3, PAGE_REC + 4, PAGE_REC + 5, PAGE_REC + 6, PAGE_REC + 7,
     PAGE_GAIN + 0, PAGE_GAIN + 1, PAGE_GAIN + 2, PAGE_GAIN + 3, PAGE_GAIN + 4, PAGE_GAIN + 5, PAGE_GAIN + 6, PAGE_GAIN + 7, PAGE_GAIN + 8, PAGE_GAIN + 9, PAGE_GAIN + 10, PAGE_GAIN + 11, PAGE_GAIN + 12, PAGE_GAIN + 13,
     PAGE_LINK + 0, PAGE_LINK + 1, PAGE_LINK + 2, PAGE_LINK + 3, PAGE_LINK + 4, PAGE_LINK + 5, PAGE_LINK + 6, PAGE_LINK + 7, PAGE_LINK + 8,
-    PAGE_MAPPING, SET_FX_AU, SET_FX_AD, SET_FX_BU, SET_FX_BD,
+    PAGE_MAPPING, SET_FX_AU, SET_FX_AD, SET_FX_BU, SET_FX_BD, SET_FXPAGE, SET_DEADZONE,
     SET_PLAYED, SET_KEYSRC, SET_BPM_RANGE, SET_ANA_LIMIT,
     PAGE_STEMS + 0, PAGE_STEMS + 1, PAGE_STEMS + 2,
     PAGE_DVS + 0, PAGE_DVS + 1, PAGE_DVS + 2, PAGE_DVS + 3, PAGE_DVS + 4, PAGE_DVS + 5,
@@ -64,7 +65,7 @@ int settings_tab_of(int s) {
     if ((s >= PAGE_AUDIO && s < PAGE_AUDIO + 11) || settings_rec_row(s) >= 0) return 1;
     if (s >= PAGE_GAIN && s < PAGE_GAIN + NGAINROWS) return 3;
     if (s >= PAGE_LINK && s < PAGE_LINK + LINK_ROWS) return 0;
-    if (s == PAGE_MAPPING || (s >= SET_FX_AU && s <= SET_FX_BD)) return 6;
+    if (s == PAGE_MAPPING || (s >= SET_FX_AU && s <= SET_FX_BD) || s == SET_FXPAGE || s == SET_DEADZONE) return 6;
     if (s == SET_PLAYED || s == SET_KEYSRC || s == SET_BPM_RANGE || s == SET_ANA_LIMIT) return 7;
     if (s >= PAGE_STEMS && s < PAGE_STEMS + NSTEMROWS) return 8;
     if (s >= PAGE_DVS && s < PAGE_DVS + DVS_ROWS) return 9;
@@ -142,6 +143,8 @@ const char *settings_name(int i) {
     if (i == PAGE_MAPPING) return "Button & MIDI mapping";
     if (i == PAGE_CREDITS) return "Credits and version";
     if (i == SET_SYSTIME) return "System time";
+    if (i == SET_FXPAGE) return "Effect settings";
+    if (i == SET_DEADZONE) return "Stick dead zone";
     if (i == SET_ANA_LIMIT) return "Analysis limit (files per folder)";
     if (page_id(i, &p, &r)) {
         if (p == PAGE_GAIN) return gain_row_name(r);
@@ -160,6 +163,8 @@ void settings_value(int i, char *b, size_t n) {
     if (i == PAGE_MAPPING) { snprintf(b, n, "EDIT ACTIONS"); return; }
     if (i == PAGE_CREDITS) { snprintf(b, n, "Kim Schultz"); return; }
     if (i == SET_SYSTIME) { sysclock_now(b, n); return; }
+    if (i == SET_FXPAGE) { snprintf(b, n, "OPEN"); return; }
+    if (i == SET_DEADZONE) { snprintf(b, n, "%d %%", stick_deadzone()); return; }
     if (i == SET_ANA_LIMIT) { if (g_set.ana_limit) snprintf(b, n, "%d", g_set.ana_limit); else snprintf(b, n, "OFF"); return; }
     if (page_id(i, &p, &r)) {
         if (p == PAGE_GAIN) gain_row_value(r,b,n);
@@ -260,6 +265,12 @@ void settings_change(int i, int dir) {
         if (!sysclock_can_set()) { ui_toast_for(3000, "SET THE CLOCK IN THE SYSTEM SETTINGS"); return; }
         g_ui.sub = SUB_CLOCK; g_ui.sub_sel = 0; g_ui.sub_scroll = 0; sysclock_open(); return;
     }
+    if (i == SET_FXPAGE) {                 /* starts on the up effect of deck A (single deck: the assigned one) */
+        int t = g_set.fx[layout_single_deck() ? assigned_deck_b() : 0][0];
+        g_ui.fx_page = t ? t : FX_LPF;
+        g_ui.sub = SUB_FX; g_ui.sub_sel = 0; g_ui.sub_scroll = 0; return;
+    }
+    if (i == SET_DEADZONE) { g_set.deadzone = clampi(stick_deadzone() + dir, 5, 30); return; }
     if (i == SET_ANA_LIMIT) { g_set.ana_limit = step(ANA_V, N(ANA_V), g_set.ana_limit, dir); library_limit_changed(); return; }
     if (i == PAGE_CREDITS) { g_ui.sub = 3; g_ui.sub_sel = 0; g_ui.sub_scroll = 0; return; }
     if (page_id(i, &p, &r)) {
@@ -310,6 +321,14 @@ void settings_change(int i, int dir) {
         g_ui.sub_sel = 0; g_ui.sub_scroll = 0; g_ui.map_confirm = 0; return;
     }
     apply(i);
+}
+
+/* Settings > Effect settings (fxparam.h): the rows of the effect on the page */
+const char *fx_page_row_name(int i) { return fxparam_row_name(g_ui.fx_page, i); }
+void fx_page_row_value(int i, char *b, size_t n) { fxparam_row_value(g_ui.fx_page, i, b, n); }
+void fx_page_row_change(int i, int dir) {
+    if (i != fxparam_rows(g_ui.fx_page) - 1) fxparam_row_change(&g_ui.fx_page, i, dir);
+    else if (dir > 0) fxparam_reset(g_ui.fx_page);       /* the last row: Reset this effect */
 }
 
 /* Settings > Stick lights (sticklight.h): keys and rows in SLS_* order */
