@@ -239,6 +239,7 @@ checks: host tempo-test lowres-test acache-test track-valid-test cuering-test bt
 	sh test/client_deck.sh
 	sh test/fn_layer.sh
 	sh test/mixer_mode.sh
+	sh test/stick_curve.sh
 	sh test/cache_long.sh
 	sh test/seek_test.sh
 	sh test/acache_settings.sh

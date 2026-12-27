@@ -334,6 +334,7 @@ void stick_row_change(int i, int dir) {
 
 void settings_load(const char *data_dir) {
     snprintf(g_path, sizeof g_path, "%s/settings.conf", data_dir);
+    fxparam_defaults();
     g_set.bcols = BC_DEFAULT;
     g_set.acache_pre_s = 5; g_set.acache_window_s = 5 * 60;  g_set.acache_lowres = ACACHE_LOWRES_DISC; g_set.acache_lowres_bg = 1;
     g_set.led_on = 1; memcpy(g_set.led_cfg, sticklight_defaults, sizeof g_set.led_cfg);
@@ -355,7 +356,7 @@ void settings_load(const char *data_dir) {
             if (!strncmp(line, "rec_dir = ", 10)) { snprintf(g_set.rec_dir, sizeof g_set.rec_dir, "%s", line + 10); continue; }
             if (!strncmp(line, "rec_base = ", 11)) { rec_clean_name(line + 11, g_set.rec_base, sizeof g_set.rec_base, "REC-"); continue; }
             if (!strncmp(line, "cue_dev = ", 10)) { snprintf(g_set.cue_dev, sizeof g_set.cue_dev, "%s", line + 10); continue; }
-            if (sscanf(line, " %63[a-z_] = %d", k, &v) != 2) continue;
+            if (sscanf(line, " %63[a-z0-9_] = %d", k, &v) != 2) continue;
             if (!strcmp(k, "skin")) ui_legacy_skin(v, &g_set.skin, &g_set.palette);       /* 1.1: one list of 9 */
             else if (!strcmp(k, "look_skin")) g_set.skin = v;
             else if (!strcmp(k, "look_palette")) g_set.palette = v;
@@ -446,6 +447,8 @@ void settings_load(const char *data_dir) {
             /* Big resolution mode was removed. Ignore its old keys so older
              * settings files remain readable without reviving the feature. */
             else if (!strcmp(k, "dual_view")) g_set.dual_view = clampi(v, 0, 7);
+            else if (!strcmp(k, "deadzone")) g_set.deadzone = v >= 5 && v <= 30 ? v : 0;
+            else fxparam_load(k, v);
         }
         fclose(f);
         od2_log("settings: loaded %s", g_path);
@@ -504,6 +507,9 @@ void settings_save(void) {
     fprintf(f,"pair_swap = %d\ndeck_a_dev = %s\ndeck_b_dev = %s\nquad_dev = %s\n",
             g_set.pair_swap,g_set.deck_dev[0],g_set.deck_dev[1],g_set.quad_dev);
     fprintf(f, "out_dev = %s\ncue_dev = %s\n", g_set.out_dev, g_set.cue_dev);
+    fprintf(f, "# Sticks: deadzone in %% (0 = OD2_DEADZONE, else 14); fxp_<effect>_curve 0 linear 1 soft 2 hard 3 switch, _max %% of full, _1 _2 the effect's own rows\n"
+               "deadzone = %d\n", g_set.deadzone);
+    fxparam_save(f);
     fclose(f);
     od2_log("settings: saved");
 }

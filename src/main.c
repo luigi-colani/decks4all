@@ -157,6 +157,26 @@ static void pad_config(void) {
     g_inv[2] = envi("OD2_INVERT_RX", 0) ? -1 : 1; g_inv[3] = envi("OD2_INVERT_RY", 0) ? -1 : 1;
 }
 
+/* The stick dead zone in percent: the setting once it was changed, else
+ * OD2_DEADZONE (a fraction, pad.conf), else 14. axis() asks every frame, so
+ * the environment is read once. */
+int stick_deadzone(void) {
+    static int env;
+    if (g_set.deadzone) return g_set.deadzone;
+    if (!env) {
+        float f = envf("OD2_DEADZONE", 0.14f) * 100;
+        env = f > 30 ? 30 : f >= 5 ? (int)lrintf(f) : 5;
+    }
+    return env;
+}
+/* a raw stick value without the dead zone, rescaled to -1..1 */
+static float dead_zone(float v) {
+    float dz = stick_deadzone() / 100.f, av = fabsf(v);
+    if (av < dz) return 0;
+    v = (v < 0 ? -1 : 1) * (av - dz) / (1 - dz);
+    return v > 1 ? 1 : v < -1 ? -1 : v;
+}
+
 static float g_fake_axis[4]; static int g_fake_on;   /* test mode: stickAx= etc. */
 static float axis(int a) {
     float v;
@@ -167,10 +187,7 @@ static float axis(int a) {
         v = SDL_GameControllerGetAxis(g_gc, ax[a]) / 32767.f;
     } else if (g_joy) v = SDL_JoystickGetAxis(g_joy, g_axis[a]) / 32767.f * g_inv[a];
     else return 0;
-    float dz = envf("OD2_DEADZONE", 0.14f), av = fabsf(v);
-    if (av < dz) return 0;
-    v = (v < 0 ? -1 : 1) * (av - dz) / (1 - dz);
-    return v > 1 ? 1 : v < -1 ? -1 : v;
+    return dead_zone(v);
 }
 
 /* ---- actions ------------------------------------------------------------- */
@@ -1320,6 +1337,23 @@ static void editor_continuous(float dt, const float *st) {
  * layer's tempo / volume and the jog do not jump in. */
 static int g_stick_used[2];
 static float reach_scale(int a, float v);
+
+/* A stick push (-1..1 after reach_scale, + up) as a signed effect amount: the
+ * curve and maximum of the effect in that direction. SWITCH keeps a state per
+ * deck and direction; the side the stick is not on is off again. */
+static int g_fx_switch[2][2];                      /* [deck][0 up, 1 down] */
+static float fx_stick(int k, float s) {
+    int dir = s < 0;
+    g_fx_switch[k][!dir] = 0;
+    float a = fxparam_shape(g_eng.fx_type[k][dir], fabsf(s), &g_fx_switch[k][dir]);
+    return dir ? -a : a;
+}
+/* a MIDI FX knob: the maximum, no curve */
+static float fx_midi(int k) {
+    float m = g_midi_fx[k], a = fxparam_limit(g_eng.fx_type[k][m < 0], fabsf(m));
+    return m < 0 ? -a : a;
+}
+
 static int select_gestures(void) {                 /* 1: SELECT was part of one */
     int used = 0;
     for (int k = 0; k < (layout_single_deck()?1:2); k++) {
@@ -1331,8 +1365,11 @@ static int select_gestures(void) {                 /* 1: SELECT was part of one 
             const char *nm = dir ? "DOWN" : "UP";
             if (g_ui.fx_lock[k][dir]) { g_ui.fx_lock[k][dir] = 0; ui_toast("DECK %c  %s FX UNLOCKED", 'A' + k, nm); }
             else {
-                g_ui.fx_lock[k][dir] = 1; g_ui.fx_lock_val[k][dir] = fabsf(s);
-                ui_toast("DECK %c  %s FX LOCKED  (stick %s + SELECT to unlock)", 'A' + k, nm, dir ? "down" : "up");
+                float amt = fabsf(fx_stick(k, s));      /* nothing to hold at 0 (SWITCH below half) */
+                if (amt > 0) {
+                    g_ui.fx_lock[k][dir] = 1; g_ui.fx_lock_val[k][dir] = amt;
+                    ui_toast("DECK %c  %s FX LOCKED  (stick %s + SELECT to unlock)", 'A' + k, nm, dir ? "down" : "up");
+                }
             }
             g_stick_used[k] = used = 1;
         } else if (fabsf(reach_scale(k * 2, x)) >= 0.75f) {
@@ -1690,7 +1727,7 @@ static void continuous(float dt) {
             if (fabsf(x) >= fabsf(y)) d->jog = x;
             else { d->jog = 0; mixmode_stick(d, k, reach_scale(k * 2 + 1, y), dt); }
             if (!d->jog) d->jog = mapping_jog(k);
-            ftarget = g_midi_fx[k];                        /* a MIDI FX knob still works */
+            ftarget = fx_midi(k);                          /* a MIDI FX knob still works */
         } else {
             if (layout_single_deck()) {
                 float rx=st[2], ry=st[3];
@@ -1703,10 +1740,12 @@ static void continuous(float dt) {
                     mixer_set(ch,mixer_value(ch)-ry*.9f*dt);
                 }
             }
+            float push = 0;                                    /* the stick as an effect: + up */
             if (fabsf(x) >= fabsf(y)) { d->jog = x; }
-            else { d->jog = 0; if (!g_set.hc_mode[k]) ftarget = -reach_scale(k * 2 + 1, y); }
+            else { d->jog = 0; if (!g_set.hc_mode[k]) push = -reach_scale(k * 2 + 1, y); }
+            ftarget = fx_stick(k, push);                       /* also at rest: SWITCH turns off */
             if (!d->jog) d->jog=mapping_jog(k);
-            if (ftarget == 0) ftarget = g_midi_fx[k];          /* a MIDI FX knob, when the stick rests */
+            if (push == 0) ftarget = fx_midi(k);               /* a MIDI FX knob, when the stick rests */
         }
         /* the two effects are independent: a locked one holds (everywhere), the
          * other still follows the stick */
@@ -2316,6 +2355,11 @@ static void run_cmd(const char *c) {
         g_ui.mixmode, mixmode_control(0, g_ui.mixmode_sel[0]), mixmode_control(1, g_ui.mixmode_sel[1]),
         g_eng.deck[0].volume, g_eng.deck[0].eq[0], g_eng.deck[0].eq[1], g_eng.deck[0].eq[2],
         g_eng.deck[1].volume, g_eng.deck[1].eq[0], g_eng.deck[1].eq[1], g_eng.deck[1].eq[2], g_ui.mixer_open);
+    else if (IS("midifxA")) g_midi_fx[0] = (float)v;
+    else if (IS("rawdz")) od2_log("rawdz: %.2f -> %.2f (dead zone %d %%)", v, dead_zone((float)v), stick_deadzone());
+    else if (!strncmp(c, "fxp_", 4) && eq) {          /* fxp_<effect>_<what>=N, as in settings.conf */
+        char k[64]; snprintf(k, sizeof k, "%.*s", (int)(eq - c), c); fxparam_load(k, (int)v);
+    }
     else if (IS("vols")) od2_log("vols: A %.3f B %.3f xfade %.3f midi_fx %.2f %.2f", g_eng.deck[0].volume, g_eng.deck[1].volume, g_eng.xfade, g_midi_fx[0], g_midi_fx[1]);
     else if (IS("fxstate")) od2_log("fxstate: A up %.2f dn %.2f lock %d/%d | B up %.2f dn %.2f lock %d/%d",
         g_eng.deck[0].fx_amt[0], g_eng.deck[0].fx_amt[1], g_ui.fx_lock[0][0], g_ui.fx_lock[0][1],

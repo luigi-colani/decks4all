@@ -1081,6 +1081,7 @@ typedef struct {
     int ana_limit;                /* Settings > LIBRARY: more tracks than this are analysed only while the card has room; 0 off */
     char rec_dir[1024];           /* "" = RECORDINGS in the music folder */
     char rec_base[48];
+    int deadzone;                 /* stick dead zone in %, 0 = never changed (stick_deadzone()) */
 } Settings;
 enum { BC_ARTIST = 1, BC_BPM = 2, BC_KEY = 4, BC_TIME = 8, BC_ALBUM = 16, BC_GENRE = 32, BC_LUFS = 64, BC_TAGS = 128, BC_FILE = 256 };
 #define BC_DEFAULT (BC_ARTIST | BC_BPM | BC_KEY | BC_TIME | BC_ALBUM | BC_GENRE | BC_TAGS)
@@ -1166,6 +1167,7 @@ void deck_perform(Deck *,int,int);
 void deck_hot(Deck *d, int slot);
 void deck_reloop(Deck *d);
 extern Settings g_set;
+int stick_deadzone(void);                          /* the stick dead zone in use, in % */
 /* Layout mode 3 is double-deck on the host and single-deck on its assigned
  * handheld clients. Mode 4 (DOUBLE DECK MULTIPLAYER) is double-deck on both
  * host and clients: every device sees both decks, clients control remotely. */
