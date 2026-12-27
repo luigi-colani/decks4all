@@ -44,9 +44,9 @@ int main(int argc,char **argv) {
     CHECK(tr->windowed,"the copy is decoded around the playhead only");
     deck_load(copy,tr); host.track=&(Track){.rate=1000}; host.keylock=1;
     pos=2; host.playing=1; double a=run(1.5); CHECK(a<.3,"PLAY: in its place after %.2f s",a);
-    int n=atomic_load(&copy->join_n);
+    int n=atomic_load(&copy->jumps);   /* late joins and jumps on time: either way of landing counts */
     pos=600; a=run(5); CHECK(a<2.5,"a jump to a place that is not decoded: there after %.2f s",a);
-    CHECK(atomic_load(&copy->join_n)==n+1,"it landed once (%d)",atomic_load(&copy->join_n)-n);
+    CHECK(atomic_load(&copy->jumps)==n+1,"it landed once (%d)",atomic_load(&copy->jumps)-n);
     pos=300; run(.2); pos=900; a=run(5); CHECK(a<2.5,"two jumps in a row: at the second after %.2f s",a);
     host.loop_start=400000; host.loop_end=404000; host.loop_on=1; pos=401; a=run(5); CHECK(a<2.5,"into a loop far away: there after %.2f s",a);
     host.loop_on=0; run(.5);
