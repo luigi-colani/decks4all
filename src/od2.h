@@ -952,7 +952,7 @@ typedef struct {
     int   relayout;               /* Text size changed: lay the screen out again */
     int   fx_lock[2][2];          /* [deck][0 up, 1 down] stick FX locked (stick + SELECT) */
     int   hc_bank[2];             /* HOT CUE mode stick: -1 rest, 0 up (cues 1-4), 1 down (cues 5-8) */
-    float fx_lock_val[2][2];      /* the locked amounts, 0..1 */
+    float fx_lock_val[2][2];      /* the locked pushes, 0..1 (after the learned reach) */
     float zoom;                   /* seconds visible in the deck waveforms */
     char  toast[160];
     Uint32 toast_until;

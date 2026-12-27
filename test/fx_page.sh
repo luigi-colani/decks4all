@@ -14,11 +14,13 @@ unset OD2_DEADZONE
 
 fail() { echo "fx_page: $name: $1" >&2; exit 1; }
 # keys <key>...: BUTTON is a tap, BUTTON+N is held N tenths of a second, sN
-# selects settings list row N. Sets $script (CONTROLS tab open) and $secs.
+# selects settings list row N, =CMD is a test command, ~N waits N tenths. Sets $script (CONTROLS tab open) and $secs.
 keys() {
   t=1; script='0:stickAy=0,0:browser=0,0:settings=1,0:settab=6'
   for k; do
     case $k in
+      =*) script="$script,$(at $t):${k#=}";;
+      ~*) t=$((t + ${k#'~'}));;
       s*) script="$script,$(at $t):setsel=${k#s}";;
       *+*) script="$script,$(at $t):press=${k%+*},$(at $((t + ${k#*+}))):release=${k%+*}"; t=$((t + ${k#*+}));;
       *) script="$script,$(at $t):press=$k,$(at $t):release=$k";;
@@ -33,6 +35,11 @@ run() {   # run <name> <settings.conf lines> <key>...
   keys "$@"
   env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy OD2_TEST=1 OD2_PACE=1 OD2_DATA="$base/$name" OD2_MUSIC="$base/music" \
     OD2_SECONDS=$secs OD2_SCRIPT="$script" build/decks4all.host >"$base/$name.log" 2>&1 || fail "exit"
+}
+up() {       # up <N> <amount>: deck A's up effect in the Nth fxstate line
+  got=$(grep '] fxstate:' "$base/$name.log" | sed -n "$1p" | sed 's/.*fxstate: A up \([0-9.]*\) .*/\1/')
+  [ "$got" = "$2" ] || fail "fxstate line $1: expected A up $2, got ${got:-nothing}"
+  echo "fx_page: $name: A up $got"
 }
 saved() {   # saved <key> <value>
   got=$(sed -n "s/^$1 = //p" "$conf")
@@ -56,6 +63,16 @@ saved fxp_echo_max 95; saved fxp_echo_2 11
 run reset "$hpf" $all A B
 saved fxp_echo_curve 0; saved fxp_echo_max 100; saved fxp_echo_1 7; saved fxp_echo_2 10
 saved fxp_hpf_curve 2; saved fxp_hpf_max 60
+# ... and A only: RIGHT there does nothing either
+run noreset-right "$hpf" $all RIGHT B
+saved fxp_echo_max 95; saved fxp_echo_2 11
+
+# tuning by ear: a held stick keeps sounding on this page (and does not move its
+# cursor), a lower maximum is heard at once; other settings pages drop it
+run held-stick '' s5 A =stickAy=-1 '~5' =fxstate DOWN DOWN LEFT '~5' =fxstate B '~5' =fxstate \
+  s0 A '~5' =fxstate
+up 1 1.00; up 2 0.95; up 3 0.00; up 4 0.00
+saved fxp_hpf_max 95
 # held: the maximum and the percentages repeat, the curve and the Effect row do not
 run held-max '' s5 A DOWN DOWN LEFT+30 B
 saved fxp_hpf_max 10

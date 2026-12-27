@@ -48,12 +48,31 @@ run limit 'fxp_hpf_max = 70\n' "$full"
 up 1 0.70 0
 run lock 'fxp_hpf_max = 70\n' "$lock"
 up 1 0.70 1
-# a locked amount is the finished one: it is not shaped again, and changing the
-# settings under it neither moves it nor keeps it from unlocking
-run relock 'fxp_hpf_max = 70\n' "$lock,\
-1.1:fxp_hpf_max=40,1.1:fxp_hpf_curve=1,1.7:fxstate,\
-1.8:stickAy=-1,1.9:press=SELECT,2.0:release=SELECT,2.1:stickAy=0,2.7:fxstate" OD2_SECONDS=3
-up 1 0.70 1; up 2 0.70 1; up 3 0.00 0
+# a lock keeps the push, not the amount: curve and maximum of the effect shape it
+# live, and it still unlocks. 0.36 of the 0.72 reach is half a push
+half='0.1:stickAy=-0.36,0.5:press=SELECT,0.6:release=SELECT,0.7:stickAy=0,1.2:fxstate'
+run relock '' "$half,\
+1.3:fxp_hpf_max=70,1.8:fxstate,1.9:fxp_hpf_max=100,2.4:fxstate,\
+2.5:fxp_hpf_curve=1,3.0:fxstate,3.1:fxp_hpf_curve=2,3.6:fxstate,\
+3.7:stickAy=-1,3.8:press=SELECT,3.9:release=SELECT,4.0:stickAy=0,4.6:fxstate" OD2_SECONDS=5
+up 1 0.50 1; up 2 0.35 1; up 3 0.50 1; up 4 0.25 1; up 5 0.75 1; up 6 0.00 0
+# a lock made while SWITCH is on stays on, also in the 40..50 % band
+run lock-switch 'fxp_hpf_curve = 3\n' "0.1:stickAy=-0.5,0.5:stickAy=-0.33,0.9:press=SELECT,1.0:release=SELECT,\
+1.1:stickAy=0,1.6:fxstate,1.7:fxp_hpf_max=70,2.2:fxstate" OD2_SECONDS=3
+up 1 1.00 1; up 2 0.70 1
+# another effect on the locked stick action: that effect's maximum
+run lock-effect 'fxp_echo_max = 60\n' "$lock,1.1:fxAu=3,1.6:fxstate" OD2_SECONDS=2
+up 1 1.00 1; up 2 0.60 1
+# settings that give 0 under a lock do not keep it from unlocking
+run unlock-silent '' "0.1:stickAy=-0.26,0.5:press=SELECT,0.6:release=SELECT,0.7:stickAy=0,0.8:fxp_hpf_curve=3,\
+1.3:fxstate,1.4:stickAy=-0.26,1.5:press=SELECT,1.6:release=SELECT,1.7:stickAy=0,2.3:fxstate" OD2_SECONDS=3
+up 1 0.00 1; up 2 0.00 0
+# the learned reach starts again when the dead zone changes: its scale changed
+run reach '' "0.1:stickAy=-1,0.3:stickAy=-0.36,0.8:fxstate,0.9:stickAy=0,\
+1.0:settings=1,1.0:settab=6,1.0:setsel=6,1.1:press=RIGHT,1.1:release=RIGHT,1.2:press=B,1.3:release=B,\
+1.4:settings=0,1.5:stickAy=-0.36,2.0:fxstate" OD2_SECONDS=3
+up 1 0.36 0; up 2 0.50 0
+grep -q '^deadzone = 15' "$conf" || fail "the dead zone did not change"
 # SWITCH: a push below half gives nothing and does not lock
 run lock-zero 'fxp_hpf_curve = 3\n' "0.1:stickAy=-0.3,0.2:press=SELECT,0.3:release=SELECT,0.9:fxstate,1.0:stickAy=0,1.5:fxstate" OD2_SECONDS=2
 up 1 0.00 0; up 2 0.00 0
