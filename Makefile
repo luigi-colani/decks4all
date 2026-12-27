@@ -26,8 +26,8 @@ SRC = src/main.c src/engine.c src/track.c src/decoder.c src/analysis.c src/libra
       src/recfile.c src/record.c src/recui.c $(wildcard third_party/lame/*.c) $(wildcard third_party/flac/src/*.c) \
       third_party/alac/alac_dec.c third_party/alac/ag_dec.c third_party/alac/dp_dec.c \
       third_party/alac/matrix_dec.c third_party/alac/ALACBitUtilities.c \
-      src/cuering.c src/btout.c src/audiodev.c src/sticklight.c src/sysclock.c src/remote_copy.c
-HDR = src/link_cache.inc third_party/stb_image.h src/od2.h src/tmpname.h src/cachesrc.h src/plat.h src/m4a.h src/cuering.h src/btout.h src/audiodev.h src/sticklight.h src/sysclock.h third_party/minimp4.h $(wildcard third_party/faad2/libfaad/*.h) $(wildcard third_party/alac/*.h) third_party/yxml/yxml.h $(wildcard third_party/xwax/*.h) \
+      src/cuering.c src/btout.c src/audiodev.c src/sticklight.c src/sysclock.c src/remote_copy.c src/fxparam.c
+HDR = src/link_cache.inc third_party/stb_image.h src/od2.h src/tmpname.h src/cachesrc.h src/plat.h src/m4a.h src/cuering.h src/btout.h src/audiodev.h src/sticklight.h src/fxparam.h src/sysclock.h third_party/minimp4.h $(wildcard third_party/faad2/libfaad/*.h) $(wildcard third_party/alac/*.h) third_party/yxml/yxml.h $(wildcard third_party/xwax/*.h) \
       src/recfile.h src/record.h $(wildcard third_party/lame/*.h) third_party/flac/flac_config.h $(wildcard third_party/flac/include/*/*.h) $(wildcard third_party/flac/src/include/*/*.h) $(wildcard third_party/flac/src/deduplication/*.c)
 
 CFLAGS  ?= -O3
@@ -225,7 +225,7 @@ android-tools:
 	sh platform/android/prepare.sh
 android:
 	sh platform/android/package.sh
-checks: host tempo-test lowres-test acache-test track-valid-test cuering-test bt-test audiodev-test sticklight-test record-test
+checks: host tempo-test lowres-test acache-test track-valid-test cuering-test bt-test audiodev-test sticklight-test fxparam-test record-test
 	sh test/touch.sh
 	sh test/split_deck.sh
 	sh test/player_test.sh
@@ -272,6 +272,13 @@ sticklight-test: build/sticklight_test
 build/sticklight_test: test/sticklight_test.c src/sticklight.c src/sticklight.h
 	mkdir -p build
 	$(CC) $(CFLAGS) -o $@ test/sticklight_test.c src/sticklight.c -lm
+
+.PHONY: fxparam-test
+fxparam-test: build/fxparam_test
+	./build/fxparam_test
+build/fxparam_test: test/fxparam_test.c src/fxparam.c src/fxparam.h
+	mkdir -p build
+	$(CC) $(CFLAGS) -o $@ test/fxparam_test.c src/fxparam.c -lm
 
 .PHONY: bt-test
 bt-test: build/bt_test

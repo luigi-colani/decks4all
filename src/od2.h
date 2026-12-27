@@ -23,6 +23,7 @@
 #include "acache.h"
 #include "lowres.h"
 #include "sticklight.h"
+#include "fxparam.h"
 #include <SDL2/SDL.h>
 #include <stdint.h>
 #include <stdatomic.h>
@@ -373,7 +374,6 @@ typedef struct {
 } Wsola;
 
 /* ---- stick FX (fx.c) ---------------------------------------------------- */
-enum { FX_OFF, FX_LPF, FX_HPF, FX_ECHO, FX_REVERB, FX_ROLL, FX_GATE, FX_CRUSH, FX_FLANGER, FX_NOISE, NFX };
 extern const char *FX_NAMES[NFX], *FX_SHORT[NFX];
 #define FL_MAX 1024
 typedef struct FxSlot {

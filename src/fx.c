@@ -15,8 +15,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-const char *FX_NAMES[NFX] = { "OFF", "LOW-PASS", "HIGH-PASS", "ECHO", "REVERB", "ROLL", "GATE", "CRUSH", "FLANGER", "NOISE" };
-const char *FX_SHORT[NFX] = { "OFF", "LPF", "HPF", "ECHO", "VERB", "ROLL", "GATE", "CRUSH", "FLANGE", "NOISE" };
+const char *FX_NAMES[NFX] = { "OFF", "LOW-PASS", "HIGH-PASS", "ECHO", "REVERB", "ROLL", "GATE", "CRUSH", "FLANGER", "NOISE", "WASH-OUT", "FREEZE" };
+const char *FX_SHORT[NFX] = { "OFF", "LPF", "HPF", "ECHO", "VERB", "ROLL", "GATE", "CRUSH", "FLANGE", "NOISE", "WASH", "FREEZE" };
 
 #define ECHO_MAX (48000 * 3)
 #define ROLL_MAX (48000 * 2)

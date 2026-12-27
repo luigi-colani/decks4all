@@ -1,0 +1,198 @@
+/* decks4all -- Copyright (C) 2026 Kim Schultz (@kimschultz.jpg, kimschultz.com.br)
+ * SPDX-License-Identifier: GPL-3.0-or-later -- see LICENSE */
+/* Stick effect settings: the table behind the Effect settings page
+ * (src/fxparam.c). No SDL. */
+#include "../src/fxparam.h"
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int near(float a, float b) { return fabsf(a - b) < 1e-5f; }
+
+static void value(int type, int row, char *b, size_t n) { fxparam_row_value(type, row, b, n); }
+
+int main(void) {
+    int on = 0;
+
+    /* g_fxp has its defaults before fxparam_defaults() (static initialiser) */
+    assert(g_fxp[FX_ECHO].max == 100 && g_fxp[FX_ECHO].curve == FXC_LINEAR);
+    assert(g_fxp[FX_ECHO].p[0] == 7 && g_fxp[FX_ECHO].p[1] == 10);
+    assert(g_fxp[FX_FREEZE].curve == FXC_SWITCH);
+    assert(NFX == 12 && FX_WASH == 10 && FX_FREEZE == 11);
+
+    fxparam_defaults();
+    assert(near(fxparam_shape(FX_ECHO, .5f, &on), .5f));
+    g_fxp[FX_ECHO].curve = FXC_SOFT;  assert(near(fxparam_shape(FX_ECHO, .5f, &on), .25f));
+    g_fxp[FX_ECHO].curve = FXC_HARD;  assert(near(fxparam_shape(FX_ECHO, .5f, &on), .75f));
+    g_fxp[FX_ECHO].curve = FXC_LINEAR;
+    g_fxp[FX_ECHO].max = 70;          assert(near(fxparam_shape(FX_ECHO, 1.f, &on), .7f));
+    assert(near(fxparam_limit(FX_ECHO, .5f), .35f));
+    fxparam_defaults();
+
+    /* every curve starts at 0 and ends at the maximum, for every effect */
+    for (int t = 1; t < NFX; t++)
+        for (int c = 0; c < NFXCURVE; c++) {
+            int s = 0;
+            g_fxp[t].curve = c;
+            g_fxp[t].max = 40;
+            assert(fxparam_shape(t, 0.f, &s) == 0);
+            assert(near(fxparam_shape(t, 1.f, &s), .4f));
+            assert(near(fxparam_limit(t, 1.f), .4f));
+        }
+    fxparam_defaults();
+
+    /* SWITCH: 0.45 off, 0.55 on, 0.45 still on, 0.39 off */
+    on = 0; g_fxp[FX_FREEZE].curve = FXC_SWITCH;
+    assert(fxparam_shape(FX_FREEZE, .45f, &on) == 0);
+    assert(near(fxparam_shape(FX_FREEZE, .55f, &on), 1));
+    assert(near(fxparam_shape(FX_FREEZE, .45f, &on), 1));
+    assert(fxparam_shape(FX_FREEZE, .39f, &on) == 0);
+    fxparam_defaults();
+
+    /* the maximum stops at its ends, from a value inside the range */
+    int t = FX_NOISE;
+    g_fxp[t].max = 100;
+    fxparam_row_change(&t, 2, +1); assert(g_fxp[t].max == 100);
+    fxparam_row_change(&t, 2, -1); assert(g_fxp[t].max == 95);
+    fxparam_row_change(&t, 2, +1); assert(g_fxp[t].max == 100);
+    g_fxp[t].max = 10;
+    fxparam_row_change(&t, 2, -1); assert(g_fxp[t].max == 10);
+    fxparam_row_change(&t, 2, +1); assert(g_fxp[t].max == 15);
+    fxparam_defaults();
+
+    /* the choice rows wrap: LEFT from the first choice gives the last */
+    t = FX_ECHO;
+    g_fxp[FX_ECHO].p[0] = 0;
+    fxparam_row_change(&t, 3, -1); assert(g_fxp[FX_ECHO].p[0] == 13);   /* repeats */
+    fxparam_row_change(&t, 3, +1); assert(g_fxp[FX_ECHO].p[0] == 0);
+    fxparam_row_change(&t, 3, +1); assert(g_fxp[FX_ECHO].p[0] == 1);
+    fxparam_defaults();
+    t = FX_ECHO;
+    fxparam_row_change(&t, 1, -1); assert(g_fxp[FX_ECHO].curve == FXC_SWITCH);  /* curve wraps too */
+    fxparam_row_change(&t, 1, +1); assert(g_fxp[FX_ECHO].curve == FXC_LINEAR);
+    fxparam_defaults();
+
+    /* load: unknown keys 0; invalid values give the default; own rows an effect
+     * does not have return 0 */
+    assert(!fxparam_load("fx_au", 3));
+    assert(!fxparam_load("fxp_nothing_max", 50));
+    assert(!fxparam_load("fxp_lpf_2", 1));
+    assert(!fxparam_load("fxp_off_max", 50));
+    assert(fxparam_load("fxp_echo_max", 250) && g_fxp[FX_ECHO].max == 100);
+    assert(fxparam_load("fxp_echo_max", 73)  && g_fxp[FX_ECHO].max == 100);
+    assert(fxparam_load("fxp_echo_max", 70)  && g_fxp[FX_ECHO].max == 70);
+    assert(fxparam_load("fxp_echo_curve", 9) && g_fxp[FX_ECHO].curve == FXC_LINEAR);
+    assert(fxparam_load("fxp_freeze_curve", 9) && g_fxp[FX_FREEZE].curve == FXC_SWITCH);
+    assert(fxparam_load("fxp_gate_2", -1)    && near(fxparam_num(FX_GATE, 1), .5f));
+    assert(fxparam_load("fxp_echo_1", 3)     && near(fxparam_num(FX_ECHO, 0), .35f));
+    fxparam_defaults();
+
+    /* the numbers behind the rows */
+    assert(near(fxparam_num(FX_ECHO, 0), .55f) && near(fxparam_num(FX_ECHO, 1), .75f));
+    assert(near(fxparam_num(FX_NOISE, 0), 1.f));
+    assert(near(fxparam_num(FX_FREEZE, 0), 0.f) && near(fxparam_num(FX_FREEZE, 1), 1.f));
+    assert(near(fxparam_num(FX_GATE, 0), 0.f) && near(fxparam_num(FX_GATE, 1), .5f));
+    assert(near(fxparam_num(FX_FLANGER, 0), 8.f) && near(fxparam_num(FX_FLANGER, 1), 1.f));
+    assert(near(fxparam_num(FX_WASH, 0), 8.f) && near(fxparam_num(FX_WASH, 1), .25f));
+    assert(near(fxparam_num(FX_LPF, 0), .66f) && near(fxparam_num(FX_HPF, 0), .66f));
+    assert(near(fxparam_num(FX_CRUSH, 0), 0.f) && near(fxparam_num(FX_REVERB, 1), .32f));
+    assert(near(fxparam_num(FX_ROLL, 1), 0.f));   /* ROLL has one row: no second number */
+
+    /* row 0 walks the 11 effects both ways and never shows OFF */
+    t = FX_OFF;
+    fxparam_row_change(&t, 0, +1); assert(t == FX_LPF);
+    fxparam_row_change(&t, 0, -1); assert(t == FX_FREEZE);
+    fxparam_row_change(&t, 0, +1); assert(t == FX_LPF);
+    t = FX_LPF;
+    for (int i = 0; i < 11; i++) {
+        fxparam_row_change(&t, 0, +1);
+        assert(t != FX_OFF && t >= FX_LPF && t <= FX_FREEZE);
+    }
+    assert(t == FX_LPF);
+    for (int i = 0; i < 11; i++) {
+        fxparam_row_change(&t, 0, -1);
+        assert(t != FX_OFF);
+    }
+    assert(t == FX_LPF);
+
+    /* every row of every effect: non-empty name and value; LEFT then RIGHT
+     * restores the value; the reset row changes nothing */
+    fxparam_defaults();
+    char a[32], b[32];
+    for (t = 1; t < NFX; t++) {
+        int rows = fxparam_rows(t);
+        assert(rows >= 4);
+        for (int r = 0; r < rows; r++) {
+            assert(fxparam_row_name(t, r)[0]);
+            value(t, r, a, sizeof a);
+            assert(a[0]);
+        }
+        assert(!strcmp(fxparam_row_name(t, rows - 1), "Reset this effect"));
+        for (int r = 1; r < rows - 1; r++) {     /* at the default, inside the range */
+            int u = t;
+            value(t, r, a, sizeof a);
+            fxparam_row_change(&u, r, -1);
+            fxparam_row_change(&u, r, +1);
+            value(t, r, b, sizeof b);
+            assert(!strcmp(a, b));
+        }
+        g_fxp[t].max = 60;
+        int u = t;
+        fxparam_row_change(&u, rows - 1, +1);      /* reset row: nothing */
+        assert(g_fxp[t].max == 60);
+        fxparam_reset(t);
+        assert(g_fxp[t].max == 100);
+    }
+    fxparam_defaults();
+
+    /* value texts */
+    value(FX_ECHO, 2, a, sizeof a);   assert(!strcmp(a, "100 %"));
+    value(FX_ECHO, 3, a, sizeof a);   assert(!strcmp(a, "55 %"));
+    value(FX_ECHO, 4, a, sizeof a);   assert(!strcmp(a, "75 %"));
+    value(FX_ROLL, 3, a, sizeof a);   assert(!strcmp(a, "FROM THE STICK"));
+    value(FX_ROLL, 4, a, sizeof a);   assert(!strcmp(a, "PRESS"));   /* the reset row */
+    value(FX_FREEZE, 4, a, sizeof a); assert(!strcmp(a, "1 s"));
+    value(FX_WASH, 3, a, sizeof a);   assert(!strcmp(a, "8 s"));
+    value(FX_GATE, 4, a, sizeof a);   assert(!strcmp(a, "50 %"));
+    value(FX_ECHO, 1, a, sizeof a);   assert(!strcmp(a, "LINEAR"));
+    value(FX_FREEZE, 1, a, sizeof a); assert(!strcmp(a, "SWITCH"));
+    value(FX_ECHO, 0, a, sizeof a);   assert(!strcmp(a, "ECHO"));
+    value(FX_WASH, 0, a, sizeof a);   assert(!strcmp(a, "WASH-OUT"));
+    value(FX_ECHO, fxparam_rows(FX_ECHO) - 1, a, sizeof a); assert(a[0]);
+    fxparam_defaults();
+
+    /* save to a file, change everything, load the file line by line: g_fxp is back */
+    for (t = 1; t < NFX; t++) {
+        int u = t;
+        for (int r = 1; r < fxparam_rows(t) - 1; r++)
+            for (int k = 0; k < 3; k++) fxparam_row_change(&u, r, +1);
+        g_fxp[t].max = 45;
+    }
+    FxParam snap[NFX];
+    memcpy(snap, g_fxp, sizeof snap);
+
+    FILE *f = tmpfile();
+    assert(f);
+    fxparam_save(f);
+    fxparam_defaults();
+    rewind(f);
+    char line[128];
+    int loaded = 0;
+    while (fgets(line, sizeof line, f)) {
+        char key[64];
+        int v;
+        if (sscanf(line, "%63[^ =] = %d", key, &v) == 2) {
+            assert(fxparam_load(key, v));
+            loaded++;
+        }
+    }
+    fclose(f);
+    assert(loaded > 0);
+    assert(!memcmp(snap, g_fxp, sizeof snap));
+    fxparam_defaults();
+
+    printf("fxparam_test: passed\n");
+    return 0;
+}
