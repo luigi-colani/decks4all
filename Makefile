@@ -293,11 +293,16 @@ build/fx_test: test/fx_test.c test/fx_reference.inc src/fx.c src/fxparam.c src/f
 	$(CC) $(CFLAGS) -O2 -ffp-contract=off -DIMP_AFTER_GIVE=fx_test_race $$(sdl2-config --cflags) -Isrc -o $@ test/fx_test.c src/fx.c src/fxparam.c src/impulse.c src/convolve.c test/dr_wav_impl.c -lm
 
 .PHONY: convolve-test convolve-bench convolve-bench-arm
-convolve-test: build/convolve_test
+convolve-test: build/convolve_test build/convolve_test_c
 	./build/convolve_test
+	./build/convolve_test_c
 build/convolve_test: test/convolve_test.c src/convolve.c src/convolve.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ test/convolve_test.c src/convolve.c -lm
+# the plain C path, which the handheld does not use
+build/convolve_test_c: test/convolve_test.c src/convolve.c src/convolve.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -DCV_NO_NEON -o $@ test/convolve_test.c src/convolve.c -lm
 .PHONY: impulse-test
 impulse-test: build/impulse_test
 	./build/impulse_test
