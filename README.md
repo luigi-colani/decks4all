@@ -679,8 +679,12 @@ action rows. The rows, choices and defaults are listed in
   the sound card, so whether such a block can be heard is still open.
 - **Making a sound there:** SWELL 0.06 to 0.28 s, the built-in objects 0.06 to
   0.5 s, an own file about 0.3 s (0.65 s for 96 kHz / 24 bit).
-- **Still to do:** measuring files of 4 s on the R36 Ultra (on a Raspberry Pi 5
-  they take about twice the time of 1 s), judging the effects by ear, trying them by hand on the R36
+- **Files of 4 s on the R36 Ultra** (whole app without display and sound card, two
+  decks with key lock, RESPONSE on both, the clock left to the system; load of
+  the audio callback, average / highest block): 59 / 96 %, against 45 / 75 %
+  with 1 s in the same test (11 s each). In a run of a minute, with the file changed
+  four times, single blocks took up to 103 %; no silent gap.
+- **Still to do:** judging the effects by ear, trying them by hand on the R36
   Ultra, trying touch on the Effect settings page, trying it with linked
   devices, Windows and macOS builds with SWELL and RESPONSE.
 - **Tests:** `test/fxparam_test.c` (the rows, choices, defaults and saving),
