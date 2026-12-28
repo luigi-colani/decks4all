@@ -6,6 +6,7 @@
 #include "../src/impulse.h"
 #include "../src/convolve.h"
 #include <assert.h>
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -237,6 +238,23 @@ static void objects(int rate) {
     for (int o = 0; o < NIMPOBJ; o++) imp_free(&m[o]);
 }
 
+/* samples no sound has (a damaged float file): whatever comes in, what leaves
+ * imp_level is finite and within the limit */
+static void damaged(int rate) {
+    static float l[4800], r[4800];
+    static const float BAD[] = { NAN, INFINITY, -INFINITY, 1e30f, FLT_MAX };
+    for (int j = 0; j < 7; j++) {
+        for (int i = 0; i < 4800; i++) l[i] = r[i] = j == 5 ? 1e30f : j == 6 ? (i & 1 ? -FLT_MAX : FLT_MAX) : 100;
+        if (j < 5) (j & 1 ? r : l)[1234] = BAD[j];
+        Impulse m = { l, r, 4800 };
+        imp_level(&m, rate);
+        for (int i = 0; i < 4800; i++) assert(isfinite(l[i]) && isfinite(r[i]));
+        double top = highest(&m);
+        printf("  damaged %d: highest %+.2f dB\n", j, top);
+        assert(top <= LIMIT);
+    }
+}
+
 /* a resonance as sharp as they come (a user's file): the tone limit wins */
 static void tone_limit(int rate) {
     static float l[48000], r[48000];
@@ -276,6 +294,7 @@ int main(void) {
         burst(rate, .15f); burst(rate, .25f); burst(rate, .4f);
         objects(rate);
         tone_limit(rate);
+        damaged(rate);
     }
     puts("impulse_test: ok");
     return 0;

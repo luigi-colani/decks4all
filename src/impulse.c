@@ -97,7 +97,25 @@ static double highest(const float *p, int half, double top) {
     return top;
 }
 
+/* a damaged float file may hold anything. NaN or infinity would turn the whole
+ * spectrum into NaN, which looks like silence, and huge samples would overflow
+ * it: the first become 0, and a huge impulse is brought down to 1 beforehand
+ * (not the others, so that their rounding stays what it was) */
+static void tame(Impulse *m) {
+    float peak = 0;
+    for (int ch = 0; ch < 2; ch++) {
+        float *x = ch ? m->r : m->l;
+        for (int i = 0; i < m->frames; i++) {
+            if (!isfinite(x[i])) x[i] = 0;
+            peak = fmaxf(peak, fabsf(x[i]));
+        }
+    }
+    if (peak <= 1e6f) return;
+    for (int i = 0; i < m->frames; i++) { m->l[i] /= peak; m->r[i] /= peak; }
+}
+
 static int level(Impulse *m, int rate) {
+    tame(m);
     /* 4 times the impulse or more, so that no resonance hides between two bins;
      * 65536 or more, so that the low end of the pink noise is finely weighed */
     int n = 1 << 16;
