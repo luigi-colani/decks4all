@@ -187,7 +187,10 @@ static void reverb_noise(Impulse *m, int rate, uint32_t seed) {
 int imp_swell_frames(double bpm, float beats, int rate) {
     if (!(bpm >= 1)) bpm = 120;
     double secs = beats * 60.0 / bpm;
-    while (secs > 1) secs /= 2;
+    /* A little over 1 s counts as 1 s: 2 beats at 120 BPM are exactly that, and
+     * a synced or analysed tempo lies a hair to either side. The convolver still
+     * takes it: imp_swell cuts CV_PART (512) off and adds only 3 ms. */
+    while (secs > 1.005) secs /= 2;
     return (int)(secs * rate + .5);
 }
 

@@ -527,7 +527,9 @@ does not fade). Letting go brings the track back, and what is inside the effect
 rings out, for about a second at most. The sound of each is made in the
 background: after a change of Length or Sound the old one plays until the new
 one is ready, a moment later. Just after the effect is first chosen, the track
-may pass unchanged for that moment.
+may pass unchanged for that moment. On linked devices, when the other device
+pushes SWELL, BURST or OBJECT and this deck's own choice for that direction is a
+different effect, the sound is made at each push, so it comes in a moment late.
 
 **One of the three per deck:** SWELL, BURST and OBJECT sound one at a time on
 each deck. The newest push wins; the other fades out in 30 ms, also when it is
@@ -596,7 +598,8 @@ Rows of each effect:
 
 A SWELL is at most 1 s long: a longer Length is halved until it fits, so it
 still ends on a beat division (at 100 BPM, 2 BEATS would be 1.2 s and becomes
-1 beat).
+1 beat). A few thousandths of a second over still count as 1 s, so 2 BEATS at
+120 BPM stays 2 beats also when the deck runs at 119.99.
 
 **Repeat time** is how long the caught sound takes, on average, to come round
 again: FREEZE repeats it through eight delays of different length (0.6 to 1.3

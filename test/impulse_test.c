@@ -146,6 +146,22 @@ static void swell_frames(void) {
     assert(imp_swell_frames(50, 1, 44100) == 26460);
     assert(abs(imp_swell_frames(174, .5f, 44100) - 7603) <= 1);
     assert(imp_swell_frames(60, 1, 48000) == 48000);      /* 1 s is allowed */
+    /* 2 beats at 120 BPM are exactly 1 s: a tempo a hair under it (a synced
+     * deck, an analysed 119.99) must not halve them; 1.005 s still count as 1 s */
+    static const double BPM[] = { 120, 119.99999999999999, 119.99, 119.5 };
+    static const int RATES[] = { 44100, 48000 };
+    for (int r = 0; r < 2; r++) {
+        int rate = RATES[r];
+        for (int i = 0; i < 4; i++) {
+            int n = imp_swell_frames(BPM[i], 2, rate);
+            assert(n == (int)(120 / BPM[i] * rate + .5));
+            Impulse m;
+            int ok = imp_swell(&m, rate, n);                  /* and the convolver takes it, */
+            assert(ok && m.frames <= rate && m.frames == n - CV_PART + 3 * rate / 1000);   /* uncut */
+            imp_free(&m);
+        }
+        assert(imp_swell_frames(119, 2, rate) == (int)(60. / 119 * rate + .5));
+    }
 }
 
 static void swell(int rate, double bpm, float beats) {
@@ -593,6 +609,7 @@ int main(void) {
         swell(rate, 120, 1);
         swell(rate, 174, .5f);
         swell(rate, 60, 1);
+        swell(rate, 119.5, 2);                            /* the longest there is */
         burst(rate, .15f); burst(rate, .25f); burst(rate, .4f);
         objects(rate);
         tone_limit(rate);
