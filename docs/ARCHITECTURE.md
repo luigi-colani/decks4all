@@ -285,7 +285,7 @@ per-user folder on desktops):
 
 | File | Content |
 |--|--|
-| `settings.conf` | `key=value` settings; per stick effect `fxp_<effect>_curve`, `_max` and `_1` .. `_3` (its own rows), and `fxp_object_file` (the name of RESPONSE's own WAV file, empty for a built-in sound) and `fxp_object_dir` (its folder, empty for `impulses/`) |
+| `settings.conf` | `key=value` settings; per stick effect `fxp_<effect>_curve`, `_max` and `_1` .. `_4` (its own rows), and `fxp_object_file` (the name of RESPONSE's own WAV file, empty for a built-in sound) and `fxp_object_dir` (its folder, empty for `impulses/`) |
 | `impulses/` | made empty if missing, unless `fxp_object_dir` names another folder: the user's own WAV files for RESPONSE, only read |
 | `mapping.conf` | `pad plain|select|start BUTTON ACTION`, `fn BUTTON ACTION` (the FN layer: a line of its own, so versions before it skip it) and `midi note|cc CHANNEL NUMBER ACTION` lines |
 | `cache/*.od2` | analysis per track (BPM, grid, waveform bands), keyed by path + size + mtime |

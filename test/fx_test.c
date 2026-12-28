@@ -19,7 +19,9 @@
 #define fx_division  ref_fx_division
 #define FX_NAMES     ref_FX_NAMES
 #define FX_SHORT     ref_FX_SHORT
+#define n_ic n_ch[0].ic          /* where the filter of its NOISE is now */
 #include "fx_reference.inc"
+#undef n_ic
 #undef fx_init
 #undef fx_process
 #undef fx_filter_hz
@@ -909,6 +911,77 @@ static void noise_track_underneath(void) {
     }
     fxparam_defaults();
     free(in); free(hush); free(a); free(b);
+}
+
+/* what NOISE adds to silence, with these settings */
+static void hiss(int type, int width, float push, float *hush, float *out, int frames) {
+    fxparam_defaults();
+    g_fxp[FX_NOISE].p[2] = type; g_fxp[FX_NOISE].p[3] = width;
+    render(fx_init, fx_process, (Run){ FX_NOISE, FX_NOISE, push, 0, 99, 124 }, hush, out, frames);
+}
+
+/* the types differ in pitch (counted in zero crossings), at every push, and
+ * no one is much louder than another */
+static void noise_types(void) {
+    int frames = SEC(4);
+    float *hush = buffer(frames), *out = buffer(frames);
+    static const float PUSH[3] = { .25f, .5f, 1 };
+    for (int k = 0; k < 3; k++) {
+        float hz[4], db[4];
+        for (int t = 0; t < 4; t++) {
+            hiss(t, 0, PUSH[k], hush, out, frames);
+            int n = 0;
+            for (int i = SEC(1) + 1; i < frames; i++) n += (out[2 * i] < 0) != (out[2 * i - 2] < 0);
+            hz[t] = n / 2.f / 3; db[t] = db_of(rms(out, 1, 4), 1);
+        }
+        printf("noise, push %.2f: white %.0f Hz %.1f dB, purple %.0f Hz %.1f dB, brown %.0f Hz %.1f dB, perlin %.0f Hz %.1f dB\n",
+               PUSH[k], hz[0], db[0], hz[1], db[1], hz[2], db[2], hz[3], db[3]);
+        CHECK(hz[1] > hz[0] && hz[0] > 2 * hz[3] && hz[3] > 0 && hz[0] > 4 * hz[2], "noise types: pitch at push %.2f", PUSH[k]);
+        for (int t = 1; t < 4; t++) CHECK(fabsf(db[t] - db[0]) < 9, "noise type %d: %.1f dB, white %.1f dB", t, db[t], db[0]);
+    }
+    fxparam_defaults();
+    free(hush); free(out);
+}
+
+/* 0 %: one noise on both sides; 100 %: two of their own. As loud at any width,
+ * and never out of phase: it does not vanish in mono. */
+static void noise_width(void) {
+    int frames = SEC(4);
+    float *hush = buffer(frames), *out = buffer(frames);
+    for (int t = 0; t < 4; t++) {
+        float flat = 0;
+        for (int w = 0; w < 5; w++) {
+            hiss(t, w, .5f, hush, out, frames);
+            double ll = 0, rr = 0, lr = 0;
+            for (int i = SEC(1); i < frames; i++) { ll += out[2 * i] * out[2 * i]; rr += out[2 * i + 1] * out[2 * i + 1]; lr += out[2 * i] * out[2 * i + 1]; }
+            float c = (float)(lr / sqrt(ll * rr)), want = cosf(w * .25f * 1.5707963f), l = (float)sqrt(ll);
+            if (!w) flat = l;
+            CHECK(fabsf(c - want) < .12f, "noise type %d, width %d %%: likeness %.2f, not %.2f", t, w * 25, c, want);
+            CHECK(fabsf(db_of(l, flat)) < 1.5f, "noise type %d, width %d %%: %.1f dB", t, w * 25, db_of(l, flat));
+        }
+    }
+    fxparam_defaults();
+    free(hush); free(out);
+}
+
+/* type and width changed while it sounds: no click */
+static void noise_moves(float t, int *type, float *a, double *bpm) {
+    (void)type; (void)a; (void)bpm;
+    g_fxp[FX_NOISE].p[2] = t < 1 ? 2 : t < 2 ? 3 : 2;
+    g_fxp[FX_NOISE].p[3] = t < 3 ? 0 : 4;
+}
+static void noise_settings_move(void) {
+    int frames = SEC(4);
+    float *hush = buffer(frames), *out = buffer(frames);
+    fxparam_defaults();
+    hook = noise_moves;
+    render(fx_init, fx_process, (Run){ FX_NOISE, FX_NOISE, .3f, 0, 99, 124 }, hush, out, frames);
+    hook = NULL;
+    float calm = fmaxf(step_in(out, .3f, .95f), step_in(out, 1.1f, 1.95f)), most = 0;
+    for (int k = 1; k < 4; k++) most = fmaxf(most, step_in(out, k - .02f, k + .05f));
+    CHECK(most < 1.5f * calm, "noise: a change of type or width clicks: %.4f, steady %.4f", most, calm);
+    fxparam_defaults();
+    free(hush); free(out);
 }
 
 static void gate_open_time(void) {
@@ -1997,6 +2070,7 @@ int main(void) {
     roll_fixed_length(1.0f);
     gate_open_time();
     noise_track_underneath();
+    noise_types(); noise_width(); noise_settings_move();
     division_of();
     filter_cut();
     impulse_effects();

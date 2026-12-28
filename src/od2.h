@@ -389,7 +389,9 @@ typedef struct FxSlot {
     double g_ph; float g_env;                            /* gate */
     float  c_hold[2], c_ph;                              /* crush */
     float  fl[2][FL_MAX]; int fw; double lfo;            /* flanger */
-    uint32_t rng; float n_ic[2], n_dry;                  /* noise; the track's gain under it */
+    uint32_t rng; float n_dry;                           /* noise; the track's gain under it */
+    int    n_type, n_new; float n_mid, n_side;                  /* its type now; shares of the common and the sides' noise */
+    struct { float x, ic[2]; double ph[2]; float g[2][2]; } n_ch[2];  /* common, sides: colour, filter, PERLIN's two layers */
     /* WASH-OUT and FREEZE: eight delay lines at the start of eb */
     int    c_len[8], c_pos[8], c_state, c_left; float c_lp[8], c_out, c_in, c_dry;
     float  c_level, c_floor;      /* FREEZE: highest amount caught, lowest since the release */

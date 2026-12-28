@@ -609,8 +609,10 @@ action rows. The rows, choices and defaults are listed in
   changed, `OD2_DEADZONE` in `pad.conf` sets it.
 - **Defaults:** with the settings untouched, the nine older effects sound
   exactly as before (compared sample for sample with the old code).
-- **NOISE** has a **Track underneath** row: at 50 or 0 % the push fades the track
-  while the noise comes in. At 100 %, the default, the track stays as it was.
+- **NOISE** has three new rows. **Track underneath:** at 50 or 0 % the push fades
+  the track while the noise comes in. **Noise type:** WHITE, PURPLE, BROWN or
+  PERLIN. **Width:** from the centre (0 %) to both sides (100 %). The defaults
+  (100 %, WHITE, 0 %) sound as before.
 - **WASH-OUT:** the push fades the track out while a long reverb takes over;
   at a full push only the cloud is left. Letting go brings the track back and
   the cloud rings out.

@@ -136,7 +136,8 @@ static void reset_state(FxSlot *s, int type) {
     s->ed = 0; s->elp[0] = s->elp[1] = 0; s->ed_old = 0; s->exf = 0; s->e_div = 0; s->e_pend = 0; s->e_cnt = 0;
     memset(s->rc_lp, 0, sizeof s->rc_lp);
     s->r_state = 0; s->r_xf = 0;
-    s->g_env = 1; s->c_ph = 0; s->fw = 0; s->n_ic[0] = s->n_ic[1] = 0; s->n_dry = 1;
+    s->g_env = 1; s->c_ph = 0; s->fw = 0; s->n_dry = 1; s->n_type = -1; s->n_new = 0;
+    memset(s->n_ch, 0, sizeof s->n_ch);
     memset(s->fl, 0, sizeof s->fl);
     if (type == FX_ECHO) s->clear_pos = 0;          /* stale echo: clear lazily */
     if (type == FX_REVERB) {
@@ -384,26 +385,74 @@ static void run_flanger(FxSlot *s, float *buf, int n, double bpm, int rate) {
     s->lfo += inc * n; s->lfo -= floor(s->lfo);
 }
 
-/* ---- noise: a filtered white-noise sweep laid over the track, which fades with
- * the push down to "Track underneath" (100 %: not at all) --------------------- */
+/* ---- noise: a sweep of noise laid over the track, which fades with the push
+ * down to "Track underneath" (100 %: not at all). WHITE and PURPLE go through a
+ * high-pass that rises with the push, BROWN, which has next to no highs, through
+ * a low-pass that opens. PERLIN has no filter: random slopes at regular points,
+ * joined smoothly, and the push sets the points closer together.
+ * Width: a second noise is added on one side and taken away on the other. At
+ * 100 % the sides have nothing in common; in mono only the first one is left. */
+enum { NT_WHITE, NT_PURPLE, NT_BROWN, NT_PERLIN };
+
+static inline float noise_source(FxSlot *s, int c, int type, float leak, const double *inc) {
+    float w, y = 0;
+    switch (type) {
+    case NT_PURPLE:                                    /* the difference: +6 dB per octave */
+        w = frand(&s->rng); y = w - s->n_ch[c].x; s->n_ch[c].x = w; return y;
+    case NT_BROWN:                                     /* the sum: -6 dB per octave */
+        return s->n_ch[c].x = s->n_ch[c].x * leak + frand(&s->rng);
+    case NT_PERLIN:
+        for (int k = 0; k < 2; k++) {
+            float *g = s->n_ch[c].g[k], t;
+            if ((s->n_ch[c].ph[k] += inc[k]) >= 1) { s->n_ch[c].ph[k] -= 1; g[0] = g[1]; g[1] = frand(&s->rng); }
+            t = (float)s->n_ch[c].ph[k];
+            float a = g[0] * t, b = g[1] * (t - 1);
+            y += (a + (b - a) * t * t * t * (t * (t * 6 - 15) + 10)) * (k ? .5f : 1);
+        }
+        return y;
+    default: return frand(&s->rng);
+    }
+}
+
 static void run_noise(FxSlot *s, float *buf, int n, int rate) {
-    float a = s->amt;
-    float fc = 400.f * fast_powf(4.90689f, a), nyq = rate * 0.45f; if (fc > nyq) fc = nyq;
+    /* PURPLE and PERLIN about as loud as WHITE at a full push (LUFS); BROWN stays
+     * 5 dB below, its peaks are already 5 dB higher */
+    static const float LEVEL[4] = { 1, .6f, .13f, 3.f };
+    float a = s->amt, width = fxparam_num(FX_NOISE, 3);
+    int want = (int)fxparam_num(FX_NOISE, 2), wide;
+    if (s->n_type < 0) { s->n_type = want; s->n_mid = -1; }
+    int type = s->n_type, leaves = type != want;       /* out in this block, the new one in from the next */
+    float in0 = s->n_new ? 0 : 1, in1 = leaves ? 0 : 1;
+    float fc = type == NT_BROWN ? 250.f * fast_powf(5.5f, a) : 400.f * fast_powf(4.90689f, a), nyq = rate * 0.45f;
+    if (fc > nyq) fc = nyq;
     float g = fast_tanpif(fc / rate), k = 1.2f;
     float a1 = 1.f / (1.f + g * (g + k)), a2 = g * a1, a3 = g * a2;
-    float lvl = 0.22f * a * fxparam_num(FX_NOISE, 0);  /* loudness */
+    float lvl = 0.22f * a * fxparam_num(FX_NOISE, 0) * LEVEL[type];  /* loudness */
+    float leak = 1.f - 6.2831853f * 80.f / rate;   /* BROWN: nothing below 80 Hz, it only costs level */
+    double inc[2]; inc[0] = 250.f * fast_powf(3.85f, a) / rate; inc[1] = 2 * inc[0];
     float dry0 = s->n_dry, dry1 = 1.f - a * (1.f - fxparam_num(FX_NOISE, 1));
-    s->n_dry = dry1;
+    float mid1 = cosf(width * 0.78539816f), side1 = sinf(width * 0.78539816f);
+    if (s->n_mid < 0) { s->n_mid = mid1; s->n_side = side1; }
+    float mid0 = s->n_mid, side0 = s->n_side, right = 0.9f + 0.1f * width;
+    wide = side0 > 0 || side1 > 0;
     for (int i = 0; i < n; i++) {
-        float v0 = frand(&s->rng);
-        float v3 = v0 - s->n_ic[1];
-        float v1 = a1 * s->n_ic[0] + a2 * v3;
-        float v2 = s->n_ic[1] + a2 * s->n_ic[0] + a3 * v3;
-        s->n_ic[0] = 2 * v1 - s->n_ic[0]; s->n_ic[1] = 2 * v2 - s->n_ic[1];
-        float hp = (v0 - k * v1 - v2) * lvl;
-        float dry = dry0 + (dry1 - dry0) * (i + 1) / n;
-        buf[2 * i] = buf[2 * i] * dry + hp; buf[2 * i + 1] = buf[2 * i + 1] * dry + hp * 0.9f;
+        float x = (float)(i + 1) / n, v[2] = { 0, 0 };
+        for (int c = 0; c <= wide; c++) {
+            float v0 = noise_source(s, c, type, leak, inc), *ic = s->n_ch[c].ic;
+            if (type == NT_PERLIN) { v[c] = v0; continue; }
+            float v3 = v0 - ic[1];
+            float v1 = a1 * ic[0] + a2 * v3;
+            float v2 = ic[1] + a2 * ic[0] + a3 * v3;
+            ic[0] = 2 * v1 - ic[0]; ic[1] = 2 * v2 - ic[1];
+            v[c] = type == NT_BROWN ? v2 : v0 - k * v1 - v2;
+        }
+        float in = in0 + (in1 - in0) * x, dry = dry0 + (dry1 - dry0) * x;
+        float m = v[0] * lvl * in * (mid0 + (mid1 - mid0) * x), e = v[1] * lvl * in * (side0 + (side1 - side0) * x);
+        buf[2 * i] = buf[2 * i] * dry + (m + e); buf[2 * i + 1] = buf[2 * i + 1] * dry + (m - e) * right;
     }
+    s->n_dry = dry1; s->n_mid = mid1; s->n_side = side1;
+    s->n_new = leaves;
+    if (leaves) { s->n_type = want; memset(s->n_ch, 0, sizeof s->n_ch); }
 }
 
 /* ---- wash-out and freeze: an eight-line feedback delay network ------------

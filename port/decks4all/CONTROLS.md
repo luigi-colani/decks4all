@@ -503,7 +503,8 @@ Your 1.1 skin carries over: SKY GLASS is now FRUTIGER AERO · SKY and DESKTOP
 - **FLANGER** slow sweep over 8 beats.
 - **NOISE** a white-noise riser laid over the track. With **Track underneath**
   below 100 % the push also fades the track out; at 0 % only the noise is left at a
-  full push.
+  full push. **Noise type** chooses its colour and **Width** spreads it from the
+  centre to both sides (see Effect settings).
 - **WASH-OUT** the push fades the track out while a long reverb takes over; at
   a full push only the cloud is left. Letting go brings the track back and the
   cloud rings out.
@@ -587,6 +588,8 @@ Rows of each effect:
 | FLANGER | Feedback | LOW, NORMAL, HIGH | NORMAL |
 | NOISE | Loudness | 25 % to 200 %, steps of 25 | 100 % |
 | NOISE | Track underneath | 0 %, 50 %, 100 % | 100 % |
+| NOISE | Noise type | WHITE (hiss), PURPLE (thinner, sharper hiss), BROWN (deep rumble that opens up), PERLIN (soft, wavering tone that rises) | WHITE |
+| NOISE | Width | 0 % (centre) to 100 % (each side has its own noise), steps of 25 | 0 % |
 | WASH-OUT | Length | 4 s, 8 s, 15 s | 8 s |
 | WASH-OUT | Brightness | DARK, NORMAL, BRIGHT | NORMAL |
 | FREEZE | Track underneath | 0 %, 50 %, 100 % | 0 % |

@@ -252,7 +252,11 @@ int main(void) {
     /* the numbers behind the rows */
     assert(near(fxparam_num(FX_ECHO, 0), .55f) && near(fxparam_num(FX_ECHO, 1), .75f));
     assert(near(fxparam_num(FX_NOISE, 0), 1.f) && near(fxparam_num(FX_NOISE, 1), 1.f));
-    assert(fxparam_rows(FX_NOISE) == 6 && !strcmp(fxparam_row_name(FX_NOISE, 4), "Track underneath"));
+    assert(fxparam_rows(FX_NOISE) == 8 && !strcmp(fxparam_row_name(FX_NOISE, 5), "Noise type") && !strcmp(fxparam_row_name(FX_NOISE, 6), "Width"));
+    assert(near(fxparam_num(FX_NOISE, 2), 0) && near(fxparam_num(FX_NOISE, 3), 0));   /* WHITE, 0 % */
+    assert(fxparam_load("fxp_noise_4", 4) && near(fxparam_num(FX_NOISE, 3), 1) && !fxparam_load("fxp_noise_5", 1) && !fxparam_load("fxp_freeze_4", 1));
+    fxparam_defaults();
+    assert(!strcmp(fxparam_row_name(FX_NOISE, 4), "Track underneath"));
     assert(near(fxparam_num(FX_FREEZE, 0), 0.f) && near(fxparam_num(FX_FREEZE, 1), 1.f) && near(fxparam_num(FX_FREEZE, 2), .1f));
     assert(fxparam_num(FX_WASH, 2) == 0 && !fxparam_load("fxp_wash_3", 1));
     assert(near(fxparam_num(FX_GATE, 0), 0.f) && near(fxparam_num(FX_GATE, 1), .5f));
@@ -422,7 +426,7 @@ int main(void) {
         int v;
         if (sscanf(line, "%63[^ =] = %d", key, &v) != 2) continue;
         size_t len = strlen(key);
-        if (strcmp(key + len - 2, "_1") && strcmp(key + len - 2, "_2") && strcmp(key + len - 2, "_3")) continue;
+        if (strcmp(key + len - 2, "_1") && strcmp(key + len - 2, "_2") && strcmp(key + len - 2, "_3") && strcmp(key + len - 2, "_4")) continue;
         const int bad[] = { -1, 99 };
         for (int k = 0; k < 2; k++) {
             for (t = 1; t < NFX; t++) {        /* away from the defaults first */
@@ -434,7 +438,7 @@ int main(void) {
             assert(fxparam_load(key, bad[k]));
             int changed = 0;
             for (t = 1; t < NFX; t++)
-                for (int j = 0; j < 3; j++)
+                for (int j = 0; j < 4; j++)
                     if (g_fxp[t].p[j] != before[t].p[j]) {
                         assert(g_fxp[t].p[j] == def[t].p[j]);
                         changed++;
@@ -445,7 +449,7 @@ int main(void) {
         own++;
     }
     fclose(f);
-    assert(own == 25);
+    assert(own == 27);
 
     /* one list of effect names, also the text of row 0 */
     for (t = 1; t < NFX; t++) {
@@ -459,7 +463,7 @@ int main(void) {
     fxparam_defaults();
     for (t = 1; t < NFX; t++)
         for (int r = 0; r < fxparam_rows(t); r++) {
-            int want = r == 2 || (t == FX_ECHO && (r == 3 || r == 4)) || (t == FX_NOISE && r == 3);
+            int want = r == 2 || (t == FX_ECHO && (r == 3 || r == 4)) || (t == FX_NOISE && (r == 3 || r == 6));
             assert(fxparam_row_repeats(t, r) == want);
         }
     assert(!fxparam_row_repeats(FX_ECHO, -1) && !fxparam_row_repeats(FX_ECHO, 99));

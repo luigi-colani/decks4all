@@ -31,6 +31,8 @@ static const char *const T_SWEEP[] = { "2 BEATS", "4 BEATS", "8 BEATS", "16 BEAT
 static const float       N_SWEEP[] = { 2, 4, 8, 16 };
 static const char *const T_FB[]    = { "LOW", "NORMAL", "HIGH" };
 static const float       N_FB[]    = { .4f, 1, 1.2f };
+static const char *const T_NTYPE[] = { "WHITE", "PURPLE", "BROWN", "PERLIN" };
+static const float       N_NTYPE[] = { 0, 1, 2, 3 };
 static const char *const T_WLEN[]  = { "4 s", "8 s", "15 s" };
 static const float       N_WLEN[]  = { 4, 8, 15 };
 static const char *const T_WBRI[]  = { "DARK", "NORMAL", "BRIGHT" };
@@ -57,6 +59,8 @@ static const Own R_CRUSH = { "Type",             3, 0,   0,  0, T_CRUSH, N_CRUSH
 static const Own R_SWEEP = { "Sweep",            4, 2,   0,  0, T_SWEEP, N_SWEEP };
 static const Own R_FB    = { "Feedback",         3, 1,   0,  0, T_FB,    N_FB };
 static const Own R_NLOUD = { "Loudness",         8, 3,  25, 25, NULL,    NULL };
+static const Own R_NTYPE = { "Noise type",       4, 0,   0,  0, T_NTYPE, N_NTYPE };
+static const Own R_NWIDE = { "Width",            5, 0,   0, 25, NULL,    NULL };
 static const Own R_WLEN  = { "Length",           3, 1,   0,  0, T_WLEN,  N_WLEN };
 static const Own R_WBRI  = { "Brightness",       3, 1,   0,  0, T_WBRI,  N_WBRI };
 static const Own R_FTRK  = { "Track underneath", 3, 0,   0, 50, NULL,    NULL };
@@ -69,7 +73,7 @@ static const Own R_BTRK  = { "Track underneath", 3, 2,   0, 50, NULL,    NULL };
 static const Own R_SOUND = { "Sound",            4, 0,   0,  0, T_SOUND, N_SOUND };   /* and the files */
 
 /* the own rows of each effect, in page order (contiguous, then NULL) */
-static const Own *const OWN[NFX][3] = {
+static const Own *const OWN[NFX][FXP_OWN] = {
     [FX_LPF]    = { &R_RES },
     [FX_HPF]    = { &R_RES },
     [FX_ECHO]   = { &R_REP, &R_ELOUD },
@@ -78,7 +82,7 @@ static const Own *const OWN[NFX][3] = {
     [FX_GATE]   = { &R_BEAT, &R_OPEN },
     [FX_CRUSH]  = { &R_CRUSH },
     [FX_FLANGER] = { &R_SWEEP, &R_FB },
-    [FX_NOISE]  = { &R_NLOUD, &R_BTRK },
+    [FX_NOISE]  = { &R_NLOUD, &R_BTRK, &R_NTYPE, &R_NWIDE },
     [FX_WASH]   = { &R_WLEN, &R_WBRI },
     [FX_FREEZE] = { &R_FTRK, &R_FFADE, &R_FREP },
     [FX_SWELL]  = { &R_SLEN, &R_STRK },
@@ -105,7 +109,7 @@ static const char *const CURVE_TXT[NFXCURVE] = { "LINEAR", "SOFT", "HARD", "SWIT
     [FX_GATE]    = { FXC_LINEAR, 100, { 0, 1 } },                                  \
     [FX_CRUSH]   = { FXC_LINEAR, 100, { 0, 0 } },                                  \
     [FX_FLANGER] = { FXC_LINEAR, 100, { 2, 1 } },                                  \
-    [FX_NOISE]   = { FXC_LINEAR, 100, { 3, 2 } },                                  \
+    [FX_NOISE]   = { FXC_LINEAR, 100, { 3, 2, 0, 0 } },                                  \
     [FX_WASH]    = { FXC_LINEAR, 100, { 1, 1 } },                                  \
     [FX_FREEZE]  = { FXC_SWITCH, 100, { 0, 1, 2 } },                               \
     [FX_SWELL]   = { FXC_LINEAR, 100, { 1, 1 } },                                  \
@@ -164,7 +168,7 @@ void fxparam_files(const char *const *names, int n) {
 
 static int nown(int type) {
     int n = 0;
-    for (int j = 0; j < 3; j++) if (OWN[type][j]) n++;
+    for (int j = 0; j < FXP_OWN; j++) if (OWN[type][j]) n++;
     return n;
 }
 
@@ -311,7 +315,7 @@ const char *fxparam_help(int type) {
 
 float fxparam_num(int type, int i) {
     type = ok(type);
-    if (i < 0 || i > 2 || !OWN[type][i]) return 0;
+    if (i < 0 || i >= FXP_OWN || !OWN[type][i]) return 0;
     const Own *r = OWN[type][i];
     return choice_num(r, pidx(r, g_fxp[type].p[i]));
 }
@@ -342,7 +346,7 @@ float fxparam_limit(int type, float x) {
     return clamp01(x) * g_fxp[ok(type)].max / 100.f;
 }
 
-/* "fxp_<name>_curve", "_max", "_1", "_2", "_3"; 1 when the key was one of this
+/* "fxp_<name>_curve", "_max", "_1" to "_4"; 1 when the key was one of this
  * effect's keys (and was stored, valid or defaulted) */
 int fxparam_load(const char *key, int v) {
     if (!key || strncmp(key, "fxp_", 4)) return 0;
@@ -363,7 +367,7 @@ int fxparam_load(const char *key, int v) {
         p->max = v >= 10 && v <= 100 && v % 5 == 0 ? v : FXP_DEF[t].max;
         return 1;
     }
-    if (what[0] >= '1' && what[0] <= '3' && !what[1]) {
+    if (what[0] >= '1' && what[0] < '1' + FXP_OWN && !what[1]) {
         int j = what[0] - '1';
         const Own *r = OWN[t][j];
         if (!r) return 0;
