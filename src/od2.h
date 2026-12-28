@@ -404,6 +404,7 @@ typedef struct FxSlot {
     float  i_in, i_dry;           /* gains into the effect and of the track */
     float  i_gate;                /* gain of what the effect adds */
     int    i_wait, i_held;        /* fx_one_impulse: the other slot's turn; effect held */
+    float  i_amt, i_low;          /* ... the amount last handed to it; its low while waiting */
     unsigned i_seq;               /* stepped when the impulses are given away */
 } FxSlot;
 void  fx_init(FxSlot *s, int rate);

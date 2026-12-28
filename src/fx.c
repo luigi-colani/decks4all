@@ -55,6 +55,7 @@ void fx_init(FxSlot *s, int rate) {
     for (int i = 0; i < 8; i++) s->c_len[i] = s->c_base[i] = (int)(CL_LEN[i] * sc);
     s->c_rep = CL_REP;
     s->i_dry = s->i_gate = 1.f;
+    s->i_low = 2.f;                                  /* not fallen: fx_one_impulse */
     s->conv = conv_new(rate);                        /* 1 s, the longest impulse */
 }
 
@@ -611,20 +612,29 @@ static void run_impulse(FxSlot *s, int type, float *buf, int n, int rate) {
  * Two convolutions at once cost the handheld too much. The newest push wins;
  * the other slot closes (run_impulse) and rests, its impulses kept, so it can
  * come back at once. A push: the amount rose from 0, or an impulse effect was
- * chosen while it is above 0. */
+ * chosen while it is above 0, or, for the waiting slot, it fell and has risen
+ * clearly since: a released amount only glides to 0 (main.c), so a quick second
+ * push starts above 0. A locked slot never falls, and so never takes the turn
+ * that way; two amounts that rise together do not pass it to and fro. Only
+ * changes of the amount count, not how often the same one is handed in. */
 void fx_one_impulse(FxSlot fx[2], const int type[2], float amount[2]) {
     int held[2], push[2];                          /* the effect held, 0: none */
     for (int k = 0; k < 2; k++) {
         held[k] = is_impulse(type[k]) && amount[k] > 0 ? type[k] : 0;
-        push[k] = held[k] && held[k] != fx[k].i_held;
+        push[k] = held[k] && (held[k] != fx[k].i_held || (fx[k].i_wait && amount[k] > fx[k].i_low + 0.05f));
         fx[k].i_held = held[k];
     }
     /* DOWN if both are pushed at once, else the only one held, else as it was:
      * with neither held the newest one's tail rings on */
     int win = push[1] ? 1 : push[0] ? 0 : held[0] && !held[1] ? 0 : held[1] && !held[0] ? 1 : -1;
     if (win >= 0) { fx[win].i_wait = 0; fx[!win].i_wait = 1; }
-    for (int k = 0; k < 2; k++)
+    for (int k = 0; k < 2; k++) {
+        /* how low the waiting slot has fallen; 2: it has not */
+        if (!fx[k].i_wait) fx[k].i_low = 2.f;
+        else if (amount[k] < fx[k].i_amt) fx[k].i_low = fminf(fx[k].i_low, amount[k]);
+        fx[k].i_amt = amount[k];
         if (fx[k].i_wait && is_impulse(type[k])) amount[k] = 0;
+    }
 }
 
 /* ---- dispatcher ----------------------------------------------------------- */

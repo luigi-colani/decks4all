@@ -37,6 +37,12 @@ if cmp -s "$base/own1.wav" "$base/spring.wav"; then echo "FAIL impulse_render: t
 cmp "$base/gone.wav" "$base/spring.wav" || { echo "FAIL impulse_render: a missing file does not play as SPRING"; exit 1; }
 if cmp -s "$base/spring.wav" "$base/dry.wav"; then echo "FAIL impulse_render: OBJECT is not heard"; exit 1; fi
 
+# two impulse effects on a deck: the engine silences the waiting one in a copy of
+# the amounts, so the locked UP keeps its amount while DOWN is held
+printf 'fx_au = 12\nfx_ad = 14\n' >"$base/data/settings.conf"
+OD2_WAV="$base/two-fx.wav" app locked "0:browser=0,0:stickAy=0,0:A.play,1:stickAy=-1,1.2:press=SELECT,1.3:release=SELECT,1.4:stickAy=0,2:stickAy=1,3:fxstate" 4
+has locked 'fxstate: A up 1.00 dn 1.00 lock 1/0'
+
 # cbload: work, then rest, then the first call: its average covers the work (a
 # recent average would not). The second call covers rest alone.
 export OD2_LOAD_B="$base/music/beat.wav"
