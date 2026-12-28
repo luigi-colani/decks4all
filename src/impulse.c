@@ -11,7 +11,7 @@
  * PLATE   200 decaying sines, spread unevenly up to 9 kHz
  * PIPE    the harmonics of 110 Hz, the odd ones stronger: a hollow tone
  * CAN     short, broad resonances from 400 Hz to 3 kHz
- * a file  its first second, the rate converted by windowed sinc
+ * a file  the first second of its sound, the rate converted by windowed sinc
  *
  * Loudness (level): from the spectrum of the finished impulse, pink noise comes
  * out as loud as it went in, unless that lifted a single tone by more than
@@ -335,38 +335,38 @@ int imp_object(Impulse *m, int rate, int object) {
 #define ZEROS 16                          /* of the sinc, to each side */
 #define STEPS 512                         /* of its table, from one zero to the next */
 
-/* Reads up to 1 s behind the leading silence (below -60 dB of the peak of what
- * has been read), and one frame more, which tells whether the file goes on.
+/* Reads the first SEARCH + 1 s (or the whole file), and takes the start of the
+ * sound from the peak of all of that: a hiss before the hit is silence too,
+ * however long it lasts. Then the second behind the start is used.
  * x: room for (SEARCH + 1) * sr + CHUNK + 1 stereo frames. The number of
  * frames used, from *start on; 0: nothing but silence. */
 static int read_start(drwav *w, int sr, float *x, float *tmp, int *start, int *goes_on) {
     int ch = w->channels, have = 0, s = 0;
     float peak = 0;
-    while (have < (SEARCH + 1) * sr + 1 && have < s + sr + 1) {
+    while (have < (SEARCH + 1) * sr + 1) {        /* one frame more: does it go on? */
         int got = (int)drwav_read_pcm_frames_f32(w, CHUNK, tmp);
         if (got <= 0) break;
-        for (int i = 0; i < got && have < (SEARCH + 1) * sr + CHUNK; i++, have++)
+        for (int i = 0; i < got; i++, have++)
             for (int c = 0; c < 2; c++) {
                 float v = tmp[(size_t)i * ch + (c < ch ? c : 0)];
                 if (!isfinite(v)) v = 0;             /* a damaged float file */
                 x[2 * have + c] = v;
                 peak = fmaxf(peak, fabsf(v));
             }
-        /* the peak only rises, so what was silence stays silence */
-        while (s < have && s < SEARCH * sr && !(fmaxf(fabsf(x[2 * s]), fabsf(x[2 * s + 1])) > peak * .001f)) s++;
-        if (s >= SEARCH * sr) return 0;
     }
-    if (s >= have) return 0;
+    while (s < have && s < SEARCH * sr && !(fmaxf(fabsf(x[2 * s]), fabsf(x[2 * s + 1])) > peak * .001f)) s++;
+    if (s >= have || s >= SEARCH * sr) return 0;
     *start = s;
     *goes_on = have - s > sr;
     return *goes_on ? sr : have - s;
 }
 
 /* one channel from `from` samples a second to `to`, by a sinc under a Blackman
- * window (table: ZEROS * STEPS + 1 values from the middle out) that also keeps
- * out what the lower rate cannot hold */
+ * window (table: ZEROS * STEPS + 1 values from the middle out). Going down it
+ * also keeps out what the lower rate cannot hold: it cuts at 0.92 of that
+ * rate's half, so that it is well shut just above the half. */
 static void convert(const float *in, int n, int from, float *out, int m, int to, const float *table) {
-    double step = (double)from / to, fc = to < from ? (double)to / from : 1, half = ZEROS / fc;
+    double step = (double)from / to, fc = to < from ? .92 * to / from : 1, half = ZEROS / fc;
     for (int i = 0; i < m; i++) {
         double t = i * step, sum = 0;
         int a = (int)ceil(t - half), b = (int)floor(t + half);

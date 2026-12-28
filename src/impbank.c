@@ -20,7 +20,10 @@
  * that is, the interface thread puts here under a mutex, which nobody holds
  * while reading or calculating and the audio thread never takes. A slot that
  * asks for another file's key is passed over: it asks again, or for the new
- * one a moment later.
+ * one a moment later. A newly chosen file is also looked at when no slot asks
+ * for it (OBJECT on no deck), so that the page can say it cannot be played: one
+ * look after the choice, by when a slot with OBJECT has asked, and what is made
+ * for that slot is the look.
  *
  * The waits are SDL_Delay in short steps, not a timed semaphore: SDL times that
  * one by the wall clock, and the handheld's clock can be set while it runs
@@ -60,6 +63,7 @@ static struct {
     int n, rate, offline;
     uint64_t frames;                     /* offline: rendered so far */
     Uint32 due[IMPBANK_PORTS];           /* no new swell for the slot before this */
+    int noticed, checked;                /* file keys: seen chosen, state reported */
 } g_bank;
 
 static Seen look(const char *path) {
@@ -101,11 +105,6 @@ static int by_name(const char *a, const char *b) {
     return c ? c : strcmp(a, b);
 }
 
-static int is_wav(const char *name) {
-    size_t n = strlen(name);
-    return n > 4 && n < FXP_NAME && name[0] != '.' && !SDL_strcasecmp(name + n - 4, ".wav");
-}
-
 int impbank_scan(const char *dir) {
     static char names[FXP_FILES][FXP_NAME];
     const char *list[FXP_FILES];
@@ -121,7 +120,7 @@ int impbank_scan(const char *dir) {
     while (d && (de = readdir(d))) {
         char path[PATH_LEN];
         struct stat st;
-        if (!is_wav(de->d_name)) continue;
+        if (!fxparam_file_name(de->d_name)) continue;
         chosen_path(path, de->d_name);
         if (stat(path, &st) || !S_ISREG(st.st_mode)) continue;
         int i = n;                       /* the first FXP_FILES by name, in order */
@@ -147,6 +146,30 @@ int impbank_scan(const char *dir) {
 
 static int quitting(void) { return atomic_load_explicit(&g_bank.quit, memory_order_relaxed); }
 
+/* unless a newer file has been chosen meanwhile */
+static void report(int key, int state) {
+    SDL_LockMutex(g_own.lock);
+    if (key == g_own.key) fxparam_file_state(state);
+    SDL_UnlockMutex(g_own.lock);
+}
+
+/* the chosen file, if no slot has had it made; 1 if that is still to come */
+static int check_own(void) {
+    char path[PATH_LEN];
+    SDL_LockMutex(g_own.lock);
+    int key = g_own.key;
+    memcpy(path, g_own.path, sizeof path);
+    SDL_UnlockMutex(g_own.lock);
+    if (!key || key == g_bank.checked) return 0;
+    if (key != g_bank.noticed) { g_bank.noticed = key; return 1; }
+    Impulse m;
+    int r = imp_wav(&m, g_bank.rate, path);
+    if (r > 0) imp_free(&m);             /* made again when a slot asks */
+    g_bank.checked = key;
+    report(key, r > 0 ? 0 : r ? 2 : 1);
+    return 0;
+}
+
 /* one slot, at `now` in ms; 1 if it wants something */
 static int serve(int i, Uint32 now) {
     ImpPort *p = g_bank.port[i];
@@ -169,11 +192,7 @@ static int serve(int i, Uint32 now) {
     int state = -1;
     /* the want that was checked, not a newer one */
     if (imp_make(p, want, g_bank.rate, file, &state) && k.type == FX_SWELL) g_bank.due[i] = now + SWELL_MS;
-    if (state >= 0) {
-        SDL_LockMutex(g_own.lock);
-        if (k.arg == g_own.key) fxparam_file_state(state);
-        SDL_UnlockMutex(g_own.lock);
-    }
+    if (state >= 0) { g_bank.checked = k.arg; report(k.arg, state); }
     return 1;
 }
 
@@ -183,6 +202,7 @@ static int bank_main(void *unused) {
     while (!quitting()) {
         int busy = 0;
         for (int i = 0; i < g_bank.n && !quitting(); i++) busy |= serve(i, SDL_GetTicks());
+        if (!quitting()) busy |= check_own();
         for (int ms = busy ? LOOK_MS : IDLE_MS; ms > 0 && !quitting(); ms -= LOOK_MS) SDL_Delay(LOOK_MS);
     }
     return 0;
@@ -192,6 +212,7 @@ void impbank_render(int frames) {
     if (!g_bank.offline) return;
     Uint32 now = (Uint32)(g_bank.frames * 1000 / (uint64_t)g_bank.rate);
     for (int i = 0; i < g_bank.n; i++) serve(i, now);
+    check_own();
     g_bank.frames += (uint64_t)frames;
 }
 
@@ -201,6 +222,7 @@ void impbank_start_ports(ImpPort **p, int n, int rate, int offline) {
     g_bank.rate = rate;
     g_bank.offline = offline;
     g_bank.frames = 0;
+    g_bank.noticed = g_bank.checked = 0;
     own_lock();                          /* made here, before there is a second thread */
     SDL_UnlockMutex(g_own.lock);
     Uint32 now = offline ? 0 : SDL_GetTicks();

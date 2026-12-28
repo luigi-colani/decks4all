@@ -126,7 +126,7 @@ static int g_keys = 3;                               /* the last file key given 
 
 /* a WAV file in the folder itself: no path, not hidden, no line break (it is
  * saved as a line) */
-static int file_name(const char *s) {
+int fxparam_file_name(const char *s) {
     size_t n = strlen(s);
     if (n < 5 || n >= FXP_NAME || s[0] == '.') return 0;
     for (size_t i = 0; i < n; i++) if ((unsigned char)s[i] < 32 || s[i] == '/') return 0;
@@ -145,7 +145,7 @@ static void new_key(void) {
 }
 
 void fxparam_choose(const char *name) {
-    if (!name || !file_name(name)) name = "";
+    if (!name || !fxparam_file_name(name)) name = "";
     if (!strcmp(name, g_file)) return;
     snprintf(g_file, sizeof g_file, "%s", name);
     if (g_file[0]) { new_key(); g_fxp[FX_OBJECT].p[0] = 0; }   /* older versions: SPRING */
@@ -159,7 +159,7 @@ void fxparam_file_state(int state) { atomic_store(&g_fstate, state); }
 void fxparam_files(const char *const *names, int n) {
     g_nfiles = 0;
     for (int i = 0; i < n && g_nfiles < FXP_FILES; i++)
-        if (file_name(names[i])) snprintf(g_files[g_nfiles++], FXP_NAME, "%s", names[i]);
+        if (fxparam_file_name(names[i])) snprintf(g_files[g_nfiles++], FXP_NAME, "%s", names[i]);
 }
 
 static int nown(int type) {

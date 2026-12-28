@@ -185,6 +185,14 @@ is "row, deleted" "$(row 4)" bell
 is "help, broken" "$(helpline 5)" "bell.wav cannot be read: SPRING plays."
 saved fxp_object_file bell.wav
 
+# a broken file that no deck would play (OBJECT is on none): still reported
+name=unasked; own $name; conf="$base/$name/settings.conf"; printf 'fx_au = 2\nfxp_object_file = broken.wav\n' >"$conf"
+: >"$base/$name/impulses/broken.wav"
+keys s5 A '~10' =fxsound B
+env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy OD2_TEST=1 OD2_PACE=1 OD2_DATA="$base/$name" OD2_MUSIC="$base/music" \
+  OD2_SECONDS=$secs OD2_SCRIPT="$script" build/decks4all.host >"$base/$name.log" 2>&1 || fail "exit"
+is "help, on no deck" "$(helpline 1)" "broken.wav cannot be read: SPRING plays."
+
 # the test command
 prekeys cmd 'fx_au = 14\n' '=fxp_object_file=bell.wav' s5 A =fxsound B
 is row "$(row 1)" bell; saved fxp_object_file bell.wav

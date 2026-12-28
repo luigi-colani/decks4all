@@ -118,6 +118,10 @@ static void own_files(void) {
     assert(!strcmp(fxparam_file(), ""));               /* TIN CAN: none of them is listed */
     fxparam_defaults();
 
+    /* the same rule the scan of the folder goes by */
+    assert(fxparam_file_name("x.wav") && fxparam_file_name("\xC3\x9C y.WaV"));
+    for (int i = 0; i < 7; i++) assert(!fxparam_file_name(BAD[i]));
+
     /* 40 names give 32 */
     static char names[40][16];
     const char *ptr[40];

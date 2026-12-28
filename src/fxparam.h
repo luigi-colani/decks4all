@@ -41,6 +41,7 @@ void  fxparam_save(FILE *f);
  * name. All of this is the interface thread's, but for the sound key. */
 #define FXP_FILES     32                             /* listed at most */
 #define FXP_NAME     256                             /* bytes of a name, with its end */
+int   fxparam_file_name(const char *name);           /* 1: a name the row can take */
 void  fxparam_files(const char *const *names, int n);   /* the folder's, in row order */
 const char *fxparam_file(void);                      /* the chosen file's name, or "" */
 void  fxparam_choose(const char *name);              /* "" or no file name: a built-in sound */

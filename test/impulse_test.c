@@ -362,6 +362,17 @@ static double pitch(const float *x, int n, int rate) {
     return count * rate / (last - first);
 }
 
+/* how strong the tone at hz is in the middle of the left channel (Hann window) */
+static double tone(const Impulse *m, double hz, int rate) {
+    int from = m->frames / 10, n = m->frames - 2 * from;
+    double re = 0, im = 0;
+    for (int i = 0; i < n; i++) {
+        double w = .5 - .5 * cos(2 * PI * i / n), p = 2 * PI * hz * i / rate;
+        re += w * m->l[from + i] * cos(p); im += w * m->l[from + i] * sin(p);
+    }
+    return hypot(re, im);
+}
+
 static void files(int rate) {
     static const char *const MADE[] = { "t8.wav", "t96.wav", "s16.wav", "s24.wav", "s32.wav", "f32.wav", "six.wav",
         "two.wav", "long.wav", "late.wav", "lead.wav", "floor.wav", "silent.wav", "empty.wav", "head.wav",
@@ -448,6 +459,17 @@ static void files(int rate) {
     a = load("late.wav", rate);
     b = load("lead.wav", rate); same(&a, &b); imp_free(&b);
     b = load("floor.wav", rate); same(&a, &b); imp_free(&b);
+    /* ... also a long one: the hit is found behind 1.5 s and 6 s of that noise */
+    static const double LEAD[] = { 1.5, 6 };
+    for (int k = 0; k < 2; k++) {
+        int quiet = (int)(LEAD[k] * rate);
+        float *h = malloc(((size_t)quiet + n) * sizeof *h); assert(h);
+        for (int i = 0; i < quiet; i++) h[i] = (float)((rnd() - .5) * 2 * .9 * pow(10, -70 / 20.));
+        memcpy(h + quiet, y, (size_t)n * sizeof *h);
+        wav("floor.wav", rate, 1, 24, 1, h, quiet + n);
+        b = load("floor.wav", rate); same(&a, &b); imp_free(&b);
+        free(h);
+    }
     /* ... and a name with umlauts */
     wav("\xC3\x9C" "ber t\xC3\xB6nt.wav", rate, 1, 24, 1, y, n);
     b = load("\xC3\x9C" "ber t\xC3\xB6nt.wav", rate); same(&a, &b); imp_free(&b);
@@ -488,6 +510,24 @@ static void files(int rate) {
     wav("after11.wav", rate, 1, 16, 1, y, rate * 12);
     refused("after11.wav", -1, rate);
     free(y);
+
+    /* converting down, what the lower rate cannot hold is gone, not folded back:
+     * a tone just above its half rate and one far above, beside tones below */
+    for (int k = 0; k < 2; k++) {
+        double above = k ? 30000 : 1.12 * rate / 2;
+        n = 96000 / 2;
+        x = malloc((size_t)n * sizeof *x); assert(x);
+        for (int i = 0; i < n; i++)
+            x[i] = (float)(.3 * (sin(2 * PI * 1000 * i / 96000.) + sin(2 * PI * 15000 * i / 96000.) + sin(2 * PI * above * i / 96000.)));
+        wav("t96.wav", 96000, 1, 24, 1, x, n);
+        free(x);
+        a = load("t96.wav", rate);
+        double low = tone(&a, 1000, rate), high = tone(&a, 15000, rate), folded = tone(&a, rate - above, rate);
+        printf("  %.0f Hz from 96 kHz: %.1f dB below 1 kHz, 15 kHz %+.2f dB\n", above, 20 * log10(low / folded), 20 * log10(high / low));
+        assert(20 * log10(low / folded) >= 40);
+        assert(fabs(20 * log10(high / low)) < 1);
+        imp_free(&a);
+    }
 
     /* a huge file: only its start is read (the rest is a hole) */
     x = noisy(2, rate, rate, 3);

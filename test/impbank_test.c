@@ -366,6 +366,7 @@ static void own_files(void) {
     /* the list: WAV files only, sorted without regard to case, no hidden ones, no folders */
     file("beta.wav", 500); file("Alpha.WAV", 300); file("gamma.Wav", 700); file(".hidden.wav", 100);
     file("notes.txt", 100);
+    file("a\001b.wav", 100);              /* no name for the row: takes no place in the list */
     snprintf(p, sizeof p, "%s/zz.wav", dir);
     CHECK(!mkdir(p, 0755), "scan: mkdir");
     CHECK(impbank_scan(dir) == 3, "scan: %d files", impbank_scan(dir));
@@ -443,6 +444,26 @@ static void own_files(void) {
     CHECK(n == 500 && says("never fades"), "broken: then %d frames", n);
     atomic_store(&port[0].want, 0);
 
+    /* no slot asks: the file is looked at all the same, once */
+    file("broken.wav", 0);
+    fxparam_choose(""); impbank_file_sync();
+    choose("broken.wav");
+    CHECK(says("broken.wav cannot be read"), "unasked: %s", fxparam_help(FX_OBJECT));
+    fxparam_file_state(0);
+    SDL_Delay(600 * slow);
+    CHECK(strstr(fxparam_help(FX_OBJECT), "never fades"), "unasked: looked at again");
+    CHECK(!imp_live() || slot[0].cur, "unasked: an item was made");
+    /* a newer choice does not get the old one's answer */
+    for (int i = 0; i < 20; i++) {
+        choose("");
+        choose("broken.wav");
+        SDL_Delay(i * 17 % 60);
+        choose("beta.wav");
+        CHECK(strstr(fxparam_help(FX_OBJECT), "never fades"), "late answer %d: %s", i, fxparam_help(FX_OBJECT));
+    }
+    SDL_Delay(600 * slow);
+    CHECK(strstr(fxparam_help(FX_OBJECT), "never fades"), "late answer: %s", fxparam_help(FX_OBJECT));
+
     /* files chosen, scanned and replaced while every slot asks for the current one */
     audio_start(AU_FILES);
     static const char *const CYCLE[] = { "beta.wav", "gamma.Wav", "broken.wav", "nothing.wav", "Alpha.WAV" };
@@ -464,6 +485,28 @@ static void own_files(void) {
     slots_free();
     CHECK(!imp_live(), "files: %d impulses left", imp_live());
     for (int i = 0; i < NP; i++) atomic_store(&port[i].want, 0);
+
+    /* offline: the render looks, within a few blocks, and only once */
+    impbank_start_ports(ports, NP, RATE, 1);
+    choose("");
+    choose("broken.wav");
+    for (int i = 0; i < 3; i++) impbank_render(160);
+    CHECK(strstr(fxparam_help(FX_OBJECT), "cannot be read"), "offline, unasked: %s", fxparam_help(FX_OBJECT));
+    fxparam_file_state(0);
+    for (int i = 0; i < 50; i++) impbank_render(160);
+    CHECK(strstr(fxparam_help(FX_OBJECT), "never fades") && !imp_live(), "offline: looked at again");
+    /* a slot that asks at once: what is made for it is the look */
+    choose("");
+    choose("broken.wav");
+    atomic_store(&port[0].want, key(FX_OBJECT, fxparam_sound_key(), 0));
+    impbank_render(160);
+    CHECK(strstr(fxparam_help(FX_OBJECT), "cannot be read"), "offline, asked: %s", fxparam_help(FX_OBJECT));
+    fxparam_file_state(0);
+    for (int i = 0; i < 50; i++) impbank_render(160);
+    CHECK(strstr(fxparam_help(FX_OBJECT), "never fades"), "offline, asked: read twice");
+    impbank_stop();
+    CHECK(!imp_live(), "offline files: %d impulses left", imp_live());
+    atomic_store(&port[0].want, 0);
 
     fxparam_defaults();
     impbank_file_sync();
