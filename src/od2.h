@@ -402,6 +402,8 @@ typedef struct FxSlot {
     ImpItem *i_cur, *i_next;      /* playing; cross-fading to */
     Conv  *conv;
     float  i_in, i_dry;           /* gains into the effect and of the track */
+    float  i_gate;                /* gain of what the effect adds */
+    int    i_wait, i_held;        /* fx_one_impulse: the other slot's turn; effect held */
     unsigned i_seq;               /* stepped when the impulses are given away */
 } FxSlot;
 void  fx_init(FxSlot *s, int rate);
@@ -409,6 +411,9 @@ void  fx_init(FxSlot *s, int rate);
  * thread that makes impulses runs */
 void  fx_drop_impulses(FxSlot *s);
 void  fx_process(FxSlot *s, int type, float amount, float *buf, int n, double bpm, double phase0, int rate);
+/* before the two fx_process of a deck: sets the amount of an impulse effect that
+ * has to wait for the other slot's to 0, so give it copies of the amounts */
+void  fx_one_impulse(FxSlot fx[2], const int type[2], float amount[2]);
 float fx_filter_hz(int type, float amount);
 float fx_division_of(int type, float amount);   /* beat length of ROLL, GATE, ECHO */
 

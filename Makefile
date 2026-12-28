@@ -290,7 +290,7 @@ fx-test: build/fx_test
 build/fx_test: test/fx_test.c test/fx_reference.inc src/fx.c src/fxparam.c src/fxparam.h src/od2.h \
 		src/impulse.c src/impulse.h src/impport.h src/convolve.c src/convolve.h test/dr_wav_impl.c
 	@mkdir -p build
-	$(CC) $(CFLAGS) -O2 -ffp-contract=off -DIMP_AFTER_GIVE=fx_test_race $$(sdl2-config --cflags) -Isrc -o $@ test/fx_test.c src/fx.c src/fxparam.c src/impulse.c src/convolve.c test/dr_wav_impl.c -lm
+	$(CC) $(CFLAGS) -O2 -ffp-contract=off -DIMP_AFTER_GIVE=fx_test_race -DIMP_ON_RUN=fx_test_run $$(sdl2-config --cflags) -Isrc -o $@ test/fx_test.c src/fx.c src/fxparam.c src/impulse.c src/convolve.c test/dr_wav_impl.c -lm
 
 .PHONY: convolve-test convolve-bench convolve-bench-arm
 convolve-test: build/convolve_test build/convolve_test_c

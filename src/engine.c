@@ -1032,8 +1032,12 @@ void engine_render(float *out, int frames) {
             gain_stage(d, db, n, d->playing || d->cue_preview);
             eq_run(d, db, n, g_eng.rate);                  /* deck -> GAIN -> EQ -> FX -> cue / fader */
             double bpm = deck_bpm(d);
-            fx_process(&d->fx[0], g_eng.fx_type[k][0], d->fx_amt[0], db, n, bpm, ph0, g_eng.rate);
-            fx_process(&d->fx[1], g_eng.fx_type[k][1], d->fx_amt[1], db, n, bpm, ph0, g_eng.rate);
+            /* copies: the amounts the display and the lock see stay the stick's */
+            int fxt[2] = { g_eng.fx_type[k][0], g_eng.fx_type[k][1] };
+            float fxa[2] = { d->fx_amt[0], d->fx_amt[1] };
+            fx_one_impulse(d->fx, fxt, fxa);
+            fx_process(&d->fx[0], fxt[0], fxa[0], db, n, bpm, ph0, g_eng.rate);
+            fx_process(&d->fx[1], fxt[1], fxa[1], db, n, bpm, ph0, g_eng.rate);
             hpf_run(d, db, n, g_eng.rate);
             /* headphone cue: after the FX, before the channel fader */
             float pt = g_eng.pfl[k] ? 1.f : 0.f, pg = g_eng.pfl_g[k];

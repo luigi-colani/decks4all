@@ -40,7 +40,10 @@
  *
  * So the two large FFTs of a large block fall into different blocks, and
  * convolvers with different phases (conv_new hands them out) do them at
- * different times. The phase moves work only, not a bit of the output.
+ * different times if their counts began together. The phase is counted from
+ * each convolver's own reset, so with convolvers started at different moments
+ * their heavy blocks can still coincide; this costs a few per cent of a block.
+ * The phase moves work only, not a bit of the output.
  *
  * Cross-fade. The head of `next` can be worked out at any moment, its tail only
  * two large blocks ahead. So from the next large block on both tails are worked
@@ -118,7 +121,7 @@ struct Conv {
     float   *tsum[2];                     /* the two sums in the making */
     unsigned tag[2];                      /* whose they are, 0: not used */
     int      tany[2];                     /* anything added yet? */
-    float   *y[2][2];                     /* [B & 1][sum]: 2 * M frames of output, L R */
+    float   *y[2][2];                     /* [B & 1][sum]: M frames of output, L R */
     unsigned ytag[2][2];
     int      yany[2][2];
 };

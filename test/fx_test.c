@@ -1467,6 +1467,298 @@ static void impulse_effects(void) {
     changed_at_rest();
 }
 
+/* ---- one impulse effect per deck ------------------------------------------ */
+/* one slot's gesture: full stick in [on, off) and [on2, off2) seconds; from
+ * `at` (if set) the effect `then` is chosen */
+typedef struct { int type; float on, off, on2, off2; int then; float at; } Hand;
+
+static FxSlot decks[2][2];
+static unsigned char *ran;    /* per frame: bit k set, slot k of deck A calculated */
+static unsigned ran_now;
+static int live_before_end;
+void fx_test_run(FxSlot *s);
+void fx_test_run(FxSlot *s) {
+    if (s == &decks[0][0]) ran_now |= 1;
+    if (s == &decks[0][1]) ran_now |= 2;
+}
+
+static void hands(const Hand h[2], int i, int type[2], float amt[2]) {
+    for (int k = 0; k < 2; k++) {
+        type[k] = h[k].at > 0 && i >= SEC(h[k].at) ? h[k].then : h[k].type;
+        amt[k] = (i >= SEC(h[k].on) && i < SEC(h[k].off)) || (i >= SEC(h[k].on2) && i < SEC(h[k].off2));
+    }
+}
+
+/* the engine's way with `ndecks` decks, each on its own buffer; without `rule`
+ * the slots are processed as they were before fx_one_impulse. A block ends
+ * where a hand moves, so every block size sees the same gestures. */
+static void play_decks(const Hand h[][2], int ndecks, int rule, const float *in, float *const *out, int frames) {
+    free(ran);
+    ran = calloc((size_t)frames, 1);
+    assert(ran);
+    for (int d = 0; d < ndecks; d++) {
+        for (int k = 0; k < 2; k++) { fx_init(&decks[d][k], RATE); decks[d][k].rng = 0x12345678u; }
+        memcpy(out[d], in, sizeof(float) * 2 * (size_t)frames);
+    }
+    made = 0;
+    for (int i = 0, n; i < frames; i += n) {
+        for (n = 1; n < block_size && i + n < frames; n++) {
+            int moved = 0;
+            for (int d = 0; d < ndecks; d++) {
+                int t0[2], t1[2];
+                float a0[2], a1[2];
+                hands(h[d], i, t0, a0); hands(h[d], i + n, t1, a1);
+                moved |= t0[0] != t1[0] || t0[1] != t1[1] || a0[0] != a1[0] || a0[1] != a1[1];
+            }
+            if (moved) break;
+        }
+        for (int d = 0; d < ndecks; d++) {
+            int type[2];
+            float amt[2];
+            hands(h[d], i, type, amt);
+            for (int k = 0; k < 2; k++) made += imp_serve(&decks[d][k].imp, RATE, NULL, NULL);
+            if (rule) fx_one_impulse(decks[d], type, amt);
+            ran_now = 0;
+            for (int k = 0; k < 2; k++)
+                fx_process(&decks[d][k], type[k], amt[k], out[d] + 2 * i, n, 124, i * 124 / 60.0 / RATE, RATE);
+            if (d == 0) memset(ran + i, (int)ran_now, (size_t)n);
+        }
+    }
+    live_before_end = imp_live();
+    for (int d = 0; d < ndecks; d++) for (int k = 0; k < 2; k++) free_slot(&decks[d][k]);
+}
+static void play(const Hand h[2], int rule, const float *in, float *out, int frames) {
+    play_decks((const Hand (*)[2])h, 1, rule, in, &out, frames);
+}
+
+/* frames in [from, to) seconds in which all the slots of `bits` calculated */
+static int calc(int bits, float from, float to) {
+    int n = 0;
+    for (int i = SEC(from); i < SEC(to); i++) if ((ran[i] & bits) == bits) n++;
+    return n;
+}
+static float apart(const float *a, const float *b, float from, float to) {
+    float worst = 0;
+    for (int i = 2 * SEC(from); i < 2 * SEC(to); i++) worst = fmaxf(worst, fabsf(a[i] - b[i]));
+    return worst;
+}
+static float imp_len(int type) { return type == FX_SWELL ? 60.f / 124 : type == FX_BURST ? .255f : 1; }
+#define CHANGE .05f           /* seconds a change may take */
+#define UP   1
+#define DOWN 2
+
+/* UP locked from 0.5 s, DOWN pushed from 1.5 s to 3 s: DOWN alone, then UP
+ * again. The waiting slot does not calculate, and keeps its impulse. */
+static void one_impulse_per_deck(int up, int down) {
+    int frames = SEC(5);
+    float *in = noise(frames, .25f, 0), *out = buffer(frames), *ref = buffer(frames);
+    const char *u = FX_NAMES[up], *d = FX_NAMES[down];
+    serve_all();
+    Hand h[2] = { { up, .5f, 99 }, { down, 1.5f, 3 } };
+    play(h, 1, in, out, frames);
+    int both = calc(UP | DOWN, 0, 5), change = calc(UP | DOWN, 1.5f, 1.5f + CHANGE) + calc(UP | DOWN, 3, 3 + CHANGE);
+    CHECK(both == change, "one impulse, %s + %s: both calculate for %d frames outside the changes", u, d, both - change);
+    CHECK(!calc(UP, 1.5f + CHANGE, 3) && calc(DOWN, 1.6f, 2.9f) > SEC(1.2f), "one impulse, %s + %s: UP does not wait", u, d);
+    CHECK(calc(UP, 3.1f, 5) > SEC(1.8f) && !calc(DOWN, 3 + CHANGE, 5), "one impulse, %s + %s: UP does not come back", u, d);
+    CHECK(made == 2 && live_before_end == 2 && !imp_live(),
+          "one impulse, %s + %s: %d impulses made, %d held, %d left", u, d, made, live_before_end, imp_live());
+    /* what is heard is the newest alone, once the input before the change has
+     * left its impulse */
+    Hand alone[2] = { { up, 0, 0 }, { down, 1.5f, 3 } };
+    play(alone, 1, in, ref, frames);
+    float from = 1.5f + CHANGE + imp_len(down) + 3 * PART;
+    CHECK(from < 3 && apart(out, ref, from, 3) < 1e-5f, "one impulse, %s + %s: not %s alone (%g)", u, d, d, apart(out, ref, from, 3));
+    Hand locked[2] = { { up, .5f, 99 }, { down, 0, 0 } };
+    play(locked, 1, in, ref, frames);
+    from = 3 + CHANGE + imp_len(up) + 3 * PART;
+    CHECK(apart(out, ref, from, 5) < 1e-4f, "one impulse, %s + %s: not %s again (%g)", u, d, u, apart(out, ref, from, 5));
+    serve_all();
+    free(in); free(out); free(ref);
+}
+
+static void other_deck(void) {
+    int frames = SEC(3);
+    float *in = noise(frames, .25f, 0), *a = buffer(frames), *b = buffer(frames), *ref = buffer(frames);
+    float *both[2] = { a, b };
+    const Hand h[2][2] = { { { FX_OBJECT, .5f, 99 }, { FX_BURST, 1.5f, 2.5f } },
+                           { { FX_OBJECT, .5f, 99 }, { FX_OFF, 0, 0 } } };
+    serve_all();
+    play_decks(h, 2, 1, in, both, frames);
+    play(h[1], 0, in, ref, frames);
+    CHECK(!memcmp(b, ref, sizeof(float) * 2 * (size_t)frames), "other deck: changed by the first one's push");
+    serve_all();
+    free(in); free(a); free(b); free(ref);
+}
+
+/* a tail that rings is closed as well when the other slot is pushed, and so is
+ * the newest one's when a locked slot comes back */
+static void tails_close(void) {
+    int frames = SEC(4);
+    float *in = noise(frames, .25f, 0), *out = buffer(frames);
+    serve_all();
+    silence(in, SEC(1.5f), frames);
+    /* DOWN released, then UP: UP gets silence, so all that is left is DOWN's */
+    Hand down_then_up[2] = { { FX_BURST, 1.7f, 3 }, { FX_OBJECT, .5f, 1.5f } };
+    play(down_then_up, 1, in, out, frames);
+    CHECK(rms(out, 1.6f, 1.69f) > 1e-3f, "tail before the push: none");
+    CHECK(!calc(DOWN, 1.7f + CHANGE, 4) && apart(out, in, 1.7f + CHANGE, 4) == 0,
+          "tail released before the other push: still %g", apart(out, in, 1.7f + CHANGE, 4));
+    Hand up_then_down[2] = { { FX_OBJECT, .5f, 1.5f }, { FX_BURST, 1.7f, 3 } };
+    play(up_then_down, 1, in, out, frames);
+    CHECK(!calc(UP, 1.7f + CHANGE, 4), "tail of UP released before DOWN: still calculated");
+    /* the same when its type has been changed to OFF meanwhile */
+    Hand gone_off[2] = { { FX_BURST, 1.7f, 3 }, { FX_OBJECT, .5f, 1.5f, 0, 0, FX_OFF, 1.5f } };
+    play(gone_off, 1, in, out, frames);
+    CHECK(!calc(DOWN, 1.7f + CHANGE, 4) && apart(out, in, 1.7f + CHANGE, 4) == 0, "tail of a slot set to OFF: still there");
+    /* DOWN released while UP is locked: UP has silence to come back with */
+    silence(in, 0, frames);
+    float *n = noise(SEC(2.5f), .25f, 0);
+    memcpy(in, n, sizeof(float) * 2 * (size_t)SEC(2.5f));
+    Hand back[2] = { { FX_BURST, .5f, 99 }, { FX_OBJECT, 1.5f, 2.5f } };
+    play(back, 1, in, out, frames);
+    CHECK(!calc(DOWN, 2.5f + CHANGE, 4) && apart(out, in, 2.5f + CHANGE, 4) == 0,
+          "the released tail beside a locked slot: still %g", apart(out, in, 2.5f + CHANGE, 4));
+    serve_all();
+    free(in); free(out); free(n);
+}
+
+/* neither pushed: the newest one's tail rings out, the other stays silent */
+static void tail_rings_on(void) {
+    int frames = SEC(5);
+    float *in = noise(frames, .25f, 0), *out = buffer(frames), *ref = buffer(frames);
+    serve_all();
+    Hand h[2] = { { FX_BURST, .5f, 3 }, { FX_OBJECT, 1.5f, 3 } };
+    play(h, 1, in, out, frames);
+    Hand alone[2] = { { FX_BURST, 0, 0 }, { FX_OBJECT, 1.5f, 3 } };
+    play(alone, 1, in, ref, frames);
+    CHECK(apart(ref, in, 3.1f, 3.9f) > .01f && apart(out, ref, 3, 5) < 1e-5f,
+          "both released: not the newest one's tail (%g)", apart(out, ref, 3, 5));
+    serve_all();
+    free(in); free(out); free(ref);
+}
+
+/* no click when one closes and the other opens, when the first comes back, and
+ * when the newest is only tapped, so the first is pushed back while it closes.
+ * An effect's own start may step more than its steady sound, so each change is
+ * held against a fresh push of the effect that opens there. */
+static void change_without_click(int up, int down, float off) {
+    int frames = SEC(4.5f);
+    float *in = buffer(frames), *out = buffer(frames), *first = buffer(frames), *again = buffer(frames);
+    sine(in, 0, frames, 200, .25f);
+    serve_all();
+    Hand h[2] = { { up, .5f, 99 }, { down, 1.8f, off } };
+    play(h, 1, in, out, frames);
+    Hand d[2] = { { up, 0, 0 }, { down, 1.8f, 99 } }, u[2] = { { up, off, 99 }, { down, 0, 0 } };
+    play(d, 1, in, first, frames);
+    play(u, 1, in, again, frames);
+    float most = fmaxf(step_in(in, 0, 1), step_in(out, 1.6f, 1.79f));
+    most = fmaxf(most, step_in(out, 4.2f, 4.49f));
+    if (off > 2.9f) most = fmaxf(most, step_in(out, 2.9f, off - .01f));
+    float at = step_in(out, 1.8f, 1.8f + CHANGE), after = step_in(out, off, off + 1.1f);
+    float at_most = 1.2f * fmaxf(most, step_in(first, 1.8f, 1.8f + CHANGE));
+    float after_most = 1.2f * fmaxf(most, step_in(again, off, off + 1.1f));
+    printf("one impulse, %s / %s until %.2f s: largest step %.4f (at most %.4f), %.4f (at most %.4f)\n",
+           FX_NAMES[up], FX_NAMES[down], off, at, at_most, after, after_most);
+    CHECK(at <= at_most && after <= after_most, "one impulse, %s / %s: click %.4f, %.4f",
+          FX_NAMES[up], FX_NAMES[down], at, after);
+    if (off > 2.9f)                       /* UP had come to rest: a fresh push */
+        CHECK(apart(out, again, off + CHANGE, 4.5f) < 1e-5f, "one impulse, %s / %s: %s does not come back as pushed (%g)",
+              FX_NAMES[up], FX_NAMES[down], FX_NAMES[up], apart(out, again, off + CHANGE, 4.5f));
+    serve_all();
+    free(in); free(out); free(first); free(again);
+}
+
+/* pushed in the same call: DOWN wins */
+static void both_at_once(void) {
+    int frames = SEC(3);
+    float *in = noise(frames, .25f, 0), *out = buffer(frames), *ref = buffer(frames);
+    serve_all();
+    Hand h[2] = { { FX_OBJECT, 1, 99 }, { FX_BURST, 1, 99 } };
+    play(h, 1, in, out, frames);
+    CHECK(!calc(UP, 0, 3) && calc(DOWN, 1.1f, 3) > SEC(1.8f), "both at once: not DOWN");
+    Hand alone[2] = { { FX_OBJECT, 0, 0 }, { FX_BURST, 1, 99 } };
+    play(alone, 1, in, ref, frames);
+    CHECK(!differ(out, ref, 0, 3), "both at once: not DOWN alone (%d samples)", differ(out, ref, 0, 3));
+    serve_all();
+    free(in); free(out); free(ref);
+}
+
+/* choosing an impulse effect on a held slot is a push; the newest slot set to
+ * another effect gives the turn back */
+static void type_switched_while_held(void) {
+    int frames = SEC(4);
+    float *in = noise(frames, .25f, 0), *out = buffer(frames);
+    serve_all();
+    static const int FROM[2] = { FX_OBJECT, FX_ECHO };    /* the waiting slot, and no impulse */
+    for (int k = 0; k < 2; k++) {
+        Hand h[2] = { { FROM[k], .5f, 99, 0, 0, FX_BURST, 2.5f }, { FX_OBJECT, 1.5f, 99 } };
+        play(h, 1, in, out, frames);
+        CHECK(!calc(DOWN, 2.5f + CHANGE, 4) && calc(UP, 2.6f, 4) > SEC(1.3f),
+              "%s switched to BURST while held: not the newest", FX_NAMES[FROM[k]]);
+    }
+    Hand h[2] = { { FX_OBJECT, .5f, 99 }, { FX_OBJECT, 1.5f, 99, 0, 0, FX_ECHO, 2.5f } };
+    play(h, 1, in, out, frames);
+    CHECK(!calc(UP, 1.5f + CHANGE, 2.5f) && calc(UP, 2.6f, 4) > SEC(1.3f), "newest switched to ECHO: UP does not come back");
+    serve_all();
+    free(in); free(out);
+}
+
+/* without two impulse effects on the deck not a bit changes */
+static void others_unchanged(void) {
+    static const int PAIR[][2] = { { FX_OBJECT, FX_ECHO }, { FX_ECHO, FX_SWELL }, { FX_LPF, FX_GATE },
+                                   { FX_BURST, FX_OFF }, { FX_OFF, FX_OBJECT }, { FX_SWELL, FX_FREEZE },
+                                   { FX_REVERB, FX_BURST } };
+    int frames = SEC(5);
+    float *in = music(frames, 124), *a = buffer(frames), *b = buffer(frames);
+    serve_all();
+    for (int k = 0; k < (int)(sizeof PAIR / sizeof PAIR[0]); k++) {
+        Hand h[2] = { { PAIR[k][0], .5f, 2, 2.3f, 3 }, { PAIR[k][1], 1, 3.5f } };
+        play(h, 1, in, a, frames);
+        play(h, 0, in, b, frames);
+        CHECK(!memcmp(a, b, sizeof(float) * 2 * (size_t)frames), "%s beside %s: changed (%d samples)",
+              FX_NAMES[PAIR[k][0]], FX_NAMES[PAIR[k][1]], differ(a, b, 0, 5));
+    }
+    serve_all();
+    free(in); free(a); free(b);
+}
+
+static void one_impulse_any_block_size(void) {
+    static const int SIZE[4] = { 64, 37, 1001, 4096 };
+    int frames = SEC(4);
+    float *in = noise(frames, .25f, 0), *a = buffer(frames), *b = buffer(frames);
+    serve_all();
+    Hand h[2] = { { FX_OBJECT, .5f, 99 }, { FX_BURST, 1.5f, 2.5f, 2.51f, 2.52f } };
+    play(h, 1, in, a, frames);
+    for (int k = 0; k < 4; k++) {
+        block_size = SIZE[k];
+        play(h, 1, in, b, frames);
+        CHECK(apart(a, b, 0, 4) < 1e-5f, "one impulse in pieces of %d: differs by %g", SIZE[k], apart(a, b, 0, 4));
+        /* `ran` marks whole blocks: the one in which UP closes may be longer */
+        CHECK(!calc(UP, 1.5f + fmaxf(CHANGE, (float)SIZE[k] / RATE), 2.5f), "one impulse in pieces of %d: UP does not wait", SIZE[k]);
+    }
+    serve_all();
+    free(in); free(a); free(b);
+}
+
+static void one_impulse(void) {
+    one_impulse_per_deck(FX_OBJECT, FX_BURST);
+    one_impulse_per_deck(FX_BURST, FX_SWELL);
+    one_impulse_per_deck(FX_SWELL, FX_SWELL);
+    one_impulse_per_deck(FX_OBJECT, FX_OBJECT);
+    other_deck();
+    tails_close();
+    tail_rings_on();
+    change_without_click(FX_OBJECT, FX_BURST, 3);
+    change_without_click(FX_BURST, FX_OBJECT, 3);
+    change_without_click(FX_SWELL, FX_OBJECT, 3);
+    change_without_click(FX_OBJECT, FX_BURST, 1.81f);
+    both_at_once();
+    type_switched_while_held();
+    others_unchanged();
+    one_impulse_any_block_size();
+    free(ran); ran = NULL;
+}
+
 int main(void) {
     same_sound();
     each_setting_is_heard();
@@ -1523,6 +1815,7 @@ int main(void) {
     division_of();
     filter_cut();
     impulse_effects();
+    one_impulse();
     if (fails) { printf("fx_test: %d failed\n", fails); return 1; }
     printf("fx_test: passed\n");
     return 0;

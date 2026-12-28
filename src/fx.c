@@ -9,7 +9,7 @@
  * asked for, taken over and mixed, without locks or allocation (impport.h).
  * A slot costs nothing while it is at rest; echo, reverb, wash-out, freeze and
  * the impulse effects keep ringing after the stick springs back (spill-over)
- * and then go quiet.
+ * and then go quiet. Only one impulse effect per deck sounds at a time.
  *
  * amount 0..1 comes from the stick (already scaled to the stick's real reach).
  * The adjustable numbers come from the settings table (fxparam.c); the UI may
@@ -54,7 +54,7 @@ void fx_init(FxSlot *s, int rate) {
     s->rng = 0x12345678u ^ (uint32_t)(uintptr_t)s;
     for (int i = 0; i < 8; i++) s->c_len[i] = s->c_base[i] = (int)(CL_LEN[i] * sc);
     s->c_rep = CL_REP;
-    s->i_dry = 1.f;
+    s->i_dry = s->i_gate = 1.f;
     s->conv = conv_new(rate);                        /* 1 s, the longest impulse */
 }
 
@@ -128,7 +128,7 @@ static void reset_state(FxSlot *s, int type) {
     if (is_cloud(s->type) || is_cloud(type)) set_cloud(s, CL_REP);
     if (is_impulse(s->type) || is_impulse(type)) {   /* the impulses go by imp_exchange */
         if (s->conv) conv_reset(s->conv);
-        s->i_in = 0; s->i_dry = 1.f; s->i_seq++;
+        s->i_in = 0; s->i_dry = s->i_gate = 1.f; s->i_seq++;
     }
     s->type = type; s->since = 0; s->amt = 0; s->peak = 0; s->tail = 0;
     memset(s->f_ic, 0, sizeof s->f_ic); s->f_cut = 0; s->f_fade = 1.f; s->clear_pos = -1; s->send = 0;
@@ -571,9 +571,15 @@ static void imp_exchange(FxSlot *s, int type, int rest) {
  * to "Track underneath". Without an impulse the track passes as it is. */
 static void run_impulse(FxSlot *s, int type, float *buf, int n, int rate) {
     if (!s->conv || !s->i_cur || s->i_cur->key.type != type) return;
+#ifdef IMP_ON_RUN         /* fx-test: which slots calculate */
+    void IMP_ON_RUN(FxSlot *);
+    IMP_ON_RUN(s);
+#endif
     float a = s->amt, under = fxparam_num(type, 1);
     float in_to = fminf(1.f, 2 * a), dry_to = 1.f - fmaxf(0.f, 2 * a - 1) * (1.f - under);
     const float step = 1.f / (0.02f * rate);           /* 20 ms for a full swing */
+    /* what the effect adds: shut in 30 ms while the other slot has the turn */
+    const float gate_to = s->i_wait ? 0.f : 1.f, shut = 1.f / (0.03f * rate);
     /* ring until the impulse has run out, with the delay of the convolver */
     int len = cv_kernel_frames(s->i_cur->k);
     if (s->i_next && cv_kernel_frames(s->i_next->k) > len) len = cv_kernel_frames(s->i_next->k);
@@ -589,13 +595,36 @@ static void run_impulse(FxSlot *s, int type, float *buf, int n, int rate) {
         }
         if (conv_run(s->conv, s->i_cur->k, s->i_next ? s->i_next->k : NULL, mono, wet, m))
             imp_arrive(s);
-        for (int i = 0; i < 2 * m; i++) buf[i] += wet[i];
+        for (int i = 0; i < m; i++) {
+            s->i_gate = slew(s->i_gate, gate_to, shut);
+            buf[2 * i] += wet[2 * i] * s->i_gate; buf[2 * i + 1] += wet[2 * i + 1] * s->i_gate;
+        }
         buf += 2 * m; n -= m;
     }
-    if (s->tail <= 0) {                    /* run out: from here on it costs nothing */
+    if (s->tail <= 0 || s->i_gate <= 0) {  /* run out or shut: from here on it costs nothing */
         conv_reset(s->conv);
-        s->i_in = 0; s->i_dry = 1.f;
+        s->i_in = 0; s->i_dry = s->i_gate = 1.f; s->tail = 0;
     }
+}
+
+/* ---- one impulse effect per deck ------------------------------------------
+ * Two convolutions at once cost the handheld too much. The newest push wins;
+ * the other slot closes (run_impulse) and rests, its impulses kept, so it can
+ * come back at once. A push: the amount rose from 0, or an impulse effect was
+ * chosen while it is above 0. */
+void fx_one_impulse(FxSlot fx[2], const int type[2], float amount[2]) {
+    int held[2], push[2];                          /* the effect held, 0: none */
+    for (int k = 0; k < 2; k++) {
+        held[k] = is_impulse(type[k]) && amount[k] > 0 ? type[k] : 0;
+        push[k] = held[k] && held[k] != fx[k].i_held;
+        fx[k].i_held = held[k];
+    }
+    /* DOWN if both are pushed at once, else the only one held, else as it was:
+     * with neither held the newest one's tail rings on */
+    int win = push[1] ? 1 : push[0] ? 0 : held[0] && !held[1] ? 0 : held[1] && !held[0] ? 1 : -1;
+    if (win >= 0) { fx[win].i_wait = 0; fx[!win].i_wait = 1; }
+    for (int k = 0; k < 2; k++)
+        if (fx[k].i_wait && is_impulse(type[k])) amount[k] = 0;
 }
 
 /* ---- dispatcher ----------------------------------------------------------- */
