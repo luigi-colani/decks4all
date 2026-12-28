@@ -149,7 +149,7 @@ saved fxp_object_file "$long.wav"; is row "$(row 1)" "$long"
 # a built-in sound and Reset drop the name
 prekeys builtin 'fx_au = 14\nfxp_object_file = bell.wav\n' s5 A DOWN DOWN DOWN RIGHT RIGHT =fxsound B
 saved fxp_object_file ""; is row "$(row 1)" SPRING; is key "$(key 1)" 0     # RIGHT twice from bell: round
-prekeys reset 'fx_au = 14\nfxp_object_file = bell.wav\n' s5 A DOWN DOWN DOWN DOWN DOWN A =fxsound B
+prekeys reset 'fx_au = 14\nfxp_object_file = bell.wav\n' s5 A DOWN DOWN DOWN DOWN DOWN DOWN A =fxsound B
 saved fxp_object_file ""; is row "$(row 1)" SPRING; is key "$(key 1)" 0
 prekeys slash 'fx_au = 14\nfxp_object_file = ../x.wav\n' s5 A =fxsound B
 saved fxp_object_file ""

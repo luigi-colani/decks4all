@@ -594,6 +594,7 @@ Rows of each effect:
 | BURST | Length | 0.15 s, 0.25 s, 0.4 s | 0.25 s |
 | BURST | Track underneath | 0 %, 50 %, 100 % | 100 % |
 | OBJECT | Sound | SPRING, METAL PLATE, PIPE, TIN CAN, then your own files | SPRING |
+| OBJECT | Sound folder | any folder (press A) | **impulses** in the app's data folder |
 | OBJECT | Track underneath | 0 %, 50 %, 100 % | 0 % |
 
 A SWELL is at most 1 s long: a longer Length is halved until it fits, so it
@@ -611,6 +612,15 @@ Changed while FREEZE sounds, it catches the track anew with the new time.
 Put WAV files into the folder **impulses** in the app's data folder, next to
 `settings.conf` (on the handheld `data/impulses`). The app makes the folder if
 it is missing, and reads it at start and each time Effect settings is opened.
+
+**Sound folder**, the row under Sound, takes another folder, for example on a
+USB stick: A opens the same folder list as Recording directory. The number of
+WAV files in the folder shown is at the top right, **USE THIS FOLDER** takes
+it, **STANDARD FOLDER** leads back to `impulses`, B leaves without a change.
+A folder that can only be read will do; network shares are not listed. Only
+the standard folder is made when it is missing: if a chosen one is not there
+(the stick is not in), the row says **NOT FOUND**, and opening Effect settings
+again looks for it once more. **Reset this effect** does not change the folder.
 
 - WAV at any sample rate, 16, 24 or 32 bit, mono or stereo; of a file with more
   channels the first two are used.

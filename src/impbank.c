@@ -105,17 +105,20 @@ static int by_name(const char *a, const char *b) {
     return c ? c : strcmp(a, b);
 }
 
-int impbank_scan(const char *dir) {
+int impbank_scan(const char *dir, int make) {
     static char names[FXP_FILES][FXP_NAME];
     const char *list[FXP_FILES];
     int n = 0;
+    int moved = strcmp(g_own.dir, dir) != 0;
     snprintf(g_own.dir, sizeof g_own.dir, "%s", dir);
+    if (make)
 #ifdef _WIN32
-    _mkdir(dir);
+        _mkdir(dir);
 #else
-    mkdir(dir, 0755);
+        mkdir(dir, 0755);
 #endif
-    DIR *d = opendir(dir);               /* where nothing can be written: no files */
+    DIR *d = opendir(dir);               /* not there, or nothing can be written: no files */
+    int there = d != NULL;
     struct dirent *de;
     while (d && (de = readdir(d))) {
         char path[PATH_LEN];
@@ -137,11 +140,11 @@ int impbank_scan(const char *dir) {
         char path[PATH_LEN];
         chosen_path(path, g_own.name);
         Seen now = look(path);
-        if (now.size != g_own.seen.size || now.sec != g_own.seen.sec || now.nsec != g_own.seen.nsec)
-            fxparam_file_touch();        /* changed, gone or back: a new key */
+        if (moved || now.size != g_own.seen.size || now.sec != g_own.seen.sec || now.nsec != g_own.seen.nsec)
+            fxparam_file_touch();        /* changed, gone, back or elsewhere: a new key */
     }
     impbank_file_sync();
-    return n;
+    return there ? n : -1;
 }
 
 static int quitting(void) { return atomic_load_explicit(&g_bank.quit, memory_order_relaxed); }

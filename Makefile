@@ -242,6 +242,7 @@ checks: host tempo-test lowres-test acache-test track-valid-test cuering-test bt
 	sh test/stick_curve.sh
 	sh test/impulse_render.sh
 	sh test/fx_page.sh
+	sh test/impulse_dir.sh
 	sh test/cache_long.sh
 	sh test/seek_test.sh
 	sh test/acache_settings.sh

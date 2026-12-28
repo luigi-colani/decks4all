@@ -285,8 +285,8 @@ per-user folder on desktops):
 
 | File | Content |
 |--|--|
-| `settings.conf` | `key=value` settings; per stick effect `fxp_<effect>_curve`, `_max` and `_1` .. `_3` (its own rows), and `fxp_object_file` (the name of OBJECT's own WAV file, empty for a built-in sound) |
-| `impulses/` | made empty if missing: the user's own WAV files for OBJECT, only read |
+| `settings.conf` | `key=value` settings; per stick effect `fxp_<effect>_curve`, `_max` and `_1` .. `_3` (its own rows), and `fxp_object_file` (the name of OBJECT's own WAV file, empty for a built-in sound) and `fxp_object_dir` (its folder, empty for `impulses/`) |
+| `impulses/` | made empty if missing, unless `fxp_object_dir` names another folder: the user's own WAV files for OBJECT, only read |
 | `mapping.conf` | `pad plain|select|start BUTTON ACTION`, `fn BUTTON ACTION` (the FN layer: a line of its own, so versions before it skip it) and `midi note|cc CHANNEL NUMBER ACTION` lines |
 | `cache/*.od2` | analysis per track (BPM, grid, waveform bands), keyed by path + size + mtime |
 | `cache/*.grid` | hand-edited beat grids |
@@ -331,8 +331,8 @@ The log ends with `test: N playing blocks, 0 silent (dropouts)`.
 
 ### Stick effects
 `make fxparam-test`, `fx-test`, `convolve-test`, `impulse-test` and
-`impbank-test` are unit tests; `test/stick_curve.sh`, `test/impulse_render.sh`
-and `test/fx_page.sh` run the host build. All are part of `make checks`.
+`impbank-test` are unit tests; `test/stick_curve.sh`, `test/impulse_render.sh`,
+`test/fx_page.sh` and `test/impulse_dir.sh` run the host build. All are part of `make checks`.
 `make convolve-bench` (`convolve-bench-arm` for the handheld) builds a program
 that times the convolution: `convolve_bench convolvers frames seconds`.
 

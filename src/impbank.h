@@ -21,10 +21,11 @@ void impbank_render(int frames);
 void impbank_stop(void);
 
 /* The interface thread's side of the own files (fxparam.h). The scan makes the
- * folder if it is missing, lists its WAV files for the Sound row and looks
- * whether the chosen file is still the same one; it returns how many it listed.
+ * folder if it is missing and `make` is set, lists its WAV files for the Sound
+ * row and looks whether the chosen file is still the same one, which in another
+ * folder it never is; it returns how many it listed, -1: no such folder.
  * The sync hands the choice to the maker: after every change of it. */
-int  impbank_scan(const char *dir);
+int  impbank_scan(const char *dir, int make);
 void impbank_file_sync(void);
 
 #endif

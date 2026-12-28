@@ -28,7 +28,8 @@ Settings g_set = { 0, 60, 600, 0, 1, 16, 1, 0, 6, 0, { { FX_HPF, FX_LPF }, { FX_
                    BACKDROP_PILLS, 0, 0, 4, 0, 1,                     /* FRUTIGER AERO background, client cue output */
                    .rec_start = REC_START_BUTTON, .rec_rate = 44100, .rec_base = "REC-", .ana_limit = 500 };
 const char *STEM_FADE_NAMES[NSTEMFADE] = { "QUICK (15 ms)", "1/4 BEAT", "1/2 BEAT", "1 BEAT", "2 BEATS" };
-static char g_path[1100], g_impulses[1100];          /* the latter: the user's own WAV files */
+static char g_path[1100], g_impulses[1100];          /* the latter: the standard folder of the user's own WAV files */
+static int g_imp_there;                              /* the folder in use could be opened */
 
 /* Every former submenu is represented by rows in one of these tabs.  The
  * synthetic IDs keep the old setting IDs and persistence keys untouched. */
@@ -227,6 +228,20 @@ static int step(const int *v, int nv, int cur, int dir) {
     return v[k];
 }
 
+/* The folder with OBJECT's own WAV files. Only the standard one is made when it
+ * is missing: another one may be on a stick that is not in. */
+void impulse_dir(char *b, size_t n, int standard) { snprintf(b, n, "%s", standard || !g_set.imp_dir[0] ? g_impulses : g_set.imp_dir); }
+static int impulse_dir_scan(void) {
+    char d[1100]; impulse_dir(d, sizeof d, 0);
+    int n = impbank_scan(d, !g_set.imp_dir[0]);
+    g_imp_there = n >= 0;
+    return n;
+}
+int impulse_dir_set(const char *path) {
+    snprintf(g_set.imp_dir, sizeof g_set.imp_dir, "%s", strcmp(path, g_impulses) ? path : "");
+    return impulse_dir_scan();
+}
+
 /* push settings into the engine and UI */
 static void apply(int which) {
     ui_apply_look();
@@ -269,7 +284,7 @@ void settings_change(int i, int dir) {
     if (i == SET_FXPAGE) {                 /* starts on the up effect of deck A (single deck: the assigned one) */
         int t = g_set.fx[layout_single_deck() ? assigned_deck_b() : 0][0];
         g_ui.fx_page = t ? t : FX_LPF;
-        impbank_scan(g_impulses);          /* files may have come, gone or changed */
+        impulse_dir_scan();                /* files may have come, gone or changed */
         g_ui.sub = SUB_FX; g_ui.sub_sel = 0; g_ui.sub_scroll = 0; return;
     }
     if (i == SET_DEADZONE) { g_set.deadzone = clampi(stick_deadzone() + dir, 5, 30); return; }
@@ -325,10 +340,25 @@ void settings_change(int i, int dir) {
     apply(i);
 }
 
-/* Settings > Effect settings (fxparam.h): the rows of the effect on the page */
-const char *fx_page_row_name(int i) { return fxparam_row_name(g_ui.fx_page, i); }
-void fx_page_row_value(int i, char *b, size_t n) { fxparam_row_value(g_ui.fx_page, i, b, n); }
+/* Settings > Effect settings (fxparam.h): the rows of the effect on the page.
+ * OBJECT has one more, under Sound: the folder with the user's own files. It is
+ * no effect parameter, and Reset this effect leaves it alone. */
+#define FOLDER_ROW 4
+static int is_folder(int i) { return g_ui.fx_page == FX_OBJECT && i == FOLDER_ROW; }
+static int fx_row(int i) { return i - (g_ui.fx_page == FX_OBJECT && i > FOLDER_ROW); }     /* fxparam's row */
+int fx_page_rows(void) { return fxparam_rows(g_ui.fx_page) + (g_ui.fx_page == FX_OBJECT); }
+int fx_page_row_repeats(int i) { return !is_folder(i) && fxparam_row_repeats(g_ui.fx_page, fx_row(i)); }
+int fx_page_row_is_reset(int i) { return !is_folder(i) && fxparam_row_is_reset(g_ui.fx_page, fx_row(i)); }
+const char *fx_page_row_name(int i) { return is_folder(i) ? "Sound folder" : fxparam_row_name(g_ui.fx_page, fx_row(i)); }
+void fx_page_row_value(int i, char *b, size_t n) {
+    if (!is_folder(i)) { fxparam_row_value(g_ui.fx_page, fx_row(i), b, n); return; }
+    char d[1100], t[64]; impulse_dir(d, sizeof d, 0);
+    path_tail(d, t, sizeof t, g_imp_there ? 26 : 16);
+    snprintf(b, n, "%s%s", g_imp_there ? "" : "NOT FOUND: ", t);
+}
 void fx_page_row_change(int i, int dir) {
+    if (is_folder(i)) { recdir_open(RDF_IMPULSES); return; }
+    i = fx_row(i);
     if (!fxparam_row_is_reset(g_ui.fx_page, i)) fxparam_row_change(&g_ui.fx_page, i, dir);
     else if (dir > 0) fxparam_reset(g_ui.fx_page);       /* Reset this effect */
     impbank_file_sync();                                 /* the Sound row, or its reset */
@@ -378,6 +408,7 @@ void settings_load(const char *data_dir) {
             if (!strncmp(line,"quad_dev = ",11)) { snprintf(g_set.quad_dev,256,"%s",line+11); continue; }
             if (!strncmp(line, "out_dev = ", 10)) { snprintf(g_set.out_dev, sizeof g_set.out_dev, "%s", line + 10); continue; }
             if (!strncmp(line, "rec_dir = ", 10)) { snprintf(g_set.rec_dir, sizeof g_set.rec_dir, "%s", line + 10); continue; }
+            if (!strncmp(line, "fxp_object_dir = ", 17)) { snprintf(g_set.imp_dir, sizeof g_set.imp_dir, "%s", line + 17); continue; }
             if (!strncmp(line, "rec_base = ", 11)) { rec_clean_name(line + 11, g_set.rec_base, sizeof g_set.rec_base, "REC-"); continue; }
             if (!strncmp(line, "cue_dev = ", 10)) { snprintf(g_set.cue_dev, sizeof g_set.cue_dev, "%s", line + 10); continue; }
             if (sscanf(line, " %63[a-z0-9_] = %d", k, &v) != 2) continue;
@@ -480,7 +511,7 @@ void settings_load(const char *data_dir) {
     configure_host_layout();
     if (g_set.single && !(g_set.single==3 && g_set.wifi_topology==1)) g_set.dual=0;
     apply(-1);
-    impbank_scan(g_impulses);
+    impulse_dir_scan();
 }
 
 void settings_save(void) {
@@ -535,6 +566,7 @@ void settings_save(void) {
     fprintf(f, "# Sticks: deadzone in %% (0 = OD2_DEADZONE, else 14); fxp_<effect>_curve 0 linear 1 soft 2 hard 3 switch, _max %% of full, _1 _2 _3 the effect's own rows, fxp_object_file a file name\n"
                "deadzone = %d\n", g_set.deadzone);
     fxparam_save(f);
+    fprintf(f, "# fxp_object_dir: the folder with OBJECT's own WAV files, empty = impulses next to this file\nfxp_object_dir = %s\n", g_set.imp_dir);
     fclose(f);
     od2_log("settings: saved");
 }

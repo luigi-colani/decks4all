@@ -1104,6 +1104,7 @@ typedef struct {
     int ana_limit;                /* Settings > LIBRARY: more tracks than this are analysed only while the card has room; 0 off */
     char rec_dir[1024];           /* "" = RECORDINGS in the music folder */
     char rec_base[48];
+    char imp_dir[1024];           /* OBJECT's own WAV files; "" = impulses in the data folder */
     int deadzone;                 /* stick dead zone in %, 0 = never changed (stick_deadzone()) */
 } Settings;
 enum { BC_ARTIST = 1, BC_BPM = 2, BC_KEY = 4, BC_TIME = 8, BC_ALBUM = 16, BC_GENRE = 32, BC_LUFS = 64, BC_TAGS = 128, BC_FILE = 256 };
@@ -1117,6 +1118,11 @@ int settings_row_height(int n);
 const char *fx_page_row_name(int i);
 void        fx_page_row_value(int i, char *buf, size_t n);
 void        fx_page_row_change(int i, int dir);
+int         fx_page_rows(void);
+int         fx_page_row_repeats(int i);
+int         fx_page_row_is_reset(int i);
+void        impulse_dir(char *b, size_t n, int standard);  /* OBJECT's own WAV files: the folder in use, or the standard one */
+int         impulse_dir_set(const char *path);             /* returns the WAV files listed, -1: no such folder */
 int  settings_rec_row(int setting);                       /* 0..NRECROWS-1, -1: another setting */
 const char *rec_row_name(int i);
 void rec_row_value(int i, char *b, size_t n);
@@ -1129,12 +1135,16 @@ void rec_status_line(char *b, size_t n);
 void rec_file_example(const char *base, char *b, size_t n);
 void rec_name_keyboard(void);                             /* main.c: opens the keyboard dialog */
 void rec_folder_keyboard(void);
+/* the folder chooser: for the recordings, or for OBJECT's own WAV files (then
+ * it goes back to the Effect settings page, and a read-only folder will do) */
+enum { RDF_REC, RDF_IMPULSES };
 enum { RD_USE, RD_NEW, RD_UP, RD_PLACE, RD_DIR };
 #define RECDIR_MAX 512
 typedef struct { int kind; char name[256], path[1024]; } RecDirItem;
-typedef struct { char path[1024]; int n, sel, scroll, read_only; long long free; RecDirItem it[RECDIR_MAX]; } RecDir;
+typedef struct { char path[1024]; int use, back_sel, wavs, n, sel, scroll, read_only; long long free; RecDirItem it[RECDIR_MAX]; } RecDir;
 extern RecDir g_rd;
-void recdir_open(void);
+void recdir_open(int use);                                /* RDF_* */
+void path_tail(const char *s, char *b, size_t n, size_t max);   /* the end of a path that fits in max characters */
 void recdir_go(const char *path);
 void recdir_press(int b);
 void recdir_make(const char *name);

@@ -629,7 +629,8 @@ action rows. The rows, choices and defaults are listed in
   TIN CAN, or a WAV file of your own.
 - **Your own sounds:** put WAV files into the `impulses` folder in the app's
   data folder; they follow TIN CAN in OBJECT's **Sound** row. The first second
-  of each is used. [CONTROLS.md](port/decks4all/CONTROLS.md#your-own-sounds-for-object)
+  of each is used. The **Sound folder** row under it takes another folder, for
+  example on a USB stick, with the folder list of the recorder. [CONTROLS.md](port/decks4all/CONTROLS.md#your-own-sounds-for-object)
   has the file rules.
 - **One of the three per deck:** of SWELL, BURST and OBJECT only one sounds on
   a deck at a time. The newest push wins and the other fades out; a locked one
