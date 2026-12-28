@@ -601,6 +601,8 @@ stick effect (`src/fxparam.c`), and **Stick dead zone** below the four stick
 action rows. The rows, choices and defaults are listed in
 [CONTROLS.md](port/decks4all/CONTROLS.md#stick-fx).
 
+- **Descriptions:** under the rows the page says what the effect does, how it
+  sounds and what the less obvious settings mean.
 - **Stick curve:** LINEAR, SOFT (x squared), HARD (1 - (1 - x) squared) or
   SWITCH (on above 50 % of the push, off below 40 %). FREEZE starts on SWITCH.
 - **Maximum strength:** 10 to 100 % in steps of 5. A full push gives that

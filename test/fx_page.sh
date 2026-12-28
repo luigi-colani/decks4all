@@ -178,7 +178,7 @@ wait $app || fail "exit"
 is "key, nothing changed" "$(key 2)" "$(key 1)"
 [ "$(key 3)" -gt "$(key 2)" ] || fail "replaced file: key $(key 2), then $(key 3)"
 echo "fx_page: $name: replaced: key $(key 2) -> $(key 3)"
-is "help, replaced" "$(helpline 3)" "A maximum of 50 % never fades the track."
+is "help, replaced" "$(helpline 3 | cut -c1-27)" "Makes the track sound as if"
 [ "$(key 4)" -gt "$(key 3)" ] || fail "deleted file: key $(key 3), then $(key 4)"
 is "help, deleted" "$(helpline 4)" "bell.wav not found: SPRING plays."
 is "row, deleted" "$(row 4)" bell

@@ -282,28 +282,90 @@ static const char *file_help(int state) {
     return b;
 }
 
-const char *fxparam_help(int type) {
+/* the lines under the page of each effect. ROLL, GATE and FREEZE have some that
+ * follow their settings: fxparam_help */
+static const char *const HELP[NFX][FXP_HELP] = {
+    [FX_LPF] = {
+        "Takes away the highs: the further you push, the duller the track, until only the bass is left.",
+        "The last part of a full push fades to silence. With Maximum strength at 85 % or less it never does.",
+        "Resonance: emphasis at the point where the filter cuts. SHARP whistles along as you move the stick, SOFT stays smooth.",
+    },
+    [FX_HPF] = {
+        "Takes away the bass: the further you push, the thinner the track, until only the hiss of the hi-hats is left.",
+        "The last part of a full push fades to silence. With Maximum strength at 85 % or less it never does.",
+        "Resonance: emphasis at the point where the filter cuts. SHARP whistles along as you move the stick, SOFT stays smooth.",
+    },
+    [FX_ECHO] = {
+        "Repeats the track in time with the beat, bouncing left and right, each repeat darker. They ring out after you let go.",
+        "The push picks the spacing, not the loudness: 1/2 beat, then 1/4 from 35 %, 1/8 from 60 %, 1/16 from 85 %.",
+        "Repeats: how much of each repeat goes into the next one. 20 % dies away at once, 85 % goes on for many seconds.",
+    },
+    [FX_REVERB] = {
+        "Puts the track in a room: a soft wash behind every sound. It rings out after you let go.",
+        "The further you push, the louder the room, and a little longer. The track itself stays almost as loud as before.",
+    },
+    [FX_ROLL] = {
+        "Catches a short slice of the track and repeats it like a stutter. It starts on the next beat division.",
+        "The track runs on silently underneath, so it comes back in time when you let go.",
+        "Beat length FROM THE STICK: the further you push, the shorter the slice, without steps from 1/2 beat down to 1/16.",
+    },
+    [FX_GATE] = {
+        "Chops the track on and off, starting on the beat. The further you push, the harder the cuts.",
+        "Beat length FROM THE STICK: the further you push, the faster the cuts, without steps from 1/2 beat down to 1/16.",
+        "Open time: how much of each step you hear. 25 % gives short, choppy bits, 75 % only small gaps.",
+    },
+    [FX_CRUSH] = {
+        "Makes the track sound like an old computer or a cheap sampler: rough, gritty and distorted.",
+        "BITS ONLY adds a gritty noise. SAMPLE RATE ONLY adds harsh, metallic tones. BOTH does the two together.",
+    },
+    [FX_FLANGER] = {
+        "A slow whoosh, like a jet plane passing through the track. The further you push, the deeper and stronger it gets.",
+        "Sweep: how long one whoosh takes, up and down again, in beats of the track.",
+        "Feedback: HIGH makes the whoosh ring like a metal tube, LOW keeps it soft.",
+    },
+    [FX_NOISE] = {
+        "Lays noise over the track, for build-ups. The further you push, the louder and brighter it gets.",
+        "Track underneath: what is left of the track at a full push. At 100 % it stays as it is, at 0 % only the noise is left.",
+        "Noise type: WHITE hisses, PURPLE is a thinner hiss, BROWN rumbles deep, PERLIN is a soft, wavering tone that rises.",
+        "Width: at 0 % the noise sits in the centre, at 100 % it fills both sides.",
+    },
+    [FX_FREEZE] = {
+        "Holds one short moment of the track as a steady drone for as long as you push. Let go and it fades out.",
+        "Catches the first 0.25 s after the push. Nothing you play later gets into the drone.",
+        "Track underneath: how much of the track you still hear under the drone at a full push.",
+        "Repeat time: how fast the caught moment comes round again. Short times buzz like a tone, long ones sound like a loop.",
+        "Stick curve SWITCH suits it best: the drone is either on or off. Other curves let the push set its loudness.",
+    },
+    [FX_SWELL] = {
+        "Every hit swells up like a reverb played backwards and stops dead on the beat.",
+        "Length: how long after the hit the swell ends. It lasts 1 s at most; longer lengths are halved.",
+        "The first half of the push brings the effect in, the second half fades the track down to Track underneath.",
+    },
+    [FX_OBJECT] = {
+        "Makes the track sound as if it were played inside a room or through an object, using an impulse response or any other recording in mono/stereo WAV format of up to 4s in length.",
+        "Every moment of the track sets off that answer, so the track takes on its echoes, its ringing and its tone.",
+        "A stairwell adds bright echoes, a tin can sounds thin and hollow, a spring twangs. Short recordings colour, long ones blur.",
+        "Sound folder: where your WAV files are. Press A to choose a folder.",
+        "The first half of the push brings the effect in, the second half fades the track down to Track underneath.",
+    },
+};
+
+const char *fxparam_help(int type, int i) {
     type = ok(type);
-    int fixed = (type == FX_ROLL || type == FX_GATE) && fxparam_num(type, 0) > 0;   /* Beat length */
-    switch (type) {
-    case FX_LPF: case FX_HPF: return "With a maximum of 85 % or less the filter never mutes the deck.";
-    case FX_ECHO: return "The strength picks the beat: 1/2, then 1/4 from 35 %, 1/8 from 60 %, 1/16 from 85 %.";
-    case FX_ROLL: case FX_GATE:
-        if (!fixed) return "The push sets the length without steps, from 1/2 beat down to 1/16.";
-        return type == FX_ROLL ? "The beat length is fixed: the push only switches the roll on."
-                               : "The beat length is fixed: the push sets how deep the gate cuts.";
-    case FX_FREEZE: {     /* the time follows Repeat time: see freeze_catch in fx.c */
+    if (type == FX_OBJECT && g_file[0] && atomic_load(&g_fstate)) {   /* what is wrong with the file comes first */
+        if (!i) return file_help(atomic_load(&g_fstate));
+        i--;
+    }
+    if (i < 0 || i >= FXP_HELP) return NULL;
+    if (type == FX_ROLL && i == 2 && fxparam_num(type, 0) > 0) return "Beat length is fixed: the push only switches the roll on.";
+    if (type == FX_GATE && i == 1 && fxparam_num(type, 0) > 0) return "Beat length is fixed: the push only sets how hard the gate cuts.";
+    if (type == FX_FREEZE && i == 1) {        /* the time follows Repeat time: see freeze_catch in fx.c */
         float rep = fxparam_num(FX_FREEZE, 2);
-        return rep > .4f  ? "Catches the first 0.7 s after the push, then holds it."
-             : rep > .3f  ? "Catches the first 0.5 s after the push, then holds it."
-             : rep > .15f ? "Catches the first 0.3 s after the push, then holds it."
-                          : "Catches the first 0.25 s after the push, then holds it.";
+#define CATCHES(s) "Catches the first " s " s after the push. Nothing you play later gets into the drone."
+        return rep > .4f ? CATCHES("0.7") : rep > .3f ? CATCHES("0.5") : rep > .15f ? CATCHES("0.3") : HELP[type][i];
+#undef CATCHES
     }
-    case FX_SWELL: return "At most 1 s: longer lengths are halved. A maximum of 50 % never fades the track.";
-    case FX_OBJECT: if (g_file[0] && atomic_load(&g_fstate)) return file_help(atomic_load(&g_fstate));
-        return "A maximum of 50 % never fades the track.";
-    default: return NULL;
-    }
+    return HELP[type][i];
 }
 
 float fxparam_num(int type, int i) {

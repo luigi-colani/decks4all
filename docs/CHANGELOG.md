@@ -4,7 +4,8 @@
 
 - **Stick effect settings** (Settings > CONTROLS): Effect settings opens a
   page with the rows of each stick effect: a stick curve (LINEAR, SOFT, HARD,
-  SWITCH), a maximum strength (10-100 %) and the effect's own rows. Stick dead
+  SWITCH), a maximum strength (10-100 %) and the effect's own rows, with a
+  description of the effect under them. Stick dead
   zone (5-30 %, default 14 %) for both sticks; `OD2_DEADZONE` is the default
   until it is changed. With the settings untouched the older effects
   except ROLL and GATE sound exactly as before. ROLL and GATE follow the push

@@ -543,13 +543,14 @@ other. The reason is the load on the handheld.
 chooses the effect (it never goes to OFF); the rows below belong to it. Last
 is **Reset this effect** (press A). Changes are heard at once, so a held or
 locked effect can be adjusted by ear (a held stick keeps sounding on this
-page). LOW-PASS, HIGH-PASS, ECHO, ROLL, GATE, FREEZE, SWELL and RESPONSE
-have a line under the rows that explains them: with a maximum of 85 % or less
-a filter never mutes the deck, and ECHO picks the beat division from the strength
-(1/2, then 1/4 from 35 %, 1/8 from 60 %, 1/16 from 85 %). ROLL and GATE go from
-1/2 beat to 1/16 without steps while their Beat length is FROM THE STICK; in
-between they are not on the beat grid. With a maximum of 50 % SWELL
-and RESPONSE never fade the track.
+page). The lines under the rows describe the effect, how it sounds, and the settings
+that do not explain themselves; a small screen shows the first of them.
+
+With a maximum of 85 % or less a filter never mutes the deck. ECHO picks the beat
+division from the strength (1/2, then 1/4 from 35 %, 1/8 from 60 %, 1/16 from
+85 %). ROLL and GATE go from 1/2 beat to 1/16 without steps while their Beat
+length is FROM THE STICK; in between they are not on the beat grid. With a maximum
+of 50 % SWELL and RESPONSE never fade the track.
 
 Rows on every effect:
 

@@ -3461,8 +3461,9 @@ int settings_row_height(int n) {
     int h=SCREEN_H<560?40:50, available=(SCREEN_H-112)/n;
     return h<available?h:available;
 }
-static void draw_rows_page(const char *title, int n, const char *(*name)(int), void (*value)(int, char *, size_t),
-                           const char *const *info, int ninfo) {
+/* lead: how many of the info lines are bright */
+static void draw_rows_page_lead(const char *title, int n, const char *(*name)(int), void (*value)(int, char *, size_t),
+                                const char *const *info, int ninfo, int lead) {
     char b[300];
     backdrop();
     surface(0, 0, SCREEN_W, 50);
@@ -3496,8 +3497,44 @@ static void draw_rows_page(const char *title, int n, const char *(*name)(int), v
     int y = top + n * row_h + 8;
     surface(8, y, SCREEN_W - 16, SCREEN_H - 44 - y - 8);
     for (int i = 0; i < ninfo && y + 8 + i * 22 + 18 < SCREEN_H - 52; i++)
-        text_fit(F_SEMI, 15, 20, y + 8 + i * 22, SCREEN_W - 40, i == 0 ? TEXT : DIM, info[i]);
+        text_fit(F_SEMI, 15, 20, y + 8 + i * 22, SCREEN_W - 40, i < lead ? TEXT : DIM, info[i]);
     draw_hints(SCREEN_H - 44);
+}
+static void draw_rows_page(const char *title, int n, const char *(*name)(int), void (*value)(int, char *, size_t),
+                           const char *const *info, int ninfo) {
+    draw_rows_page_lead(title, n, name, value, info, ninfo, 1);
+}
+
+/* Effect settings: the texts are broken between words to the width of the page.
+ * A text that does not fit as a whole is left out, with all behind it. */
+static void draw_fx_page(void) {
+    enum { LINES = 16, LEN = 200 };
+    static char line[LINES][LEN];
+    const char *info[LINES], *s;
+    int n = fx_page_rows(), y = 56 + n * settings_row_height(n) + 8, room = 0, used = 0, lead = 0;
+    while (room < LINES && y + 8 + room * 22 + 18 < SCREEN_H - 52) room++;    /* as draw_rows_page_lead */
+    for (int k = 0; (s = fxparam_help(g_ui.fx_page, k)); k++) {
+        int at = used;
+        while (*s && at < room) {
+            char *b = line[at];
+            size_t len = 0, fits = 0;                 /* up to the last word that fits */
+            while (s[len] && len < LEN - 1) {
+                size_t e = len; while (s[e] == ' ') e++;
+                while (s[e] && s[e] != ' ') e++;
+                if (e >= LEN) break;
+                memcpy(b, s, e); b[e] = 0;
+                if (fits && text_w(F_SEMI, 15, b) > SCREEN_W - 40) break;
+                len = fits = e;
+            }
+            if (!fits) break;                         /* never: a word of 200 letters */
+            b[fits] = 0; info[at++] = b;
+            s += fits; while (*s == ' ') s++;
+        }
+        if (*s) break;
+        used = at;
+        if (!k) lead = used;
+    }
+    draw_rows_page_lead("EFFECT SETTINGS", n, fx_page_row_name, fx_page_row_value, info, used, lead);
 }
 static void draw_stems_page(void) {
     static char mem[160], use[160];
@@ -3661,11 +3698,7 @@ static void draw_settings_page(void) {
         draw_rows_page("STICK LIGHTS", NSTICKROWS, stick_row_name, stick_row_value, info, 2); return;
     }
     if (g_ui.sub == 5) { draw_stems_page(); return; }
-    if (g_ui.sub == SUB_FX) {
-        int t = g_ui.fx_page;
-        const char *info[2] = { "Maximum strength: what a full push gives. The whole travel of the stick stays in use.", fxparam_help(t) };
-        draw_rows_page("EFFECT SETTINGS", fx_page_rows(), fx_page_row_name, fx_page_row_value, info, info[1] ? 2 : 1); return;
-    }
+    if (g_ui.sub == SUB_FX) { draw_fx_page(); return; }
     if (g_ui.sub == SUB_CLOCK) {
         char now[160]; int ok; sysclock_status(now, sizeof now, &ok);
         const char *info[] = { now, "AUTOMATIC ON: with Wi-Fi the time sets itself. Switch it off to set another time.",

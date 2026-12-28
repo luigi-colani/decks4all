@@ -142,21 +142,22 @@ static void own_files(void) {
     assert(strlen(b) == 251);
 
     /* the help line under the page says what is wrong with the file */
-    const char *never = "A maximum of 50 % never fades the track.";
+    const char *never = fxparam_help(FX_OBJECT, 0);     /* what it says with no message */
+    assert(!strncmp(never, "Makes the track sound as if", 27));
     fxparam_choose("Glocke.wav");
-    assert(!strcmp(fxparam_help(FX_OBJECT), never));
+    assert(!strcmp(fxparam_help(FX_OBJECT, 0), never));
     fxparam_file_state(1);
-    assert(!strcmp(fxparam_help(FX_OBJECT), "Glocke.wav not found: SPRING plays."));
+    assert(!strcmp(fxparam_help(FX_OBJECT, 0), "Glocke.wav not found: SPRING plays."));
     fxparam_file_state(2);
-    assert(!strcmp(fxparam_help(FX_OBJECT), "Glocke.wav cannot be read: SPRING plays."));
+    assert(!strcmp(fxparam_help(FX_OBJECT, 0), "Glocke.wav cannot be read: SPRING plays."));
     fxparam_file_state(0);
-    assert(!strcmp(fxparam_help(FX_OBJECT), never));
+    assert(!strcmp(fxparam_help(FX_OBJECT, 0), never));
     fxparam_file_state(2);
     fxparam_choose("z.wav");                            /* the state was the old file's */
-    assert(!strcmp(fxparam_help(FX_OBJECT), never));
+    assert(!strcmp(fxparam_help(FX_OBJECT, 0), never));
     fxparam_file_state(2);
     fxparam_defaults();                                 /* a built-in sound has none */
-    assert(!strcmp(fxparam_help(FX_OBJECT), never));
+    assert(!strcmp(fxparam_help(FX_OBJECT, 0), never));
     /* a long name is cut, not the message behind it; between two letters' bytes */
     memset(longest, 0, sizeof longest);
     for (int i = 0; i < 60; i++) strcat(longest, "\xC3\xA4");
@@ -164,7 +165,7 @@ static void own_files(void) {
     fxparam_choose(longest);
     fxparam_file_state(1);
     snprintf(want, sizeof want, "%.38s\xE2\x80\xA6 not found: SPRING plays.", longest);
-    assert(!strcmp(fxparam_help(FX_OBJECT), want));
+    assert(!strcmp(fxparam_help(FX_OBJECT, 0), want));
     fxparam_defaults();
     fxparam_files(NULL, 0);
 }
@@ -477,32 +478,35 @@ int main(void) {
         for (int r = 0; r < fxparam_rows(t); r++)
             assert(fxparam_row_is_reset(t, r) == (r == fxparam_rows(t) - 1));
 
-    /* the second line under the page: follows the effect and its Beat length */
-#define HELP(type, text) assert(fxparam_help(type) && !strcmp(fxparam_help(type), text))
-    const char *picks = "The strength picks the beat: 1/2, then 1/4 from 35 %, 1/8 from 60 %, 1/16 from 85 %.";
-    const char *filter = "With a maximum of 85 % or less the filter never mutes the deck.";
-    const char *smooth = "The push sets the length without steps, from 1/2 beat down to 1/16.";
+    /* the lines under the page: at least one for each effect, none behind the last;
+     * some follow the settings */
     fxparam_defaults();
-    HELP(FX_ECHO, picks); HELP(FX_ROLL, smooth); HELP(FX_GATE, smooth);
-    HELP(FX_LPF, filter); HELP(FX_HPF, filter);
+    for (t = 0; t < NFX; t++) {
+        int n = 0;
+        while (fxparam_help(t, n)) { assert(fxparam_help(t, n)[0]); n++; }
+        assert(n <= FXP_HELP && (n > 0) == (t != FX_OFF && fx_exists(t)));
+        assert(!fxparam_help(t, n + 1) && !fxparam_help(t, -1) && !fxparam_help(t, 99));
+    }
+#define HELP(type, i, text) assert(fxparam_help(type, i) && !strcmp(fxparam_help(type, i), text))
     const char *caught[] = { "0.25", "0.25", "0.25", "0.3", "0.5", "0.7" };   /* by Repeat time */
     for (int i = 0; i < 6; i++) {
         char want[96];
-        snprintf(want, sizeof want, "Catches the first %s s after the push, then holds it.", caught[i]);
+        snprintf(want, sizeof want, "Catches the first %s s after the push. Nothing you play later gets into the drone.", caught[i]);
         g_fxp[FX_FREEZE].p[2] = i;
-        HELP(FX_FREEZE, want);
+        HELP(FX_FREEZE, 1, want);
     }
-    const char *never = "A maximum of 50 % never fades the track.";
-    HELP(FX_SWELL, "At most 1 s: longer lengths are halved. A maximum of 50 % never fades the track.");
-    HELP(FX_OBJECT, never);
+    HELP(FX_ROLL, 2, "Beat length FROM THE STICK: the further you push, the shorter the slice, without steps from 1/2 beat down to 1/16.");
+    HELP(FX_GATE, 1, "Beat length FROM THE STICK: the further you push, the faster the cuts, without steps from 1/2 beat down to 1/16.");
     for (int i = 1; i < 5; i++) {
         g_fxp[FX_ROLL].p[0] = g_fxp[FX_GATE].p[0] = i;
-        HELP(FX_ROLL, "The beat length is fixed: the push only switches the roll on.");
-        HELP(FX_GATE, "The beat length is fixed: the push sets how deep the gate cuts.");
-        HELP(FX_ECHO, picks);
+        HELP(FX_ROLL, 2, "Beat length is fixed: the push only switches the roll on.");
+        HELP(FX_GATE, 1, "Beat length is fixed: the push only sets how hard the gate cuts.");
     }
-    assert(!fxparam_help(FX_OFF) && !fxparam_help(FX_REVERB) && !fxparam_help(FX_CRUSH) &&
-           !fxparam_help(FX_FLANGER) && !fxparam_help(FX_NOISE));
+    /* a message about the file comes first, the others move down */
+    const char *first = fxparam_help(FX_OBJECT, 0);
+    fxparam_choose("bell.wav"); fxparam_file_state(1);
+    HELP(FX_OBJECT, 0, "bell.wav not found: SPRING plays.");
+    HELP(FX_OBJECT, 1, first);
     fxparam_defaults();
 
     own_files();

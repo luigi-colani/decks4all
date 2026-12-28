@@ -390,7 +390,7 @@ static int ask(int sound, int ms) {
 }
 static int says(const char *what) {
     for (int ms = 0; ms < 5000 * slow; ms += 10) {         /* the state follows the impulse */
-        if (strstr(fxparam_help(FX_OBJECT), what)) return 1;
+        if (strstr(fxparam_help(FX_OBJECT, 0), what)) return 1;
         SDL_Delay(10);
     }
     return 0;
@@ -466,36 +466,36 @@ static void own_files(void) {
     k = fxparam_sound_key();
     gone("Alpha.WAV");
     impbank_scan(dir, 0);
-    CHECK(fxparam_sound_key() > k && says("Alpha.WAV not found"), "gone: %s", fxparam_help(FX_OBJECT));
+    CHECK(fxparam_sound_key() > k && says("Alpha.WAV not found"), "gone: %s", fxparam_help(FX_OBJECT, 0));
     n = ask(fxparam_sound_key(), 2000);
     CHECK(n == RATE, "gone: %d frames, not SPRING", n);
-    CHECK(says("Alpha.WAV not found"), "gone: %s", fxparam_help(FX_OBJECT));
+    CHECK(says("Alpha.WAV not found"), "gone: %s", fxparam_help(FX_OBJECT, 0));
     k = fxparam_sound_key();
     file("Alpha.WAV", 400);
     impbank_scan(dir, 0);
     n = ask(fxparam_sound_key(), 1000);
-    CHECK(fxparam_sound_key() > k && n == 400 && says("never fades"), "back: %d frames, %s", n, fxparam_help(FX_OBJECT));
+    CHECK(fxparam_sound_key() > k && n == 400 && says("Makes the track"), "back: %d frames, %s", n, fxparam_help(FX_OBJECT, 0));
 
     /* cannot be read, and the next choice does not inherit that */
     file("broken.wav", 0);
     impbank_scan(dir, 0);
     choose("broken.wav");
     n = ask(fxparam_sound_key(), 2000);
-    CHECK(n == RATE && says("broken.wav cannot be read"), "broken: %d frames, %s", n, fxparam_help(FX_OBJECT));
+    CHECK(n == RATE && says("broken.wav cannot be read"), "broken: %d frames, %s", n, fxparam_help(FX_OBJECT, 0));
     choose("beta.wav");
-    CHECK(strstr(fxparam_help(FX_OBJECT), "never fades"), "broken: the old state stayed");
+    CHECK(strstr(fxparam_help(FX_OBJECT, 0), "Makes the track"), "broken: the old state stayed");
     n = ask(fxparam_sound_key(), 1000);
-    CHECK(n == 500 && says("never fades"), "broken: then %d frames", n);
+    CHECK(n == 500 && says("Makes the track"), "broken: then %d frames", n);
     atomic_store(&port[0].want, 0);
 
     /* no slot asks: the file is looked at all the same, once */
     file("broken.wav", 0);
     fxparam_choose(""); impbank_file_sync();
     choose("broken.wav");
-    CHECK(says("broken.wav cannot be read"), "unasked: %s", fxparam_help(FX_OBJECT));
+    CHECK(says("broken.wav cannot be read"), "unasked: %s", fxparam_help(FX_OBJECT, 0));
     fxparam_file_state(0);
     SDL_Delay(600 * slow);
-    CHECK(strstr(fxparam_help(FX_OBJECT), "never fades"), "unasked: looked at again");
+    CHECK(strstr(fxparam_help(FX_OBJECT, 0), "Makes the track"), "unasked: looked at again");
     CHECK(!imp_live() || slot[0].cur, "unasked: an item was made");
     /* a newer choice does not get the old one's answer */
     for (int i = 0; i < 20; i++) {
@@ -503,10 +503,10 @@ static void own_files(void) {
         choose("broken.wav");
         SDL_Delay(i * 17 % 60);
         choose("beta.wav");
-        CHECK(strstr(fxparam_help(FX_OBJECT), "never fades"), "late answer %d: %s", i, fxparam_help(FX_OBJECT));
+        CHECK(strstr(fxparam_help(FX_OBJECT, 0), "Makes the track"), "late answer %d: %s", i, fxparam_help(FX_OBJECT, 0));
     }
     SDL_Delay(600 * slow);
-    CHECK(strstr(fxparam_help(FX_OBJECT), "never fades"), "late answer: %s", fxparam_help(FX_OBJECT));
+    CHECK(strstr(fxparam_help(FX_OBJECT, 0), "Makes the track"), "late answer: %s", fxparam_help(FX_OBJECT, 0));
 
     /* files chosen, scanned and replaced while every slot asks for the current one */
     audio_start(AU_FILES);
@@ -525,7 +525,7 @@ static void own_files(void) {
     for (int i = 0; i < NP; i++)
         CHECK(slot[i].cur && slot[i].cur->key.arg == fxparam_sound_key() && cv_kernel_frames(slot[i].cur->k) == 500,
               "files changing, slot %d: not the chosen file", i);
-    CHECK(strstr(fxparam_help(FX_OBJECT), "never fades"), "files changing: %s", fxparam_help(FX_OBJECT));
+    CHECK(strstr(fxparam_help(FX_OBJECT, 0), "Makes the track"), "files changing: %s", fxparam_help(FX_OBJECT, 0));
     impbank_stop();
     slots_free();
     CHECK(!imp_live(), "files: %d impulses left", imp_live());
@@ -536,19 +536,19 @@ static void own_files(void) {
     choose("");
     choose("broken.wav");
     for (int i = 0; i < 3; i++) impbank_render(160);
-    CHECK(strstr(fxparam_help(FX_OBJECT), "cannot be read"), "offline, unasked: %s", fxparam_help(FX_OBJECT));
+    CHECK(strstr(fxparam_help(FX_OBJECT, 0), "cannot be read"), "offline, unasked: %s", fxparam_help(FX_OBJECT, 0));
     fxparam_file_state(0);
     for (int i = 0; i < 50; i++) impbank_render(160);
-    CHECK(strstr(fxparam_help(FX_OBJECT), "never fades") && !imp_live(), "offline: looked at again");
+    CHECK(strstr(fxparam_help(FX_OBJECT, 0), "Makes the track") && !imp_live(), "offline: looked at again");
     /* a slot that asks at once: what is made for it is the look */
     choose("");
     choose("broken.wav");
     atomic_store(&port[0].want, key(FX_OBJECT, fxparam_sound_key(), 0));
     impbank_render(160);
-    CHECK(strstr(fxparam_help(FX_OBJECT), "cannot be read"), "offline, asked: %s", fxparam_help(FX_OBJECT));
+    CHECK(strstr(fxparam_help(FX_OBJECT, 0), "cannot be read"), "offline, asked: %s", fxparam_help(FX_OBJECT, 0));
     fxparam_file_state(0);
     for (int i = 0; i < 50; i++) impbank_render(160);
-    CHECK(strstr(fxparam_help(FX_OBJECT), "never fades"), "offline, asked: read twice");
+    CHECK(strstr(fxparam_help(FX_OBJECT, 0), "Makes the track"), "offline, asked: read twice");
     impbank_stop();
     CHECK(!imp_live(), "offline files: %d impulses left", imp_live());
     atomic_store(&port[0].want, 0);

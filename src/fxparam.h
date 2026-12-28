@@ -34,7 +34,8 @@ void  fxparam_row_value(int type, int row, char *b, size_t n);
 void  fxparam_row_change(int *type, int row, int dir);   /* row 0 changes *type, never to FX_OFF */
 int   fxparam_row_repeats(int type, int row);        /* 1: a held LEFT / RIGHT goes on changing it */
 int   fxparam_row_is_reset(int type, int row);
-const char *fxparam_help(int type);                  /* the effect's line under the page, or NULL */
+#define FXP_HELP 6                                   /* lines under an effect's page, at most (and a message) */
+const char *fxparam_help(int type, int i);           /* the i-th of them, NULL behind the last */
 float fxparam_num(int type, int i);                  /* the number behind p[i] */
 float fxparam_shape(int type, float x, int *on);     /* 0..1 -> curve, then maximum; *on: SWITCH state */
 float fxparam_limit(int type, float x);              /* maximum only */
