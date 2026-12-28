@@ -251,7 +251,8 @@ int main(void) {
 
     /* the numbers behind the rows */
     assert(near(fxparam_num(FX_ECHO, 0), .55f) && near(fxparam_num(FX_ECHO, 1), .75f));
-    assert(near(fxparam_num(FX_NOISE, 0), 1.f));
+    assert(near(fxparam_num(FX_NOISE, 0), 1.f) && near(fxparam_num(FX_NOISE, 1), 1.f));
+    assert(fxparam_rows(FX_NOISE) == 6 && !strcmp(fxparam_row_name(FX_NOISE, 4), "Track underneath"));
     assert(near(fxparam_num(FX_FREEZE, 0), 0.f) && near(fxparam_num(FX_FREEZE, 1), 1.f) && near(fxparam_num(FX_FREEZE, 2), .1f));
     assert(fxparam_num(FX_WASH, 2) == 0 && !fxparam_load("fxp_wash_3", 1));
     assert(near(fxparam_num(FX_GATE, 0), 0.f) && near(fxparam_num(FX_GATE, 1), .5f));
@@ -444,7 +445,7 @@ int main(void) {
         own++;
     }
     fclose(f);
-    assert(own == 24);
+    assert(own == 25);
 
     /* one list of effect names, also the text of row 0 */
     for (t = 1; t < NFX; t++) {

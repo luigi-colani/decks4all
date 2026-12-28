@@ -886,6 +886,31 @@ static void roll_fixed_length(float amount) {
     free(in); free(out);
 }
 
+/* NOISE over a constant: what is left of it is the track, the rest is the same
+ * noise as over silence. It fades with the push, without a step, and is back
+ * after the release. */
+static void noise_track_underneath(void) {
+    int frames = SEC(4);
+    float *in = buffer(frames), *hush = buffer(frames), *a = buffer(frames), *b = buffer(frames);
+    for (int i = 0; i < 2 * frames; i++) in[i] = .5f;
+    for (int u = 0; u < 3; u++) for (int half = 0; half < 2; half++) {
+        fxparam_defaults();
+        if (u < 2) g_fxp[FX_NOISE].p[1] = u;           /* 100 % is the default */
+        Run r = { FX_NOISE, FX_NOISE, half ? .5f : 1, 0, 2, 124 };
+        render(fx_init, fx_process, r, in, a, frames);
+        render(fx_init, fx_process, r, hush, b, frames);
+        float want = .5f * (1 - r.top * (1 - u * .5f)), step = 0;
+        for (int i = 1; i < frames; i++) step = fmaxf(step, fabsf((a[2 * i] - b[2 * i]) - (a[2 * i - 2] - b[2 * i - 2])));
+        int m = SEC(1.5f), e = SEC(3);
+        CHECK(fabsf(a[2 * m] - b[2 * m] - want) < 1e-3f && fabsf(a[2 * m + 1] - b[2 * m + 1] - want) < 1e-3f,
+              "noise: %d %% underneath, push %.1f: track at %.3f, not %.3f", u * 50, r.top, a[2 * m] - b[2 * m], want);
+        CHECK(step < 2e-3f, "noise: %d %% underneath: a step of %.4f", u * 50, step);
+        CHECK(a[2 * e] == .5f && rms(b, 1, 2) > .02f, "noise: %d %% underneath: after the release %.3f", u * 50, a[2 * e]);
+    }
+    fxparam_defaults();
+    free(in); free(hush); free(a); free(b);
+}
+
 static void gate_open_time(void) {
     int frames = SEC(4);
     float *in = buffer(frames), *out = buffer(frames);
@@ -1971,6 +1996,7 @@ int main(void) {
     roll_fixed_length(.2f);
     roll_fixed_length(1.0f);
     gate_open_time();
+    noise_track_underneath();
     division_of();
     filter_cut();
     impulse_effects();

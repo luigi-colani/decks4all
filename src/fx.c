@@ -136,7 +136,7 @@ static void reset_state(FxSlot *s, int type) {
     s->ed = 0; s->elp[0] = s->elp[1] = 0; s->ed_old = 0; s->exf = 0; s->e_div = 0; s->e_pend = 0; s->e_cnt = 0;
     memset(s->rc_lp, 0, sizeof s->rc_lp);
     s->r_state = 0; s->r_xf = 0;
-    s->g_env = 1; s->c_ph = 0; s->fw = 0; s->n_ic[0] = s->n_ic[1] = 0;
+    s->g_env = 1; s->c_ph = 0; s->fw = 0; s->n_ic[0] = s->n_ic[1] = 0; s->n_dry = 1;
     memset(s->fl, 0, sizeof s->fl);
     if (type == FX_ECHO) s->clear_pos = 0;          /* stale echo: clear lazily */
     if (type == FX_REVERB) {
@@ -384,13 +384,16 @@ static void run_flanger(FxSlot *s, float *buf, int n, double bpm, int rate) {
     s->lfo += inc * n; s->lfo -= floor(s->lfo);
 }
 
-/* ---- noise: a filtered white-noise sweep laid over the track ---------------- */
+/* ---- noise: a filtered white-noise sweep laid over the track, which fades with
+ * the push down to "Track underneath" (100 %: not at all) --------------------- */
 static void run_noise(FxSlot *s, float *buf, int n, int rate) {
     float a = s->amt;
     float fc = 400.f * fast_powf(4.90689f, a), nyq = rate * 0.45f; if (fc > nyq) fc = nyq;
     float g = fast_tanpif(fc / rate), k = 1.2f;
     float a1 = 1.f / (1.f + g * (g + k)), a2 = g * a1, a3 = g * a2;
     float lvl = 0.22f * a * fxparam_num(FX_NOISE, 0);  /* loudness */
+    float dry0 = s->n_dry, dry1 = 1.f - a * (1.f - fxparam_num(FX_NOISE, 1));
+    s->n_dry = dry1;
     for (int i = 0; i < n; i++) {
         float v0 = frand(&s->rng);
         float v3 = v0 - s->n_ic[1];
@@ -398,7 +401,8 @@ static void run_noise(FxSlot *s, float *buf, int n, int rate) {
         float v2 = s->n_ic[1] + a2 * s->n_ic[0] + a3 * v3;
         s->n_ic[0] = 2 * v1 - s->n_ic[0]; s->n_ic[1] = 2 * v2 - s->n_ic[1];
         float hp = (v0 - k * v1 - v2) * lvl;
-        buf[2 * i] += hp; buf[2 * i + 1] += hp * 0.9f;
+        float dry = dry0 + (dry1 - dry0) * (i + 1) / n;
+        buf[2 * i] = buf[2 * i] * dry + hp; buf[2 * i + 1] = buf[2 * i + 1] * dry + hp * 0.9f;
     }
 }
 

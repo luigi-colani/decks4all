@@ -501,7 +501,9 @@ Your 1.1 skin carries over: SKY GLASS is now FRUTIGER AERO · SKY and DESKTOP
 - **GATE** tempo-synced chop, same divisions as ROLL, deeper push = harder chop.
 - **CRUSH** bit depth and sample-rate reduction.
 - **FLANGER** slow sweep over 8 beats.
-- **NOISE** a white-noise riser laid over the track.
+- **NOISE** a white-noise riser laid over the track. With **Track underneath**
+  below 100 % the push also fades the track out; at 0 % only the noise is left at a
+  full push.
 - **WASH-OUT** the push fades the track out while a long reverb takes over; at
   a full push only the cloud is left. Letting go brings the track back and the
   cloud rings out.
@@ -584,6 +586,7 @@ Rows of each effect:
 | FLANGER | Sweep | 2 BEATS, 4 BEATS, 8 BEATS, 16 BEATS | 8 BEATS |
 | FLANGER | Feedback | LOW, NORMAL, HIGH | NORMAL |
 | NOISE | Loudness | 25 % to 200 %, steps of 25 | 100 % |
+| NOISE | Track underneath | 0 %, 50 %, 100 % | 100 % |
 | WASH-OUT | Length | 4 s, 8 s, 15 s | 8 s |
 | WASH-OUT | Brightness | DARK, NORMAL, BRIGHT | NORMAL |
 | FREEZE | Track underneath | 0 %, 50 %, 100 % | 0 % |
