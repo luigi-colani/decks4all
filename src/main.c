@@ -2387,6 +2387,10 @@ static void run_cmd(const char *c) {
         char k[64]; snprintf(k, sizeof k, "%.*s", (int)(eq - c), c); fxparam_load(k, (int)v);
     }
     else if (IS("vols")) od2_log("vols: A %.3f B %.3f xfade %.3f midi_fx %.2f %.2f", g_eng.deck[0].volume, g_eng.deck[1].volume, g_eng.xfade, g_midi_fx[0], g_midi_fx[1]);
+    else if (IS("cbload")) {                          /* for measurements on the handheld */
+        od2_log("cbload: avg %.1f %% max %.1f %%", g_eng.cb_load * 100, g_eng.cb_peak * 100);
+        g_eng.cb_peak = 0;
+    }
     else if (IS("fxstate")) od2_log("fxstate: A up %.2f dn %.2f lock %d/%d | B up %.2f dn %.2f lock %d/%d",
         g_eng.deck[0].fx_amt[0], g_eng.deck[0].fx_amt[1], g_ui.fx_lock[0][0], g_ui.fx_lock[0][1],
         g_eng.deck[1].fx_amt[0], g_eng.deck[1].fx_amt[1], g_ui.fx_lock[1][0], g_ui.fx_lock[1][1]);

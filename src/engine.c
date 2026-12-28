@@ -34,6 +34,7 @@
 #include "cuering.h"
 #include "btout.h"
 #include "audiodev.h"
+#include "impbank.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdarg.h>
@@ -1169,6 +1170,7 @@ void engine_render(float *out, int frames) {
     double dt = (double)(SDL_GetPerformanceCounter() - t0) / SDL_GetPerformanceFrequency();
     double blk = (double)frames / g_eng.rate;
     g_eng.cb_load = g_eng.cb_load * 0.95 + 0.05 * (dt / blk);
+    if (dt / blk > g_eng.cb_peak) g_eng.cb_peak = dt / blk;
 
     /* publish positions for the display, seqlock style */
     atomic_fetch_add_explicit(&g_eng.ui_seq, 1, memory_order_acq_rel);
@@ -1517,6 +1519,7 @@ static void fx_setup(void) {
         for (int s = 0; s < 2; s++) fx_init(&g_eng.deck[k].fx[s], g_eng.rate);
     g_eng.fx_type[0][0] = g_eng.fx_type[1][0] = FX_HPF;
     g_eng.fx_type[0][1] = g_eng.fx_type[1][1] = FX_LPF;
+    impbank_start(g_eng.rate);               /* makes what the slots ask for */
 }
 
 int engine_open(int want_rate, int block, int offline) {
@@ -1576,6 +1579,9 @@ void engine_close(void) {
     g_eng.dev = 0;
     if (g_eng.cue_dev) SDL_CloseAudioDevice(g_eng.cue_dev);
     g_eng.cue_dev = 0;
+    impbank_stop();                          /* no audio and no maker: the slots' impulses are ours */
+    for (int k = 0; k < 2; k++)
+        for (int s = 0; s < 2; s++) fx_drop_impulses(&g_eng.deck[k].fx[s]);
     for (int k = 0; k < 2; k++) { track_release(g_eng.deck[k].track); g_eng.deck[k].track = NULL; }
 }
 

@@ -405,6 +405,9 @@ typedef struct FxSlot {
     unsigned i_seq;               /* stepped when the impulses are given away */
 } FxSlot;
 void  fx_init(FxSlot *s, int rate);
+/* frees the impulses and the convolver; only once neither the audio nor the
+ * thread that makes impulses runs */
+void  fx_drop_impulses(FxSlot *s);
 void  fx_process(FxSlot *s, int type, float amount, float *buf, int n, double bpm, double phase0, int rate);
 float fx_filter_hz(int type, float amount);
 float fx_division_of(int type, float amount);   /* beat length of ROLL, GATE, ECHO */
@@ -531,6 +534,7 @@ typedef struct Engine {
     float   master_vu;
     _Atomic int underruns;
     double  cb_load;              /* callback time / block time */
+    double  cb_peak;              /* the highest since the test command cbload */
     /* offline rendering */
     int     offline;
     /* settings */

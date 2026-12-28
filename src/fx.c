@@ -58,6 +58,12 @@ void fx_init(FxSlot *s, int rate) {
     s->conv = conv_new(rate);                        /* 1 s, the longest impulse */
 }
 
+void fx_drop_impulses(FxSlot *s) {
+    imp_item_free(s->i_cur); imp_item_free(s->i_next);
+    s->i_cur = s->i_next = NULL;
+    conv_free(s->conv); s->conv = NULL;
+}
+
 /* cutoff for the two filter effects; shared with the UI label */
 float fx_filter_hz(int type, float a) {
     if (a < 0) a = 0; if (a > 1) a = 1;

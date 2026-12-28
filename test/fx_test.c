@@ -66,10 +66,9 @@ void fx_test_race(FxSlot *s) {
 }
 
 static void free_slot(FxSlot *s) {
-    imp_item_free(s->i_cur); imp_item_free(s->i_next);
+    fx_drop_impulses(s);                 /* the app's way, at its end */
     imp_item_free(atomic_exchange(&s->imp.ready, NULL));
     imp_item_free(atomic_exchange(&s->imp.done, NULL));
-    conv_free(s->conv);
     free(s->eb); free(s->ro); free(s->rb);
 }
 

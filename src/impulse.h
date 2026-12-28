@@ -22,6 +22,7 @@ int  imp_swell_frames(double bpm, float beats, int rate);   /* bpm <= 0: 120; ha
  * for and puts it in `ready`; 1 if it made something. Without memory nothing
  * is put there, and the same want is not tried again. One thread at a time. */
 int  imp_serve(ImpPort *p, int rate);
+void imp_drop(ImpPort *p);                              /* its first half alone: frees `done` */
 void imp_item_free(ImpItem *it);                        /* NULL is fine */
 int  imp_live(void);                                    /* items made and not yet freed */
 

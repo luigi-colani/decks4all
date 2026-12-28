@@ -353,9 +353,13 @@ static ImpItem *item(ImpKey key, int rate) {
     return it;
 }
 
-int imp_serve(ImpPort *p, int rate) {
+void imp_drop(ImpPort *p) {
     /* acquire: the audio thread's last reads of the item are over before it is freed */
     imp_item_free(atomic_exchange_explicit(&p->done, NULL, memory_order_acquire));
+}
+
+int imp_serve(ImpPort *p, int rate) {
+    imp_drop(p);
     /* relaxed: the number is all there is to it, it publishes no memory */
     uint64_t want = atomic_load_explicit(&p->want, memory_order_relaxed);
     if (!want || want == p->made) return 0;
