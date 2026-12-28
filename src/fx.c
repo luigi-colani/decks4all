@@ -499,10 +499,12 @@ static void imp_want(FxSlot *s, int type, double bpm, int rate) {
         else if (type == FX_BURST) k.frames = (int)(fxparam_num(FX_BURST, 0) * rate + .5f);
         else {
             k.frames = imp_swell_frames(bpm, fxparam_num(FX_SWELL, 0), rate);
-            /* a tempo that wavers makes no new impulse each time: only this
-             * thread writes `want`, so it may read its own last one */
+            /* A tempo that wavers makes no new impulse each time: the length
+             * asked for last stays until it is more than 2 ms off, so that the
+             * swell stays within 5 ms of the beat. Only this thread writes
+             * `want`, so it may read its own last one. */
             ImpKey last = imp_unpack(atomic_load_explicit(&s->imp.want, memory_order_relaxed));
-            if (last.type == type && abs(k.frames - last.frames) <= 0.005f * last.frames) k.frames = last.frames;
+            if (last.type == type && abs(k.frames - last.frames) <= 0.002f * rate) k.frames = last.frames;
         }
         w = imp_pack(k, s->i_seq);
     }
@@ -533,8 +535,23 @@ static void imp_arrive(FxSlot *s) {
 static void imp_exchange(FxSlot *s, int type, int rest) {
     if (s->i_next && s->i_next->key.type != type) imp_give(s, &s->i_next);
     if (s->i_cur && s->i_cur->key.type != type) imp_give(s, &s->i_cur);
+#ifdef IMP_AFTER_GIVE     /* fx-test: the other thread runs here, at any moment */
+    void IMP_AFTER_GIVE(FxSlot *);
+    IMP_AFTER_GIVE(s);
+#endif
+    /* i_next never stays alone, nothing would play it. A cross-fade the
+     * convolver may have begun towards it goes with its history, and the
+     * effect comes in again from 0. */
+    if (!s->i_cur && s->i_next && s->i_next->key.type == type) {
+        s->i_cur = s->i_next; s->i_next = NULL;
+        if (s->conv) conv_reset(s->conv);
+        s->i_in = 0;
+    }
     if (s->i_next && rest) imp_arrive(s);             /* nothing to cross-fade */
-    if (s->i_next || !done_empty(s)) return;          /* one cross-fade at a time */
+    /* One cross-fade at a time. Nothing is taken while the old type's item still
+     * waits to be given away (the other thread may empty `done` just now): the
+     * new one would be i_next of an item that is about to leave. */
+    if (s->i_next || (s->i_cur && s->i_cur->key.type != type) || !done_empty(s)) return;
     /* acquire: the item and its spectra are complete when we see the pointer */
     ImpItem *it = atomic_exchange_explicit(&s->imp.ready, NULL, memory_order_acquire);
     if (!it) return;

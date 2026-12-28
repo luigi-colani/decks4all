@@ -4,7 +4,8 @@
  * all-pass chains. The random numbers start from a fixed seed, so a sound is
  * the same every time.
  *
- * SWELL   noise, filtered like a reverb, rising by 40 dB and more, closed within 2 ms
+ * SWELL   noise, filtered like a reverb, rising by 40 dB and more, closed within 2 ms,
+ *         3 ms after the beat
  * BURST   the same noise, level, closed within 5 ms
  * SPRING  three echo loops full of all-passes: every echo is a longer chirp
  * PLATE   200 decaying sines, spread unevenly up to 9 kHz
@@ -197,7 +198,9 @@ static void rise(Impulse *m, int rate) {
 }
 
 int imp_swell(Impulse *m, int rate, int frames) {
-    int close = rate / 500, n = frames - CV_PART;         /* the convolver adds CV_PART */
+    /* The convolver adds CV_PART. The end comes 3 ms after that, so that the
+     * loudest moment, which lies before the close, is on the beat. */
+    int close = rate / 500, n = frames - CV_PART + 3 * rate / 1000;
     if (n > rate) n = rate;
     if (n < 2 * close) n = 2 * close;
     if (!make(m, n)) return 0;

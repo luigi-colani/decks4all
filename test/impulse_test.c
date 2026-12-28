@@ -147,6 +147,7 @@ static void swell_frames(void) {
 
 static void swell(int rate, double bpm, float beats) {
     int frames = imp_swell_frames(bpm, beats, rate), end = frames - CV_PART, w = rate / 50, at = 0;
+    int stop = end + 3 * rate / 1000;                     /* closed 3 ms after the beat */
     Impulse m, again;
     double t0 = ms();
     int ok = imp_swell(&m, rate, frames);
@@ -163,8 +164,8 @@ static void swell(int rate, double bpm, float beats) {
         if (e > best) { best = e; at = i + w; }
     }
     assert(abs(at - end) <= rate / 200);
-    for (int i = end; i < m.frames; i++) assert(m.l[i] == 0 && m.r[i] == 0);
-    assert(m.frames >= end && m.l[end - 1] == 0 && m.r[end - 1] == 0);
+    assert(m.frames == stop && m.l[stop - 1] == 0 && m.r[stop - 1] == 0);
+    assert(fabsf(m.l[end]) + fabsf(m.r[end]) > 0);        /* still sounding at the beat */
     /* rising, window by window (counted back from the end), smoothed over 3 */
     int n = end / w;
     double prev = -999;

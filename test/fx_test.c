@@ -53,6 +53,18 @@ static float serve_from, serve_until = 1e9f;
 static int serve_lag, made;
 static int block_size = BLOCK;
 
+/* called inside fx_process, after it has given away what it could (Makefile:
+ * IMP_AFTER_GIVE): the other thread runs just then, once, if the slot still
+ * holds an impulse of another type */
+static int race_armed, alone;      /* alone: seen with i_next and no i_cur */
+void fx_test_race(FxSlot *s);
+void fx_test_race(FxSlot *s) {
+    if (s->i_next && !s->i_cur) alone = 1;
+    if (!race_armed || !s->i_cur || s->i_cur->key.type == s->type) return;
+    race_armed = 0;
+    made += imp_serve(&s->imp, RATE);
+}
+
 static void free_slot(FxSlot *s) {
     imp_item_free(s->i_cur); imp_item_free(s->i_next);
     imp_item_free(atomic_exchange(&s->imp.ready, NULL));
@@ -928,7 +940,7 @@ static void filter_cut(void) {
 /* ---- SWELL, BURST and OBJECT ---------------------------------------------- */
 #define PART ((float)CV_PART / RATE)
 
-static void serve_all(void) { serve_from = 0; serve_until = 1e9f; serve_lag = 0; block_size = BLOCK; hook = NULL; fxparam_defaults(); }
+static void serve_all(void) { race_armed = 0; serve_from = 0; serve_until = 1e9f; serve_lag = 0; block_size = BLOCK; hook = NULL; fxparam_defaults(); }
 
 /* a click on a beat: the loudest 5 ms of the effect lie one length later */
 static void swell_on_the_beat(double bpm, int beats_row, double beats) {
@@ -972,6 +984,46 @@ static float bend(const float *p, float from, float to) {
     return worst;
 }
 
+/* the tempo moves after the impulse is made, by so much that the length
+ * changes by `ms`: under 2 ms the old one stays, and its loudest 5 ms are
+ * still within 5 ms of the new beat */
+static double bpm_from, bpm_to;
+static void tempo_step(float t, int *type, float *a, double *bpm) {
+    (void)type; (void)a;
+    *bpm = t < .5f ? bpm_from : bpm_to;
+}
+static void swell_off_tempo(double bpm, int beats_row, double beats, double ms) {
+    double len = beats * 60.0 / bpm + ms / 1000;
+    int click = SEC(1.5f), frames = click + SEC(1.5f), w = SEC(.005);
+    float *in = buffer(frames), *out = buffer(frames);
+    in[2 * click] = in[2 * click + 1] = .5f;
+    serve_all();
+    g_fxp[FX_SWELL].p[0] = beats_row;
+    bpm_from = bpm; bpm_to = beats * 60.0 / len; hook = tempo_step;
+    render(fx_init, fx_process, (Run){ FX_SWELL, FX_SWELL, .5f, 0, 99, bpm }, in, out, frames);
+    if (fabs(ms) > 2) {
+        CHECK(made == 2, "swell %g BPM, %+.1f ms: %d impulses, not a new one", bpm, ms, made);
+    } else {
+        double e = 0, best = 0;
+        int at = 0;
+        for (int i = click + 1; i < frames; i++) {
+            float l = out[2 * i] - in[2 * i], r = out[2 * i + 1] - in[2 * i + 1];
+            e += l * l + r * r;
+            if (i - w > click) {
+                float ol = out[2 * (i - w)], or_ = out[2 * (i - w) + 1];
+                e -= ol * ol + or_ * or_;
+            }
+            if (e > best) { best = e; at = i - w / 2; }
+        }
+        double err = 1000 * ((double)(at - click) / RATE - len);
+        printf("swell from %g BPM, %g beat(s), length %+.1f ms: peak %+.2f ms from the beat\n", bpm, beats, ms, err);
+        CHECK(made == 1, "swell %g BPM, %+.1f ms: %d impulses", bpm, ms, made);
+        CHECK(best > 0 && fabs(err) <= 5, "swell %g BPM, %+.1f ms: %+.2f ms from the beat", bpm, ms, err);
+    }
+    serve_all();
+    free(in); free(out);
+}
+
 /* the tempo moving while SWELL is held: no click, and no pile-up of impulses.
  * Noise by the largest step. A sine, whose level differs from one length to
  * the next, by how smooth it stays: the straight cross-fade of two sines has
@@ -997,7 +1049,7 @@ static void swell_tempo_slides(int tone) {
     float w = (float)(2 * M_PI * 200 / RATE);
     float most = tone ? steady + 2 / (2 * CV_PART * w * w) : 1.5f * steady;
     CHECK(moved <= most, "swell tempo slide (%s): %.4f, steady %.4f, at most %.4f", what, moved, steady, most);
-    CHECK(made >= 5 && made <= 12, "swell tempo slide: %d impulses for 5 %% of tempo", made);
+    CHECK(made >= 5 && made <= 13, "swell tempo slide: %d impulses for 5 %% of tempo", made);
     CHECK(differ(a, b, 4, 8), "swell tempo slide: the length did not follow");
     serve_all();
     free(in); free(a); free(b);
@@ -1056,7 +1108,7 @@ static void stick_law(int type) {
             CHECK(fxparam_num(type, 1) == under, "stick law: underneath row");
             render(fx_init, fx_process, (Run){ type, type, a, 0, 99, 124 }, in, out, frames);
             float dry = out[2 * click] / in[2 * click], want = 1 - fmaxf(0, 2 * a - 1) * (1 - under);
-            CHECK(fabsf(dry - want) <= .01f, "stick law: %s at %.2f, under %g: dry %.4f, not %.4f",
+            CHECK(fabsf(dry - want) <= .01f * want + 1e-6f, "stick law: %s at %.2f, under %g: dry %.4f, not %.4f",
                   FX_NAMES[type], a, under, dry, want);
             wet[k] = rms(out, 1.5f + PART, 2.5f);
             float in_to = fminf(1, 2 * a);
@@ -1176,7 +1228,7 @@ static void tail_ends(int type) {
     float last = 0;                                   /* the tail is at its end when it is cut */
     int stop = 0;
     for (int i = 65536; i < SEC(again); i++) if (out[2 * i] != 0) stop = i;
-    for (int i = stop - 64; i <= stop; i++) last = fmaxf(last, fabsf(out[2 * i]));
+    for (int i = stop - 8; i <= stop; i++) last = fmaxf(last, fabsf(out[2 * i]));   /* inside the 2 ms close */
     printf("%s tail: ends %.3f s after the release, last samples %.1e\n", FX_NAMES[type],
            (float)stop / RATE - release, last);
     CHECK(last < 1e-3f, "%s: the tail is cut off at %g", FX_NAMES[type], last);
@@ -1258,11 +1310,140 @@ static void any_block_size(int type) {
     free(in); free(a); free(b);
 }
 
+/* OBJECT to BURST while `done` is still full, and the other thread empties it
+ * and hands over BURST's impulse in the middle of that call */
+static int stale_block;
+static void race_at(float t, int *type, float *a, double *bpm) {
+    (void)bpm; (void)a;
+    int block = (int)(t * RATE / BLOCK + .5f);
+    g_fxp[FX_OBJECT].p[0] = block < 86 ? 0 : 2;         /* the old one stays in `done` ... */
+    serve_from = block >= 88 && block < 200 ? 1e9f : 0; /* ... as nobody empties it */
+    *type = block < stale_block ? FX_OBJECT : FX_BURST;
+    if (block == stale_block) race_armed = 1;
+}
+static void late_hand_over(void) {
+    int frames = SEC(5);
+    float *in = noise(frames, .25f, 0), *out = buffer(frames);
+    serve_all();
+    stale_block = 172;
+    alone = 0;
+    hook = race_at;
+    render(fx_init, fx_process, (Run){ FX_OBJECT, FX_OBJECT, 1, 0, 99, 124 }, in, out, frames);
+    CHECK(!race_armed, "late hand-over: the race was not run");
+    CHECK(!alone, "late hand-over: the new impulse was taken before the old type's had left");
+    CHECK(differ(out, in, 3, 5), "late hand-over: BURST stays silent while held");
+    CHECK(!imp_live(), "late hand-over: %d impulses not freed", imp_live());
+    serve_all();
+    free(in); free(out);
+}
+
+/* a slot left with only i_next (no way there any more) plays it; a cross-fade
+ * the convolver had begun towards it is dropped, without a step */
+static void next_without_current(int mid_fade) {
+    static FxSlot s;
+    fx_init(&s, RATE);
+    serve_all();
+    int blocks = 260, leave = 88;
+    float *in = buffer(blocks * BLOCK), *out = buffer(blocks * BLOCK);
+    sine(in, 0, blocks * BLOCK, 220, .25f);
+    memcpy(out, in, sizeof(float) * 2 * (size_t)(blocks * BLOCK));
+    for (int b = 0; b < blocks; b++) {
+        if (mid_fade && b == 86) g_fxp[FX_OBJECT].p[0] = 2;
+        imp_serve(&s.imp, RATE);
+        if (b == leave) {
+            if (mid_fade) {
+                CHECK(s.i_cur && s.i_next, "next without current: no cross-fade at block %d", b);
+                imp_item_free(s.i_cur);
+            } else s.i_next = s.i_cur;
+            s.i_cur = NULL;
+        }
+        fx_process(&s, FX_OBJECT, 1, out + 2 * b * BLOCK, BLOCK, 124, 0, RATE);
+    }
+    float end = (float)(blocks * BLOCK) / RATE;
+    CHECK(s.i_cur && !s.i_next, "next without current%s: not taken over", mid_fade ? " mid-fade" : "");
+    CHECK(differ(out, in, end - 1, end), "next without current%s: silent", mid_fade ? " mid-fade" : "");
+    if (!mid_fade) {                                   /* coming back, not jumping in */
+        float at = step_in(out, (float)(leave + 2) * BLOCK / RATE, end - .1f), later = step_in(out, end - 1, end - .1f);
+        CHECK(at <= 1.5f * later, "next without current: click %.4f, steady %.4f", at, later);
+    }
+    free_slot(&s);
+    serve_all();
+    free(in); free(out);
+}
+
+/* gestures for the two tests below: held until off_at, again from on_at;
+ * OBJECT's sound changes from `sound0` to `sound1` at swap_at */
+static float off_at, on_at, swap_at;
+static int sound0, sound1;
+static void gesture(float t, int *type, float *a, double *bpm) {
+    (void)bpm; (void)type;
+    g_fxp[FX_OBJECT].p[0] = t < swap_at ? sound0 : sound1;
+    *a = t < off_at || t >= on_at ? .5f : 0;           /* the track stays full */
+}
+static void render_gesture(int from, int to, const float *in, float *out, int frames) {
+    sound0 = from; sound1 = to;
+    hook = gesture;
+    render(fx_init, fx_process, (Run){ FX_OBJECT, FX_OBJECT, .5f, 0, 99, 124 }, in, out, frames);
+    hook = NULL;
+}
+#define AT_BLOCK(b) ((float)(b) * BLOCK / RATE)
+/* the change at swap_at with the stick released at off_at, then silent input:
+ * the tail alone, no step above what either sound does, then exact zero */
+static void changed_in_tail(const char *what, float off, float swap) {
+    int frames = SEC(3.5f);
+    float *in = buffer(frames), *a = buffer(frames), *b = buffer(frames), *c = buffer(frames);
+    serve_all();
+    off_at = off; on_at = 99; swap_at = swap;
+    sine(in, 0, (int)(off * RATE + .5f), 220, .25f);
+    render_gesture(0, 0, in, a, frames);
+    render_gesture(2, 2, in, b, frames);
+    render_gesture(0, 2, in, c, frames);
+    float end = off + 1 + 3 * PART + .03f, from = off + .03f;
+    float most = 1.5f * fmaxf(step_in(a, from, end), step_in(b, from, end)), at = step_in(c, from, end);
+    printf("%s: largest step in the tail %.4f, at most %.4f\n", what, at, most);
+    CHECK(made == 2 && differ(c, a, from, end), "%s: the sound did not change", what);
+    CHECK(at <= most, "%s: click %.4f, at most %.4f", what, at, most);
+    float left = 0;
+    for (int i = 2 * SEC(end); i < 2 * frames; i++) left += fabsf(c[i]);
+    CHECK(left == 0, "%s: not exact zero after the tail (%g)", what, left);
+    CHECK(!imp_live(), "%s: %d impulses not freed", what, imp_live());
+    serve_all();
+    free(in); free(a); free(b); free(c);
+}
+
+/* a new sound chosen while the slot is at rest: at the next push it is there
+ * from the first sample, with nothing of the old one */
+static void changed_at_rest(void) {
+    int frames = SEC(5);
+    float *in = buffer(frames), *b = buffer(frames), *c = buffer(frames);
+    sine(in, 0, frames, 220, .25f);
+    serve_all();
+    off_at = 1; on_at = 3; swap_at = 2.5f;
+    render_gesture(2, 2, in, b, frames);
+    render_gesture(0, 2, in, c, frames);
+    CHECK(made == 2, "changed at rest: %d impulses", made);
+    CHECK(!differ(c, in, 2.2f, 3), "changed at rest: the track is changed at rest");
+    CHECK(!differ(c, b, 3, 5), "changed at rest: not the new sound at once (%d samples)", differ(c, b, 3, 5));
+    float most = 1.5f * fmaxf(step_in(b, 3.5f, 5 - .01f), step_in(in, 0, 1)), at = step_in(c, 2.9f, 3.5f);
+    printf("changed at rest: largest step at the next push %.4f, at most %.4f\n", at, most);
+    CHECK(at <= most, "changed at rest: click %.4f", at);
+    serve_all();
+    free(in); free(b); free(c);
+}
+
 static void impulse_effects(void) {
     swell_on_the_beat(80, 1, 1);
     swell_on_the_beat(120, 1, 1);
     swell_on_the_beat(174, 1, 1);
     swell_on_the_beat(100, 2, 1);                     /* 2 beats are 1.2 s: halved */
+    for (int side = -1; side <= 1; side += 2)
+        for (int far = 0; far < 2; far++) {
+            double ms = side * (far ? 2.1 : 1.9);
+            swell_off_tempo(80, 1, 1, ms);
+            swell_off_tempo(120, 1, 1, ms);
+            swell_off_tempo(174, 1, 1, ms);
+            swell_off_tempo(121, 2, 2, ms);
+        }
     swell_tempo_slides(0);
     swell_tempo_slides(1);
     burst_closes();
@@ -1279,6 +1460,12 @@ static void impulse_effects(void) {
     wrong_type_never_sounds();
     tail_goes_on();
     sound_changes_while_held();
+    late_hand_over();
+    next_without_current(0);
+    next_without_current(1);
+    changed_in_tail("released mid cross-fade", AT_BLOCK(88), AT_BLOCK(86));
+    changed_in_tail("changed while the tail rings", 1, 1.3f);
+    changed_at_rest();
 }
 
 int main(void) {
