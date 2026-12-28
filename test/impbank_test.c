@@ -7,10 +7,14 @@
 #include "od2.h"
 #include "impbank.h"
 #include "impulse.h"
+#include "fxparam.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+#include <utime.h>
+#include <sys/stat.h>
 
 #define RATE  16000                      /* short impulses: the checkers are slow */
 #define GAP_MS  250                      /* from one swell of a slot to the next */
@@ -40,7 +44,7 @@ typedef struct {
 } Slot;
 static Slot slot[NP];
 
-enum { AU_GLIDE, AU_RANDOM, AU_FIXED };
+enum { AU_GLIDE, AU_RANDOM, AU_FIXED, AU_FILES };
 static atomic_int au_mode, au_quit;
 static uint64_t au_want[NP];             /* AU_FIXED; written before the mode is set */
 
@@ -76,6 +80,7 @@ static int audio(void *unused) {
         for (int i = 0; i < NP; i++) {
             uint64_t w = au_want[i];
             if (mode == AU_GLIDE) w = swell(bpm + i);
+            else if (mode == AU_FILES) w = key(FX_OBJECT, fxparam_sound_key(), 0);
             else if (mode == AU_RANDOM) {
                 double t = 80 + rnd(&r) % 100;
                 switch (rnd(&r) % 4) {
@@ -308,6 +313,168 @@ static void offline_render(void) {
     atomic_store(&port[0].want, 0);
 }
 
+/* ---- the user's own files ------------------------------------------------- */
+static char dir[128];
+
+/* 16 bit mono at RATE: `frames` of a tone, or with bytes == 0 an empty file */
+static void file(const char *name, int frames) {
+    char p[600];
+    snprintf(p, sizeof p, "%s/%s", dir, name);
+    FILE *f = fopen(p, "wb");
+    assert(f);
+    if (frames) {
+        unsigned h[11] = { 0x46464952, 36 + 2 * (unsigned)frames, 0x45564157, 0x20746d66, 16, 1 | 1 << 16,
+                           RATE, 2 * RATE, 2 | 16 << 16, 0x61746164, 2 * (unsigned)frames };
+        fwrite(h, 4, 11, f);
+        for (int i = 0; i < frames; i++) { short v = (short)(i % 40 < 20 ? 9000 : -9000); fwrite(&v, 2, 1, f); }
+    }
+    fclose(f);
+}
+static void gone(const char *name) {
+    char p[600];
+    snprintf(p, sizeof p, "%s/%s", dir, name);
+    unlink(p);
+}
+static void choose(const char *name) { fxparam_choose(name); impbank_file_sync(); }
+
+/* what port 0 gets for the chosen sound: its length, or -1 */
+static int ask(int sound, int ms) {
+    atomic_store(&port[0].want, key(FX_OBJECT, sound, 0));
+    ImpItem *it = wait_ready(0, ms);
+    int n = it && it->key.arg == sound ? cv_kernel_frames(it->k) : -1;
+    imp_item_free(it);
+    return n;
+}
+static int says(const char *what) {
+    for (int ms = 0; ms < 500 * slow; ms += 10) {         /* the state follows the impulse */
+        if (strstr(fxparam_help(FX_OBJECT), what)) return 1;
+        SDL_Delay(10);
+    }
+    return 0;
+}
+
+static void own_files(void) {
+    strcpy(dir, "/tmp/impbank-test-XXXXXX");
+    char *made = mkdtemp(dir);
+    assert(made);
+    char folder[200], p[400];
+    snprintf(folder, sizeof folder, "%s/impulses", dir);
+    fxparam_defaults();
+    CHECK(impbank_scan(folder) == 0 && !access(folder, F_OK), "scan: the folder is not made");
+    strcpy(dir, folder);
+
+    /* the list: WAV files only, sorted without regard to case, no hidden ones, no folders */
+    file("beta.wav", 500); file("Alpha.WAV", 300); file("gamma.Wav", 700); file(".hidden.wav", 100);
+    file("notes.txt", 100);
+    snprintf(p, sizeof p, "%s/zz.wav", dir);
+    CHECK(!mkdir(p, 0755), "scan: mkdir");
+    CHECK(impbank_scan(dir) == 3, "scan: %d files", impbank_scan(dir));
+    int t = FX_OBJECT;
+    static const char *const ORDER[] = { "Alpha.WAV", "beta.wav", "gamma.Wav", "" };
+    fxparam_row_change(&t, 3, -1); fxparam_row_change(&t, 3, -1); fxparam_row_change(&t, 3, -1);   /* the first file */
+    for (int i = 0; i < 4; i++) {
+        CHECK(!strcmp(fxparam_file(), ORDER[i]), "scan: place %d is \"%s\"", i, fxparam_file());
+        fxparam_row_change(&t, 3, +1);
+    }
+    rmdir(p);
+
+    /* 40 files: the first 32 by name */
+    for (int i = 0; i < 40; i++) { snprintf(p, sizeof p, "n%02d.wav", 39 - i); file(p, 10); }
+    CHECK(impbank_scan(dir) == 32, "scan: not 32");
+    fxparam_defaults();                  /* from SPRING */
+    fxparam_row_change(&t, 3, -1);
+    CHECK(!strcmp(fxparam_file(), "n28.wav"), "scan: the last of 32 is %s", fxparam_file());
+    for (int i = 0; i < 40; i++) { snprintf(p, sizeof p, "n%02d.wav", i); gone(p); }
+    fxparam_defaults();
+    impbank_scan(dir);
+
+    impbank_start_ports(ports, NP, RATE, 0);
+    choose("beta.wav");
+    int k = fxparam_sound_key(), n = ask(k, 1000);
+    CHECK(n == 500, "file: %d frames", n);
+
+    /* a key that is not the chosen file's is left alone, and made once it is */
+    atomic_store(&port[0].want, key(FX_OBJECT, k + 1, 0));
+    SDL_Delay(150 * slow);
+    CHECK(!atomic_load(&port[0].ready), "file: a key that is not current was served");
+    choose("Alpha.WAV");
+    n = ask(fxparam_sound_key(), 1000);
+    CHECK(fxparam_sound_key() == k + 1 && n == 300, "file: after the choice %d frames", n);
+
+    /* replaced under the same name: a scan gives a new key and the new sound */
+    k = fxparam_sound_key();
+    impbank_scan(dir);
+    CHECK(fxparam_sound_key() == k, "replace: an unchanged file got a new key");
+    file("Alpha.WAV", 900);
+    impbank_scan(dir);
+    n = ask(fxparam_sound_key(), 1000);
+    CHECK(fxparam_sound_key() > k && n == 900, "replace: %d frames", n);
+    /* the same size at another time */
+    k = fxparam_sound_key();
+    snprintf(p, sizeof p, "%s/Alpha.WAV", dir);
+    struct utimbuf then = { 1000000, 1000000 };
+    CHECK(!utime(p, &then), "replace: utime");
+    impbank_scan(dir);
+    CHECK(fxparam_sound_key() > k, "replace: the changed time is not seen");
+
+    /* gone: a new key, SPRING under it, and the help line says so; back again */
+    k = fxparam_sound_key();
+    gone("Alpha.WAV");
+    impbank_scan(dir);
+    CHECK(fxparam_sound_key() > k && says("Alpha.WAV not found"), "gone: %s", fxparam_help(FX_OBJECT));
+    n = ask(fxparam_sound_key(), 2000);
+    CHECK(n == RATE, "gone: %d frames, not SPRING", n);
+    CHECK(says("Alpha.WAV not found"), "gone: %s", fxparam_help(FX_OBJECT));
+    k = fxparam_sound_key();
+    file("Alpha.WAV", 400);
+    impbank_scan(dir);
+    n = ask(fxparam_sound_key(), 1000);
+    CHECK(fxparam_sound_key() > k && n == 400 && says("never fades"), "back: %d frames, %s", n, fxparam_help(FX_OBJECT));
+
+    /* cannot be read, and the next choice does not inherit that */
+    file("broken.wav", 0);
+    impbank_scan(dir);
+    choose("broken.wav");
+    n = ask(fxparam_sound_key(), 2000);
+    CHECK(n == RATE && says("broken.wav cannot be read"), "broken: %d frames, %s", n, fxparam_help(FX_OBJECT));
+    choose("beta.wav");
+    CHECK(strstr(fxparam_help(FX_OBJECT), "never fades"), "broken: the old state stayed");
+    n = ask(fxparam_sound_key(), 1000);
+    CHECK(n == 500 && says("never fades"), "broken: then %d frames", n);
+    atomic_store(&port[0].want, 0);
+
+    /* files chosen, scanned and replaced while every slot asks for the current one */
+    audio_start(AU_FILES);
+    static const char *const CYCLE[] = { "beta.wav", "gamma.Wav", "broken.wav", "nothing.wav", "Alpha.WAV" };
+    unsigned r = 5;
+    for (int i = 0; i < 300; i++) {
+        choose(CYCLE[rnd(&r) % 5]);
+        if (i % 7 == 3) file("gamma.Wav", 100 + i);
+        if (i % 5 == 0) impbank_scan(dir);
+        SDL_Delay(rnd(&r) % 8);
+    }
+    choose("beta.wav");
+    SDL_Delay(1000 * slow);
+    audio_stop();
+    for (int i = 0; i < NP; i++)
+        CHECK(slot[i].cur && slot[i].cur->key.arg == fxparam_sound_key() && cv_kernel_frames(slot[i].cur->k) == 500,
+              "files changing, slot %d: not the chosen file", i);
+    CHECK(strstr(fxparam_help(FX_OBJECT), "never fades"), "files changing: %s", fxparam_help(FX_OBJECT));
+    impbank_stop();
+    slots_free();
+    CHECK(!imp_live(), "files: %d impulses left", imp_live());
+    for (int i = 0; i < NP; i++) atomic_store(&port[i].want, 0);
+
+    fxparam_defaults();
+    impbank_file_sync();
+    /* no data folder that can be written: nothing happens */
+    CHECK(impbank_scan("/proc/no/impulses") == 0 && !*fxparam_file(), "scan: no folder");
+    gone("beta.wav"); gone("gamma.Wav"); gone("broken.wav"); gone("Alpha.WAV"); gone(".hidden.wav"); gone("notes.txt");
+    rmdir(dir);
+    *strrchr(dir, '/') = 0;
+    rmdir(dir);
+}
+
 int main(void) {
     const char *e = getenv("IMPBANK_SLOW");
     if (e && atoi(e) > 1) slow = atoi(e);
@@ -318,6 +485,7 @@ int main(void) {
     start_and_stop();
     the_apps_slots();
     offline_render();
+    own_files();
     if (fails) printf("impbank_test: %d failed\n", fails);
     else printf("impbank_test: passed\n");
     return fails != 0;

@@ -288,9 +288,9 @@ fx-test: build/fx_test
 	./build/fx_test
 # no fused multiply-add: equal arithmetic then gives equal bits (same_sound)
 build/fx_test: test/fx_test.c test/fx_reference.inc src/fx.c src/fxparam.c src/fxparam.h src/od2.h \
-		src/impulse.c src/impulse.h src/impport.h src/convolve.c src/convolve.h
+		src/impulse.c src/impulse.h src/impport.h src/convolve.c src/convolve.h test/dr_wav_impl.c
 	@mkdir -p build
-	$(CC) $(CFLAGS) -O2 -ffp-contract=off -DIMP_AFTER_GIVE=fx_test_race $$(sdl2-config --cflags) -Isrc -o $@ test/fx_test.c src/fx.c src/fxparam.c src/impulse.c src/convolve.c -lm
+	$(CC) $(CFLAGS) -O2 -ffp-contract=off -DIMP_AFTER_GIVE=fx_test_race $$(sdl2-config --cflags) -Isrc -o $@ test/fx_test.c src/fx.c src/fxparam.c src/impulse.c src/convolve.c test/dr_wav_impl.c -lm
 
 .PHONY: convolve-test convolve-bench convolve-bench-arm
 convolve-test: build/convolve_test
@@ -301,16 +301,16 @@ build/convolve_test: test/convolve_test.c src/convolve.c src/convolve.h
 .PHONY: impulse-test
 impulse-test: build/impulse_test
 	./build/impulse_test
-build/impulse_test: test/impulse_test.c src/impulse.c src/impulse.h src/impport.h src/fxparam.h src/convolve.c src/convolve.h
+build/impulse_test: test/impulse_test.c src/impulse.c src/impulse.h src/impport.h src/fxparam.h src/convolve.c src/convolve.h test/dr_wav_impl.c
 	@mkdir -p build
-	$(CC) $(CFLAGS) -o $@ test/impulse_test.c src/impulse.c src/convolve.c -lm
+	$(CC) $(CFLAGS) -o $@ test/impulse_test.c src/impulse.c src/convolve.c test/dr_wav_impl.c -lm
 # the thread that makes impulses, against a stand-in for the audio thread
 .PHONY: impbank-test
 impbank-test: build/impbank_test
 	./build/impbank_test
-build/impbank_test: test/impbank_test.c src/impbank.c src/impbank.h src/impulse.c src/impulse.h src/impport.h src/convolve.c src/convolve.h src/od2.h
+build/impbank_test: test/impbank_test.c src/impbank.c src/impbank.h src/impulse.c src/impulse.h src/impport.h src/convolve.c src/convolve.h src/od2.h src/fxparam.c src/fxparam.h test/dr_wav_impl.c
 	@mkdir -p build
-	$(CC) $(CFLAGS) $$(sdl2-config --cflags) -Isrc -o $@ test/impbank_test.c src/impbank.c src/impulse.c src/convolve.c $$(sdl2-config --libs) -lm -lpthread
+	$(CC) $(CFLAGS) $$(sdl2-config --cflags) -Isrc -o $@ test/impbank_test.c src/impbank.c src/impulse.c src/convolve.c src/fxparam.c test/dr_wav_impl.c $$(sdl2-config --libs) -lm -lpthread
 # computing time of the convolution: build/convolve_bench[.aarch64] convolvers frames seconds
 convolve-bench: build/convolve_bench
 build/convolve_bench: test/convolve_bench.c src/convolve.c src/convolve.h

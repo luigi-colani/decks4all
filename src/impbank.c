@@ -16,16 +16,42 @@
  * A tempo that moves asks SWELL for a new length with nearly every block; a
  * slot gets a new one at most every 250 ms, always for what it wants then.
  *
+ * The user's own file: the audio thread knows only its sound key. Which file
+ * that is, the interface thread puts here under a mutex, which nobody holds
+ * while reading or calculating and the audio thread never takes. A slot that
+ * asks for another file's key is passed over: it asks again, or for the new
+ * one a moment later.
+ *
  * The waits are SDL_Delay in short steps, not a timed semaphore: SDL times that
  * one by the wall clock, and the handheld's clock can be set while it runs
  * (sysclock.c), which would leave the thread asleep for the hours it was off. */
 #include "od2.h"
 #include "impbank.h"
 #include "impulse.h"
+#include "fxparam.h"
+#include <dirent.h>
+#include <string.h>
+#include <sys/stat.h>
+#ifdef _WIN32
+#include <direct.h>
+#endif
 
 #define LOOK_MS   20
 #define IDLE_MS  200
 #define SWELL_MS 250
+#define PATH_LEN (1100 + FXP_NAME)
+
+/* a file as last seen; size -1: not there */
+typedef struct { long long size, sec; long nsec; } Seen;
+
+static struct {
+    SDL_mutex *lock;                     /* for key and path, and the file's state */
+    int key;                             /* the chosen file's sound key, 0: none */
+    char path[PATH_LEN];
+    /* the interface thread's own */
+    char dir[1100], name[FXP_NAME];
+    Seen seen;
+} g_own;
 
 static struct {
     SDL_Thread *thread;
@@ -36,6 +62,89 @@ static struct {
     Uint32 due[IMPBANK_PORTS];           /* no new swell for the slot before this */
 } g_bank;
 
+static Seen look(const char *path) {
+    struct stat st;
+    if (stat(path, &st)) return (Seen){ -1, 0, 0 };
+    Seen s = { (long long)st.st_size, (long long)st.st_mtime, 0 };
+#ifdef __linux__
+    s.nsec = st.st_mtim.tv_nsec;         /* replaced within the same second */
+#endif
+    return s;
+}
+
+static void chosen_path(char *path, const char *name) { snprintf(path, PATH_LEN, "%s/%s", g_own.dir, name); }
+
+static void own_lock(void) {
+    if (!g_own.lock) g_own.lock = SDL_CreateMutex();      /* first from the interface thread */
+    SDL_LockMutex(g_own.lock);
+}
+
+void impbank_file_sync(void) {
+    int key = fxparam_sound_key();
+    if (key < NIMPOBJ) key = 0;
+    if (key == g_own.key) return;        /* only this thread writes it */
+    char path[PATH_LEN] = "";
+    snprintf(g_own.name, sizeof g_own.name, "%s", key ? fxparam_file() : "");
+    if (key) chosen_path(path, g_own.name);
+    g_own.seen = look(path);
+    own_lock();
+    g_own.key = key;
+    memcpy(g_own.path, path, sizeof path);
+    /* the new file's state: under the lock, so that a late answer for the old
+     * one is not written over it */
+    fxparam_file_state(key && g_own.seen.size < 0);
+    SDL_UnlockMutex(g_own.lock);
+}
+
+static int by_name(const char *a, const char *b) {
+    int c = SDL_strcasecmp(a, b);
+    return c ? c : strcmp(a, b);
+}
+
+static int is_wav(const char *name) {
+    size_t n = strlen(name);
+    return n > 4 && n < FXP_NAME && name[0] != '.' && !SDL_strcasecmp(name + n - 4, ".wav");
+}
+
+int impbank_scan(const char *dir) {
+    static char names[FXP_FILES][FXP_NAME];
+    const char *list[FXP_FILES];
+    int n = 0;
+    snprintf(g_own.dir, sizeof g_own.dir, "%s", dir);
+#ifdef _WIN32
+    _mkdir(dir);
+#else
+    mkdir(dir, 0755);
+#endif
+    DIR *d = opendir(dir);               /* where nothing can be written: no files */
+    struct dirent *de;
+    while (d && (de = readdir(d))) {
+        char path[PATH_LEN];
+        struct stat st;
+        if (!is_wav(de->d_name)) continue;
+        chosen_path(path, de->d_name);
+        if (stat(path, &st) || !S_ISREG(st.st_mode)) continue;
+        int i = n;                       /* the first FXP_FILES by name, in order */
+        while (i && by_name(de->d_name, names[i - 1]) < 0) i--;
+        if (i == FXP_FILES) continue;
+        if (n < FXP_FILES) n++;
+        memmove(names[i + 1], names[i], (size_t)(n - 1 - i) * sizeof *names);
+        snprintf(names[i], FXP_NAME, "%s", de->d_name);
+    }
+    if (d) closedir(d);
+    for (int i = 0; i < n; i++) list[i] = names[i];
+    fxparam_files(list, n);
+    if (g_own.key && g_own.key == fxparam_sound_key()) {
+        char path[PATH_LEN];
+        chosen_path(path, g_own.name);
+        Seen now = look(path);
+        if (now.size != g_own.seen.size || now.sec != g_own.seen.sec || now.nsec != g_own.seen.nsec)
+            fxparam_file_touch();        /* changed, gone or back: a new key */
+    }
+    impbank_file_sync();
+    return n;
+}
+
 static int quitting(void) { return atomic_load_explicit(&g_bank.quit, memory_order_relaxed); }
 
 /* one slot, at `now` in ms; 1 if it wants something */
@@ -45,8 +154,26 @@ static int serve(int i, Uint32 now) {
     uint64_t want = atomic_load_explicit(&p->want, memory_order_relaxed);
     if (!want) return 0;
     if (imp_unpack(want).type == FX_SWELL && !SDL_TICKS_PASSED(now, g_bank.due[i])) return 1;
+    if (want == p->made) return 1;
+    ImpKey k = imp_unpack(want);
+    char path[PATH_LEN];
+    const char *file = NULL;
+    if (k.type == FX_OBJECT && k.arg >= NIMPOBJ) {
+        SDL_LockMutex(g_own.lock);
+        int current = k.arg == g_own.key;
+        if (current) memcpy(path, g_own.path, sizeof path);
+        SDL_UnlockMutex(g_own.lock);
+        if (!current) return 1;
+        file = path;
+    }
+    int state = -1;
     /* the want that was checked, not a newer one */
-    if (imp_make(p, want, g_bank.rate) && imp_unpack(want).type == FX_SWELL) g_bank.due[i] = now + SWELL_MS;
+    if (imp_make(p, want, g_bank.rate, file, &state) && k.type == FX_SWELL) g_bank.due[i] = now + SWELL_MS;
+    if (state >= 0) {
+        SDL_LockMutex(g_own.lock);
+        if (k.arg == g_own.key) fxparam_file_state(state);
+        SDL_UnlockMutex(g_own.lock);
+    }
     return 1;
 }
 
@@ -74,6 +201,8 @@ void impbank_start_ports(ImpPort **p, int n, int rate, int offline) {
     g_bank.rate = rate;
     g_bank.offline = offline;
     g_bank.frames = 0;
+    own_lock();                          /* made here, before there is a second thread */
+    SDL_UnlockMutex(g_own.lock);
     Uint32 now = offline ? 0 : SDL_GetTicks();
     for (int i = 0; i < g_bank.n; i++) { g_bank.port[i] = p[i]; g_bank.due[i] = now; }
     if (offline) return;

@@ -20,6 +20,23 @@ hasnt one " 0.00 BPM PLAY"
 cmp "$base/one.wav" "$base/two.wav" || { echo "FAIL impulse_render: two renders differ"; exit 1; }
 if cmp -s "$base/one.wav" "$base/dry.wav"; then echo "FAIL impulse_render: SWELL is not heard"; exit 1; fi
 
+# OBJECT playing a file of its own: the same bytes twice, and another sound than
+# SPRING (which also plays when the file is not there)
+mkdir -p "$base/data/impulses"
+ffmpeg -loglevel error -f lavfi -i "aevalsrc=(random(1)-0.5)*exp(-8*t):d=0.6:s=48000" -ac 2 "$base/data/impulses/room.wav"
+object() {   # object <name> <file name in the settings>
+  printf 'fx_au = 14\nfxp_object_file = %s\n' "$2" >"$base/data/settings.conf"
+  OD2_WAV="$base/$1.wav" app "$1" "0:browser=0,0:stickAy=0,0:A.play,2:stickAy=-1,6:stickAy=0" 8
+}
+object own1 room.wav
+object own2 room.wav
+object spring ''
+object gone nowhere.wav
+cmp "$base/own1.wav" "$base/own2.wav" || { echo "FAIL impulse_render: two renders with an own file differ"; exit 1; }
+if cmp -s "$base/own1.wav" "$base/spring.wav"; then echo "FAIL impulse_render: the own file is not heard"; exit 1; fi
+cmp "$base/gone.wav" "$base/spring.wav" || { echo "FAIL impulse_render: a missing file does not play as SPRING"; exit 1; }
+if cmp -s "$base/spring.wav" "$base/dry.wav"; then echo "FAIL impulse_render: OBJECT is not heard"; exit 1; fi
+
 # cbload: work, then rest, then the first call: its average covers the work (a
 # recent average would not). The second call covers rest alone.
 export OD2_LOAD_B="$base/music/beat.wav"

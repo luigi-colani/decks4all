@@ -62,7 +62,7 @@ void fx_test_race(FxSlot *s) {
     if (s->i_next && !s->i_cur) alone = 1;
     if (!race_armed || !s->i_cur || s->i_cur->key.type == s->type) return;
     race_armed = 0;
-    made += imp_serve(&s->imp, RATE);
+    made += imp_serve(&s->imp, RATE, NULL, NULL);
 }
 
 static void free_slot(FxSlot *s) {
@@ -97,7 +97,7 @@ static void render(Init init, Process process, Run r, const float *in, float *ou
             wait = serve_lag < 0 ? 1 + (int)(lag % 5) : serve_lag;
         }
         if (wait > 0) wait--;
-        else if (t >= serve_from && t < serve_until) made += imp_serve(&s.imp, RATE);
+        else if (t >= serve_from && t < serve_until) made += imp_serve(&s.imp, RATE, NULL, NULL);
         process(&s, type, a, out + 2 * i, n, bpm, i * bpm / 60.0 / RATE, RATE);
         if (process == fx_process) {                    /* c_state 1: catching */
             if (s.c_state == 1 && was != 1) catches++;
@@ -1348,7 +1348,7 @@ static void next_without_current(int mid_fade) {
     memcpy(out, in, sizeof(float) * 2 * (size_t)(blocks * BLOCK));
     for (int b = 0; b < blocks; b++) {
         if (mid_fade && b == 86) g_fxp[FX_OBJECT].p[0] = 2;
-        imp_serve(&s.imp, RATE);
+        imp_serve(&s.imp, RATE, NULL, NULL);
         if (b == leave) {
             if (mid_fade) {
                 CHECK(s.i_cur && s.i_next, "next without current: no cross-fade at block %d", b);

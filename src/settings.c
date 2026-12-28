@@ -13,6 +13,7 @@
 #include "record.h"
 #include "acache.h"
 #include "btout.h"
+#include "impbank.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,7 +28,7 @@ Settings g_set = { 0, 60, 600, 0, 1, 16, 1, 0, 6, 0, { { FX_HPF, FX_LPF }, { FX_
                    BACKDROP_PILLS, 0, 0, 4, 0, 1,                     /* FRUTIGER AERO background, client cue output */
                    .rec_start = REC_START_BUTTON, .rec_rate = 44100, .rec_base = "REC-", .ana_limit = 500 };
 const char *STEM_FADE_NAMES[NSTEMFADE] = { "QUICK (15 ms)", "1/4 BEAT", "1/2 BEAT", "1 BEAT", "2 BEATS" };
-static char g_path[1100];
+static char g_path[1100], g_impulses[1100];          /* the latter: the user's own WAV files */
 
 /* Every former submenu is represented by rows in one of these tabs.  The
  * synthetic IDs keep the old setting IDs and persistence keys untouched. */
@@ -268,6 +269,7 @@ void settings_change(int i, int dir) {
     if (i == SET_FXPAGE) {                 /* starts on the up effect of deck A (single deck: the assigned one) */
         int t = g_set.fx[layout_single_deck() ? assigned_deck_b() : 0][0];
         g_ui.fx_page = t ? t : FX_LPF;
+        impbank_scan(g_impulses);          /* files may have come, gone or changed */
         g_ui.sub = SUB_FX; g_ui.sub_sel = 0; g_ui.sub_scroll = 0; return;
     }
     if (i == SET_DEADZONE) { g_set.deadzone = clampi(stick_deadzone() + dir, 5, 30); return; }
@@ -329,6 +331,7 @@ void fx_page_row_value(int i, char *b, size_t n) { fxparam_row_value(g_ui.fx_pag
 void fx_page_row_change(int i, int dir) {
     if (!fxparam_row_is_reset(g_ui.fx_page, i)) fxparam_row_change(&g_ui.fx_page, i, dir);
     else if (dir > 0) fxparam_reset(g_ui.fx_page);       /* Reset this effect */
+    impbank_file_sync();                                 /* the Sound row, or its reset */
 }
 
 /* Settings > Stick lights (sticklight.h): keys and rows in SLS_* order */
@@ -353,6 +356,7 @@ void stick_row_change(int i, int dir) {
 
 void settings_load(const char *data_dir) {
     snprintf(g_path, sizeof g_path, "%s/settings.conf", data_dir);
+    snprintf(g_impulses, sizeof g_impulses, "%s/impulses", data_dir);
     fxparam_defaults();
     g_set.bcols = BC_DEFAULT;
     g_set.acache_pre_s = 5; g_set.acache_window_s = 5 * 60;  g_set.acache_lowres = ACACHE_LOWRES_DISC; g_set.acache_lowres_bg = 1;
@@ -368,6 +372,7 @@ void settings_load(const char *data_dir) {
         while (fgets(line, sizeof line, f)) {
             char k[64]; int v;
             line[strcspn(line, "\r\n")] = 0;
+            if (!strncmp(line, "fxp_object_file = ", 18)) { fxparam_choose(line + 18); continue; }
             if (!strncmp(line,"deck_a_dev = ",13)) { snprintf(g_set.deck_dev[0],256,"%s",line+13); continue; }
             if (!strncmp(line,"deck_b_dev = ",13)) { snprintf(g_set.deck_dev[1],256,"%s",line+13); continue; }
             if (!strncmp(line,"quad_dev = ",11)) { snprintf(g_set.quad_dev,256,"%s",line+11); continue; }
@@ -475,6 +480,7 @@ void settings_load(const char *data_dir) {
     configure_host_layout();
     if (g_set.single && !(g_set.single==3 && g_set.wifi_topology==1)) g_set.dual=0;
     apply(-1);
+    impbank_scan(g_impulses);
 }
 
 void settings_save(void) {

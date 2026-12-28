@@ -3476,7 +3476,9 @@ static void draw_rows_page(const char *title, int n, const char *(*name)(int), v
         text(F_SEMI, 20, 22, ty, sel ? TEXT : DIM, name(i));
         value(i, b, sizeof b);
         float vx = SCREEN_W - 50, w = text_w(F_BOLD, 17, b);
-        text(F_BOLD, 17, vx - w, ty + 2, sel ? DECKC[0] : TEXT, b);
+        float mw = vx - 22 - text_w(F_SEMI, 20, name(i)) - 30;   /* room for "<" behind the label */
+        if (w > mw) w = mw;                                      /* a long file name: cut */
+        text_fit(F_BOLD, 17, (int)(vx - w), ty + 2, mw, sel ? DECKC[0] : TEXT, b);
         if (sel) { text(F_BOLD, 20, vx - w - 22, ty, DIM, "<"); text(F_BOLD, 20, vx + 14, ty, DIM, ">"); }
         if (!strcmp(title, "LAYOUT") && (i == 9 || i == 10)) {
             /* Keep the theme preview swatches with the controls in Layout,

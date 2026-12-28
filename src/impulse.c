@@ -11,6 +11,7 @@
  * PLATE   200 decaying sines, spread unevenly up to 9 kHz
  * PIPE    the harmonics of 110 Hz, the odd ones stronger: a hollow tone
  * CAN     short, broad resonances from 400 Hz to 3 kHz
+ * a file  its first second, the rate converted by windowed sinc
  *
  * Loudness (level): from the spectrum of the finished impulse, pink noise comes
  * out as loud as it went in, unless that lifted a single tone by more than
@@ -18,10 +19,14 @@
 #include "impulse.h"
 #include "convolve.h"
 #include "fxparam.h"
+#include "../third_party/dr_wav.h"       /* implementation in third.c */
+#include <errno.h>
 #include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #define PI    3.14159265358979323846
 #define LIMIT 3.981                       /* 12 dB */
@@ -324,6 +329,97 @@ int imp_object(Impulse *m, int rate, int object) {
     return finish(m, rate);
 }
 
+/* ---- the user's own files ------------------------------------------------------ */
+#define SEARCH 10                         /* s: a sound that starts later is not looked for */
+#define CHUNK 1024                        /* frames read at a time */
+#define ZEROS 16                          /* of the sinc, to each side */
+#define STEPS 512                         /* of its table, from one zero to the next */
+
+/* Reads up to 1 s behind the leading silence (below -60 dB of the peak of what
+ * has been read), and one frame more, which tells whether the file goes on.
+ * x: room for (SEARCH + 1) * sr + CHUNK + 1 stereo frames. The number of
+ * frames used, from *start on; 0: nothing but silence. */
+static int read_start(drwav *w, int sr, float *x, float *tmp, int *start, int *goes_on) {
+    int ch = w->channels, have = 0, s = 0;
+    float peak = 0;
+    while (have < (SEARCH + 1) * sr + 1 && have < s + sr + 1) {
+        int got = (int)drwav_read_pcm_frames_f32(w, CHUNK, tmp);
+        if (got <= 0) break;
+        for (int i = 0; i < got && have < (SEARCH + 1) * sr + CHUNK; i++, have++)
+            for (int c = 0; c < 2; c++) {
+                float v = tmp[(size_t)i * ch + (c < ch ? c : 0)];
+                if (!isfinite(v)) v = 0;             /* a damaged float file */
+                x[2 * have + c] = v;
+                peak = fmaxf(peak, fabsf(v));
+            }
+        /* the peak only rises, so what was silence stays silence */
+        while (s < have && s < SEARCH * sr && !(fmaxf(fabsf(x[2 * s]), fabsf(x[2 * s + 1])) > peak * .001f)) s++;
+        if (s >= SEARCH * sr) return 0;
+    }
+    if (s >= have) return 0;
+    *start = s;
+    *goes_on = have - s > sr;
+    return *goes_on ? sr : have - s;
+}
+
+/* one channel from `from` samples a second to `to`, by a sinc under a Blackman
+ * window (table: ZEROS * STEPS + 1 values from the middle out) that also keeps
+ * out what the lower rate cannot hold */
+static void convert(const float *in, int n, int from, float *out, int m, int to, const float *table) {
+    double step = (double)from / to, fc = to < from ? (double)to / from : 1, half = ZEROS / fc;
+    for (int i = 0; i < m; i++) {
+        double t = i * step, sum = 0;
+        int a = (int)ceil(t - half), b = (int)floor(t + half);
+        for (int j = a < 0 ? 0 : a; j <= b && j < n; j++) {
+            double u = fabs(t - j) * fc * STEPS;
+            int k = (int)u;
+            if (k >= ZEROS * STEPS) continue;
+            sum += in[2 * j] * (table[k] + (u - k) * (table[k + 1] - table[k]));
+        }
+        out[i] = (float)(sum * fc);
+    }
+}
+
+int imp_wav(Impulse *m, int rate, const char *path) {
+    struct stat st;
+    if (stat(path, &st)) return errno == ENOENT || errno == ENOTDIR ? 0 : -1;
+    drwav w;
+    if (!S_ISREG(st.st_mode) || !drwav_init_file(&w, path, NULL)) return -1;   /* a pipe would block */
+    int sr = (int)w.sampleRate, ch = w.channels, start = 0, goes_on = 0, n = 0, made = 0;
+    float *x = NULL, *tmp = NULL, *table = NULL;
+    if (sr >= 1000 && sr <= 384000 && ch >= 1 && ch <= 256) {
+        x = malloc(2 * ((size_t)(SEARCH + 1) * sr + CHUNK + 1) * sizeof *x);
+        tmp = malloc((size_t)CHUNK * ch * sizeof *tmp);
+        if (x && tmp) n = read_start(&w, sr, x, tmp, &start, &goes_on);
+    }
+    drwav_uninit(&w);
+    int frames = n ? (int)((double)n * rate / sr + .5) : 0;
+    if (frames > rate) frames = rate;
+    if (frames && make(m, frames)) {
+        const float *from = x + 2 * (size_t)start;
+        if (sr == rate) {
+            for (int i = 0; i < frames; i++) { m->l[i] = from[2 * i]; m->r[i] = from[2 * i + 1]; }
+            made = 1;
+        }
+        else if ((table = malloc((ZEROS * STEPS + 1) * sizeof *table)) != NULL) {
+            for (int i = 0; i <= ZEROS * STEPS; i++) {
+                double u = PI * i / STEPS, v = (double)i / (ZEROS * STEPS);
+                table[i] = (float)((i ? sin(u) / u : 1) * (.42 + .5 * cos(PI * v) + .08 * cos(2 * PI * v)));
+            }
+            convert(from, n, sr, m->l, frames, rate, table);
+            convert(from + 1, n, sr, m->r, frames, rate, table);
+            made = 1;
+        }
+        if (!made) imp_free(m);
+        else {
+            if (goes_on) fade_out(m, rate / 20);          /* a cut end */
+            made = finish(m, rate);
+        }
+    }
+    free(x); free(tmp); free(table);
+    return made ? 1 : -1;
+}
+
 /* ---- serving a slot ------------------------------------------------------------ */
 static atomic_int g_live;
 
@@ -336,11 +432,17 @@ void imp_item_free(ImpItem *it) {
     atomic_fetch_sub(&g_live, 1);
 }
 
-static ImpItem *item(ImpKey key, int rate) {
+static ImpItem *item(ImpKey key, int rate, const char *file, int *state) {
     Impulse m;
-    int ok = key.type == FX_SWELL ? imp_swell(&m, rate, key.frames)
-           : key.type == FX_BURST ? imp_burst(&m, rate, (float)key.frames / rate)
-           : key.type == FX_OBJECT && imp_object(&m, rate, key.arg);
+    int ok = 0;
+    if (key.type == FX_SWELL) ok = imp_swell(&m, rate, key.frames);
+    else if (key.type == FX_BURST) ok = imp_burst(&m, rate, (float)key.frames / rate);
+    else if (key.type == FX_OBJECT && key.arg < NIMPOBJ) ok = imp_object(&m, rate, key.arg);
+    else if (key.type == FX_OBJECT) {
+        int r = file ? imp_wav(&m, rate, file) : 0;
+        if (state) *state = r > 0 ? 0 : r ? 2 : 1;
+        ok = r > 0 || imp_object(&m, rate, IMP_SPRING);
+    }
     if (!ok) return NULL;
     ImpItem *it = malloc(sizeof *it);
     if (it) {
@@ -358,10 +460,10 @@ void imp_drop(ImpPort *p) {
     imp_item_free(atomic_exchange_explicit(&p->done, NULL, memory_order_acquire));
 }
 
-int imp_make(ImpPort *p, uint64_t want, int rate) {
+int imp_make(ImpPort *p, uint64_t want, int rate, const char *file, int *state) {
     if (!want || want == p->made) return 0;
     p->made = want;                       /* also on failure: no retry in a loop */
-    ImpItem *it = item(imp_unpack(want), rate);
+    ImpItem *it = item(imp_unpack(want), rate, file, state);
     if (!it) return 0;
     /* release: the audio thread sees the finished item. An older one it has not
      * taken comes back to us here (acquire), and is ours to free. */
@@ -369,8 +471,8 @@ int imp_make(ImpPort *p, uint64_t want, int rate) {
     return 1;
 }
 
-int imp_serve(ImpPort *p, int rate) {
+int imp_serve(ImpPort *p, int rate, const char *file, int *state) {
     imp_drop(p);
     /* relaxed: the number is all there is to it, it publishes no memory */
-    return imp_make(p, atomic_load_explicit(&p->want, memory_order_relaxed), rate);
+    return imp_make(p, atomic_load_explicit(&p->want, memory_order_relaxed), rate, file, state);
 }

@@ -501,7 +501,7 @@ static void imp_want(FxSlot *s, int type, double bpm, int rate) {
     uint64_t w = 0;
     if (is_impulse(type)) {
         ImpKey k = { type, 0, 0 };
-        if (type == FX_OBJECT) k.arg = (int)fxparam_num(FX_OBJECT, 0);
+        if (type == FX_OBJECT) k.arg = fxparam_sound_key();
         else if (type == FX_BURST) k.frames = (int)(fxparam_num(FX_BURST, 0) * rate + .5f);
         else {
             k.frames = imp_swell_frames(bpm, fxparam_num(FX_SWELL, 0), rate);

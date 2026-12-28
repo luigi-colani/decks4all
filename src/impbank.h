@@ -1,6 +1,7 @@
 /* decks4all -- Copyright (C) 2026 Kim Schultz (@kimschultz.jpg, kimschultz.com.br)
  * SPDX-License-Identifier: GPL-3.0-or-later -- see LICENSE */
-/* The thread that makes the impulses the effect slots ask for (impport.h). */
+/* The thread that makes the impulses the effect slots ask for (impport.h), and
+ * the folder of the user's own WAV files among them. */
 #ifndef IMPBANK_H
 #define IMPBANK_H
 #include "impport.h"
@@ -18,5 +19,12 @@ void impbank_render(int frames);
 /* Joins the thread and frees what still waits in `ready` and `done`. What a
  * slot holds itself is the slot's (fx_drop_impulses). Fine without a start. */
 void impbank_stop(void);
+
+/* The interface thread's side of the own files (fxparam.h). The scan makes the
+ * folder if it is missing, lists its WAV files for the Sound row and looks
+ * whether the chosen file is still the same one; it returns how many it listed.
+ * The sync hands the choice to the maker: after every change of it. */
+int  impbank_scan(const char *dir);
+void impbank_file_sync(void);
 
 #endif

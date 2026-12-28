@@ -19,6 +19,7 @@
 #include "od2.h"
 #include "sysclock.h"
 #include "record.h"
+#include "impbank.h"
 #ifdef OD2_DRAWCOUNT
 #include "../test/drawcount.h"
 DrawCount g_drawcount;                          /* make drawcount: see test/drawcount.h */
@@ -2383,6 +2384,12 @@ static void run_cmd(const char *c) {
         g_eng.deck[1].volume, g_eng.deck[1].eq[0], g_eng.deck[1].eq[1], g_eng.deck[1].eq[2], g_ui.mixer_open);
     else if (IS("midifxA")) g_midi_fx[0] = (float)v;
     else if (IS("rawdz")) od2_log("rawdz: %.2f -> %.2f (dead zone %d %%)", v, dead_zone((float)v), stick_deadzone());
+    else if (IS("fxp_object_file")) { fxparam_choose(eq ? eq + 1 : ""); impbank_file_sync(); }
+    else if (IS("fxsound")) {                         /* OBJECT's Sound row, its key and the line under the page */
+        char v[FXP_NAME]; fxparam_row_value(FX_OBJECT, 3, v, sizeof v);
+        const char *h = fxparam_help(FX_OBJECT);
+        od2_log("fxsound: %s | key %d | help %s", v, fxparam_sound_key(), h ? h : "");
+    }
     else if (!strncmp(c, "fxp_", 4) && eq) {          /* fxp_<effect>_<what>=N, as in settings.conf */
         char k[64]; snprintf(k, sizeof k, "%.*s", (int)(eq - c), c); fxparam_load(k, (int)v);
     }
