@@ -165,7 +165,7 @@ void settings_value(int i, char *b, size_t n) {
     if (i == PAGE_MAPPING) { snprintf(b, n, "EDIT ACTIONS"); return; }
     if (i == PAGE_CREDITS) { snprintf(b, n, "Kim Schultz"); return; }
     if (i == SET_SYSTIME) { sysclock_now(b, n); return; }
-    if (i == SET_FXPAGE) { snprintf(b, n, "OPEN"); return; }
+    if (i == SET_FXPAGE) { snprintf(b, n, "EDIT"); return; }
     if (i == SET_DEADZONE) { snprintf(b, n, "%d %%", stick_deadzone()); return; }
     if (i == SET_ANA_LIMIT) { if (g_set.ana_limit) snprintf(b, n, "%d", g_set.ana_limit); else snprintf(b, n, "OFF"); return; }
     if (page_id(i, &p, &r)) {
@@ -214,7 +214,7 @@ void settings_value(int i, char *b, size_t n) {
         break;
     }
     case SET_MAPPING: case SET_AUDIO: case SET_CREDITS: case SET_GAIN: case SET_STEMS: case SET_DVS: case SET_LINK: case SET_LAYOUT: snprintf(b, n, "DIRECT SETTINGS"); break;
-    case SET_ACACHE: case SET_STICKLIGHT: snprintf(b, n, "OPEN"); break;
+    case SET_ACACHE: case SET_STICKLIGHT: snprintf(b, n, "EDIT"); break;
     default: b[0] = 0;
     }
 }

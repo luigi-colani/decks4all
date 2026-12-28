@@ -541,7 +541,7 @@ softly). All other effects combine freely, and the decks do not affect each
 other. The reason is the load on the handheld.
 
 #### Effect settings (Settings > CONTROLS)
-**Effect settings** (its value shows OPEN) opens a page for one effect at a time. The first row
+**Effect settings** (its value shows EDIT) opens a page for one effect at a time. The first row
 chooses the effect (it never goes to OFF); the rows below belong to it. Last
 is **Reset this effect** (press A). Changes are heard at once, so a held or
 locked effect can be adjusted by ear (a held stick keeps sounding on this
