@@ -13,7 +13,7 @@ static int near(float a, float b) { return fabsf(a - b) < 1e-5f; }
 
 static void value(int type, int row, char *b, size_t n) { fxparam_row_value(type, row, b, n); }
 
-/* the Sound row of OBJECT: the four built-in sounds and the user's own files */
+/* the Sound row of IMP-RESPONSE: the four built-in sounds and the user's own files */
 static void own_files(void) {
     char b[300], want[96];
     int t = FX_OBJECT;
@@ -261,7 +261,7 @@ int main(void) {
     assert(near(fxparam_num(FX_CRUSH, 0), 0.f) && near(fxparam_num(FX_REVERB, 1), .32f));
     assert(near(fxparam_num(FX_ROLL, 1), 0.f));   /* ROLL has one row: no second number */
 
-    /* SWELL, BURST and OBJECT: names, rows, defaults, every choice and its number */
+    /* SWELL, BURST and IMP-RESPONSE: names, rows, defaults, every choice and its number */
     static const struct {
         int type;
         const char *name, *key, *row, *text[4];
@@ -270,7 +270,7 @@ int main(void) {
     } IMP[] = {
         { FX_SWELL,  "SWELL",  "swell",  "Length", { "1/2 BEAT", "1 BEAT", "2 BEATS" },           3, 1, 1, { .5f, 1, 2 } },
         { FX_BURST,  "BURST",  "burst",  "Length", { "0.15 s", "0.25 s", "0.4 s" },               3, 1, 2, { .15f, .25f, .4f } },
-        { FX_OBJECT, "OBJECT", "object", "Sound",  { "SPRING", "METAL PLATE", "PIPE", "TIN CAN" }, 4, 0, 0, { 0, 1, 2, 3 } },
+        { FX_OBJECT, "IMP-RESPONSE", "object", "Sound",  { "SPRING", "METAL PLATE", "PIPE", "TIN CAN" }, 4, 0, 0, { 0, 1, 2, 3 } },
     };
     static const char *const TRK[] = { "0 %", "50 %", "100 %" };
     for (int k = 0; k < 3; k++) {

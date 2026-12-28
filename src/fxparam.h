@@ -36,7 +36,7 @@ int   fxparam_load(const char *key, int v);          /* 1: the key was an effect
 void  fxparam_save(FILE *f);
 
 
-/* OBJECT's "Sound" row: after the built-in sounds come the user's own WAV
+/* IMP-RESPONSE's "Sound" row: after the built-in sounds come the user's own WAV
  * files. impbank.c lists them and reads the chosen one; the choice is saved by
  * name. All of this is the interface thread's, but for the sound key. */
 #define FXP_FILES     32                             /* listed at most */
@@ -47,7 +47,7 @@ const char *fxparam_file(void);                      /* the chosen file's name, 
 void  fxparam_choose(const char *name);              /* "" or no file name: a built-in sound */
 void  fxparam_file_touch(void);                      /* the chosen file is another one now */
 /* 0 to 3 a built-in sound, 4 and up a file: a new number for every choice and
- * every touch. It is the `arg` of an OBJECT key; also the audio thread calls it. */
+ * every touch. It is the `arg` of an IMP-RESPONSE key; also the audio thread calls it. */
 int   fxparam_sound_key(void);
 void  fxparam_file_state(int state);                 /* 0 fine, 1 not found, 2 cannot be read */
 

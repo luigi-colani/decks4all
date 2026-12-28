@@ -415,7 +415,7 @@ Push a deck's stick first, then press SELECT:
   the stick still plays the up FX, and the other way round -- you can lock
   both. To unlock one, push the stick that way again and press SELECT. A push
   that gives no effect does not lock. A locked effect follows changes of its
-  stick curve and maximum strength. Of SWELL, BURST and OBJECT only one sounds
+  stick curve and maximum strength. Of SWELL, BURST and IMP-RESPONSE only one sounds
   per deck, locked or not (see Stick FX).
 - **Backspin** -- stick at least 75 % left or right + SELECT: the deck spins
   backwards like a flicked record, slows down and stops (about 1.4 s); press
@@ -517,21 +517,21 @@ Your 1.1 skin carries over: SKY GLASS is now FRUTIGER AERO · SKY and DESKTOP
   when none is known).
 - **BURST** a dense burst of reverb after each hit, cut off hard; on drums, the
   gated reverb of the eighties.
-- **OBJECT** the track played through a thing: a spring, a metal plate, a pipe,
+- **IMP-RESPONSE** the track played through a thing: a spring, a metal plate, a pipe,
   a tin can, or a WAV file of your own.
 - **OFF** that direction does nothing.
 
-For SWELL, BURST and OBJECT the first half of the push brings the effect in,
+For SWELL, BURST and IMP-RESPONSE the first half of the push brings the effect in,
 and the second half fades the track down to **Track underneath** (at 100 % it
 does not fade). Letting go brings the track back, and what is inside the effect
 rings out, for about a second at most. The sound of each is made in the
 background: after a change of Length or Sound the old one plays until the new
 one is ready, a moment later. Just after the effect is first chosen, the track
 may pass unchanged for that moment. On linked devices, when the other device
-pushes SWELL, BURST or OBJECT and this deck's own choice for that direction is a
+pushes SWELL, BURST or IMP-RESPONSE and this deck's own choice for that direction is a
 different effect, the sound is made at each push, so it comes in a moment late.
 
-**One of the three per deck:** SWELL, BURST and OBJECT sound one at a time on
+**One of the three per deck:** SWELL, BURST and IMP-RESPONSE sound one at a time on
 each deck. The newest push wins; the other fades out in 30 ms, also when it is
 only ringing out. A locked one stays locked and comes back when the newest is
 released (after about a third of a second, because a released stick fades out
@@ -543,12 +543,12 @@ other. The reason is the load on the handheld.
 chooses the effect (it never goes to OFF); the rows below belong to it. Last
 is **Reset this effect** (press A). Changes are heard at once, so a held or
 locked effect can be adjusted by ear (a held stick keeps sounding on this
-page). LOW-PASS, HIGH-PASS, ECHO, ROLL, GATE, FREEZE, SWELL, BURST and OBJECT
+page). LOW-PASS, HIGH-PASS, ECHO, ROLL, GATE, FREEZE, SWELL, BURST and IMP-RESPONSE
 have a line under the rows that explains them: with a maximum of 85 % or less
 a filter never mutes the deck, and ECHO, ROLL and GATE pick the beat division from the strength
 (1/2, then 1/4 from 35 %, 1/8 from 60 %, 1/16 from 85 %), ROLL and GATE only
 while their Beat length is FROM THE STICK. With a maximum of 50 % SWELL, BURST
-and OBJECT never fade the track.
+and IMP-RESPONSE never fade the track.
 
 Rows on every effect:
 
@@ -593,9 +593,9 @@ Rows of each effect:
 | SWELL | Track underneath | 0 %, 50 %, 100 % | 50 % |
 | BURST | Length | 0.15 s, 0.25 s, 0.4 s | 0.25 s |
 | BURST | Track underneath | 0 %, 50 %, 100 % | 100 % |
-| OBJECT | Sound | SPRING, METAL PLATE, PIPE, TIN CAN, then your own files | SPRING |
-| OBJECT | Sound folder | any folder (press A) | **impulses** in the app's data folder |
-| OBJECT | Track underneath | 0 %, 50 %, 100 % | 0 % |
+| IMP-RESPONSE | Sound | SPRING, METAL PLATE, PIPE, TIN CAN, then your own files | SPRING |
+| IMP-RESPONSE | Sound folder | any folder (press A) | **impulses** in the app's data folder |
+| IMP-RESPONSE | Track underneath | 0 %, 50 %, 100 % | 0 % |
 
 A SWELL is at most 1 s long: a longer Length is halved until it fits, so it
 still ends on a beat division (at 100 BPM, 2 BEATS would be 1.2 s and becomes
@@ -608,7 +608,7 @@ times the set value), so the repeats blur into each other. Short times turn the
 drone into a buzzing tone, long ones let you hear the caught sound come back.
 Changed while FREEZE sounds, it catches the track anew with the new time.
 
-#### Your own sounds for OBJECT
+#### Your own sounds for IMP-RESPONSE
 Put WAV files into the folder **impulses** in the app's data folder, next to
 `settings.conf` (on the handheld `data/impulses`). The app makes the folder if
 it is missing, and reads it at start and each time Effect settings is opened.
@@ -645,7 +645,7 @@ of 1, 14 % by default, for both sticks. Until it is changed, `OD2_DEADZONE` in
 
 With two linked devices, the curve and the maximum come from the controller
 that is pushed; the sound settings, and your own files, come from the device
-that plays. A version without WASH-OUT, FREEZE, SWELL, BURST or OBJECT ignores
+that plays. A version without WASH-OUT, FREEZE, SWELL, BURST or IMP-RESPONSE ignores
 those choices.
 
 ### Crossfader curves

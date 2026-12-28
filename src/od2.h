@@ -397,7 +397,7 @@ typedef struct FxSlot {
     float  c_rep;                 /* FREEZE: the Repeat time c_len is set to, seconds */
     int    c_wait;                /* FREEZE: released, the amount not yet below 0.04 */
     float  since;                 /* seconds since the stick let go */
-    /* SWELL, BURST and OBJECT */
+    /* SWELL, BURST and IMP-RESPONSE */
     ImpPort imp;                  /* to and from the thread that makes impulses */
     ImpItem *i_cur, *i_next;      /* playing; cross-fading to */
     Conv  *conv;
@@ -1104,7 +1104,7 @@ typedef struct {
     int ana_limit;                /* Settings > LIBRARY: more tracks than this are analysed only while the card has room; 0 off */
     char rec_dir[1024];           /* "" = RECORDINGS in the music folder */
     char rec_base[48];
-    char imp_dir[1024];           /* OBJECT's own WAV files; "" = impulses in the data folder */
+    char imp_dir[1024];           /* IMP-RESPONSE's own WAV files; "" = impulses in the data folder */
     int deadzone;                 /* stick dead zone in %, 0 = never changed (stick_deadzone()) */
 } Settings;
 enum { BC_ARTIST = 1, BC_BPM = 2, BC_KEY = 4, BC_TIME = 8, BC_ALBUM = 16, BC_GENRE = 32, BC_LUFS = 64, BC_TAGS = 128, BC_FILE = 256 };
@@ -1121,7 +1121,7 @@ void        fx_page_row_change(int i, int dir);
 int         fx_page_rows(void);
 int         fx_page_row_repeats(int i);
 int         fx_page_row_is_reset(int i);
-void        impulse_dir(char *b, size_t n, int standard);  /* OBJECT's own WAV files: the folder in use, or the standard one */
+void        impulse_dir(char *b, size_t n, int standard);  /* IMP-RESPONSE's own WAV files: the folder in use, or the standard one */
 int         impulse_dir_set(const char *path);             /* returns the WAV files listed, -1: no such folder */
 int  settings_rec_row(int setting);                       /* 0..NRECROWS-1, -1: another setting */
 const char *rec_row_name(int i);
@@ -1135,7 +1135,7 @@ void rec_status_line(char *b, size_t n);
 void rec_file_example(const char *base, char *b, size_t n);
 void rec_name_keyboard(void);                             /* main.c: opens the keyboard dialog */
 void rec_folder_keyboard(void);
-/* the folder chooser: for the recordings, or for OBJECT's own WAV files (then
+/* the folder chooser: for the recordings, or for IMP-RESPONSE's own WAV files (then
  * it goes back to the Effect settings page, and a read-only folder will do) */
 enum { RDF_REC, RDF_IMPULSES };
 enum { RD_USE, RD_NEW, RD_UP, RD_PLACE, RD_DIR };

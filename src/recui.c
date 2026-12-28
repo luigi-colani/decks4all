@@ -1,7 +1,7 @@
 /* decks4all -- Copyright (C) 2026 Kim Schultz (@kimschultz.jpg, kimschultz.com.br)
  * SPDX-License-Identifier: GPL-3.0-or-later -- see LICENSE */
 /* The recorder's side that the user sees: Settings > AUDIO OUTPUTS rows, the
- * folder chooser (also for OBJECT's own WAV files), the double click, messages. record.c does the recording. */
+ * folder chooser (also for IMP-RESPONSE's own WAV files), the double click, messages. record.c does the recording. */
 #define _GNU_SOURCE
 #include "od2.h"
 #include "plat.h"

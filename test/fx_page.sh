@@ -108,7 +108,7 @@ saved deadzone 15; saved fxp_hpf_curve 1
 run single-b 'single_deck = 2\nwifi_role = 1\nfx_bu = 7\n' s3 A DOWN RIGHT B
 saved fxp_crush_curve 1; saved fxp_hpf_curve 0
 
-# OBJECT's own files: its Sound row is the fourth, after TIN CAN come the files
+# IMP-RESPONSE's own files: its Sound row is the fourth, after TIN CAN come the files
 # by name, without .wav. fxsound: the row, the key and the line under the page.
 wavfile() {   # wavfile <path> <seconds> <Hz>
   ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=$3:duration=$2" -ac 1 -ar 44100 "$1"
@@ -185,7 +185,7 @@ is "row, deleted" "$(row 4)" bell
 is "help, broken" "$(helpline 5)" "bell.wav cannot be read: SPRING plays."
 saved fxp_object_file bell.wav
 
-# a broken file that no deck would play (OBJECT is on none): still reported
+# a broken file that no deck would play (IMP-RESPONSE is on none): still reported
 name=unasked; own $name; conf="$base/$name/settings.conf"; printf 'fx_au = 2\nfxp_object_file = broken.wav\n' >"$conf"
 : >"$base/$name/impulses/broken.wav"
 keys s5 A '~10' =fxsound B

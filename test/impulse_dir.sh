@@ -1,5 +1,5 @@
 #!/bin/sh
-# Settings > Effect settings > OBJECT > Sound folder: the folder with the
+# Settings > Effect settings > IMP-RESPONSE > Sound folder: the folder with the
 # user's own WAV files, chosen with the recording's folder chooser.
 . test/rec_lib.sh
 S="$base/data/settings.conf"; def="$base/data/impulses"
@@ -13,7 +13,7 @@ start() { printf '%b' "fx_au = 14\n$1" >"$S"; }
 line() { grep '] fxsound:' "$base/$1.log" | sed -n "$2p"; }
 want() { case "$(line "$1" "$2")" in *"$3"*) ;; *) echo "FAIL $1: fxsound line $2: want '$3', got '$(line "$1" "$2")'"; exit 1;; esac; }
 key() { line "$1" "$2" | sed 's/.*| key \([0-9]*\) |.*/\1/'; }
-# the page of OBJECT, the cursor on Sound folder (row 4, under Sound)
+# the page of IMP-RESPONSE, the cursor on Sound folder (row 4, under Sound)
 page="0:settings=1,0:settab=6,0:setsel=5,0.1:press=A,0.1:press=DOWN,0.1:press=DOWN,0.1:press=DOWN,0.1:press=DOWN"
 
 # choose a stick's folder: saved, listed at once, back on the page on the same row

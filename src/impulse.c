@@ -1,6 +1,6 @@
 /* decks4all -- Copyright (C) 2026 Kim Schultz (@kimschultz.jpg, kimschultz.com.br)
  * SPDX-License-Identifier: GPL-3.0-or-later -- see LICENSE */
-/* The impulses of SWELL, BURST and OBJECT, made from noise, decaying sines and
+/* The impulses of SWELL, BURST and IMP-RESPONSE, made from noise, decaying sines and
  * all-pass chains. The random numbers start from a fixed seed, so a sound is
  * the same every time.
  *
@@ -228,7 +228,7 @@ int imp_burst(Impulse *m, int rate, float secs) {
     return finish(m, rate);
 }
 
-/* ---- OBJECT ------------------------------------------------------------------ */
+/* ---- IMP-RESPONSE ------------------------------------------------------------------ */
 /* a decaying sine added to both ears, each with its own level and phase */
 static void mode(Impulse *m, int rate, double hz, double t60, double al, double pl, double ar, double pr) {
     double w = 2 * PI * hz / rate, d = pow(10, -3 / (t60 * rate));

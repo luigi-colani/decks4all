@@ -228,7 +228,7 @@ static int step(const int *v, int nv, int cur, int dir) {
     return v[k];
 }
 
-/* The folder with OBJECT's own WAV files. Only the standard one is made when it
+/* The folder with IMP-RESPONSE's own WAV files. Only the standard one is made when it
  * is missing: another one may be on a stick that is not in. */
 void impulse_dir(char *b, size_t n, int standard) { snprintf(b, n, "%s", standard || !g_set.imp_dir[0] ? g_impulses : g_set.imp_dir); }
 static int impulse_dir_scan(void) {
@@ -341,7 +341,7 @@ void settings_change(int i, int dir) {
 }
 
 /* Settings > Effect settings (fxparam.h): the rows of the effect on the page.
- * OBJECT has one more, under Sound: the folder with the user's own files. It is
+ * IMP-RESPONSE has one more, under Sound: the folder with the user's own files. It is
  * no effect parameter, and Reset this effect leaves it alone. */
 #define FOLDER_ROW 4
 static int is_folder(int i) { return g_ui.fx_page == FX_OBJECT && i == FOLDER_ROW; }
@@ -566,7 +566,7 @@ void settings_save(void) {
     fprintf(f, "# Sticks: deadzone in %% (0 = OD2_DEADZONE, else 14); fxp_<effect>_curve 0 linear 1 soft 2 hard 3 switch, _max %% of full, _1 _2 _3 the effect's own rows, fxp_object_file a file name\n"
                "deadzone = %d\n", g_set.deadzone);
     fxparam_save(f);
-    fprintf(f, "# fxp_object_dir: the folder with OBJECT's own WAV files, empty = impulses next to this file\nfxp_object_dir = %s\n", g_set.imp_dir);
+    fprintf(f, "# fxp_object_dir: the folder with IMP-RESPONSE's own WAV files, empty = impulses next to this file\nfxp_object_dir = %s\n", g_set.imp_dir);
     fclose(f);
     od2_log("settings: saved");
 }

@@ -21,8 +21,8 @@
  * while reading or calculating and the audio thread never takes. A slot that
  * asks for another file's key is passed over: it asks again, or for the new
  * one a moment later. A newly chosen file is also looked at when no slot asks
- * for it (OBJECT on no deck), so that the page can say it cannot be played: one
- * look after the choice, by when a slot with OBJECT has asked, and what is made
+ * for it (IMP-RESPONSE on no deck), so that the page can say it cannot be played: one
+ * look after the choice, by when a slot with IMP-RESPONSE has asked, and what is made
  * for that slot is the look.
  *
  * The waits are SDL_Delay in short steps, not a timed semaphore: SDL times that
@@ -233,7 +233,7 @@ void impbank_start_ports(ImpPort **p, int n, int rate, int offline) {
     if (offline) return;
     atomic_store(&g_bank.quit, 0);
     g_bank.thread = SDL_CreateThread(bank_main, "od2-impulses", NULL);
-    /* without it SWELL, BURST and OBJECT leave the track as it is */
+    /* without it SWELL, BURST and IMP-RESPONSE leave the track as it is */
     if (!g_bank.thread) od2_log("impulses: no thread: %s", SDL_GetError());
 }
 

@@ -40,7 +40,7 @@ working. Please use it for new internal names too.
 | `src/fx.c` | the stick FX (filters, echo, roll, reverb, gate, crush, flanger, noise, wash-out, freeze, and the playing of swell, burst and object) |
 | `src/fxparam.c`, `src/fxparam.h` | stick effect settings: the rows, choices and defaults of Settings > CONTROLS > Effect settings, stick curves, maximum strength, saving (no SDL, so the unit test builds without it) |
 | `src/convolve.c`, `src/convolve.h` | partitioned convolution of a mono input with a stereo impulse, NEON on ARM; parts of 512 frames (the output delay), 2048 after the first 4096 (no SDL, no threads) |
-| `src/impulse.c`, `src/impulse.h` | the impulses of SWELL, BURST and OBJECT: calculated, or read from a WAV file, and levelled (no SDL, no threads) |
+| `src/impulse.c`, `src/impulse.h` | the impulses of SWELL, BURST and IMP-RESPONSE: calculated, or read from a WAV file, and levelled (no SDL, no threads) |
 | `src/impport.h` | the lock-free exchange between one effect slot and the thread that makes impulses |
 | `src/impbank.c`, `src/impbank.h` | the thread that makes impulses, and the user's `impulses` folder |
 | `src/decoder.c` | the decoder behind `decoder_open()` / `decoder_read()` / `decoder_seek()`: dr_mp3 (with seek tables) / dr_flac / dr_wav / M4A, from a file or from memory, cubic resampler to the output rate whose position follows the output frame exactly |
@@ -69,7 +69,7 @@ working. Please use it for new internal names too.
 | second audio device (TWO DEVICES mode) | plays the headphone cue from a lock-free ring (`cuering.c`) in 256-frame blocks; the reader resamples by a few hundred ppm to hold a constant delay | SDL audio |
 | `od2-loader` (one per load) | decodes a track into chunks, publishes `frames_ready`, analyses if not cached | low (+ nice 8 on Linux) |
 | `od2-library` | analyses library tracks that have no cache yet; pauses while a deck loads | low (+ nice 15 on Linux) |
-| `od2-impulses` | makes and frees the impulses of SWELL, BURST and OBJECT (`impbank.c`); not started in an offline render | low |
+| `od2-impulses` | makes and frees the impulses of SWELL, BURST and IMP-RESPONSE (`impbank.c`); not started in an offline render | low |
 
 Playback starts as soon as the first chunk is decoded; the rest streams in.
 
@@ -285,8 +285,8 @@ per-user folder on desktops):
 
 | File | Content |
 |--|--|
-| `settings.conf` | `key=value` settings; per stick effect `fxp_<effect>_curve`, `_max` and `_1` .. `_3` (its own rows), and `fxp_object_file` (the name of OBJECT's own WAV file, empty for a built-in sound) and `fxp_object_dir` (its folder, empty for `impulses/`) |
-| `impulses/` | made empty if missing, unless `fxp_object_dir` names another folder: the user's own WAV files for OBJECT, only read |
+| `settings.conf` | `key=value` settings; per stick effect `fxp_<effect>_curve`, `_max` and `_1` .. `_3` (its own rows), and `fxp_object_file` (the name of IMP-RESPONSE's own WAV file, empty for a built-in sound) and `fxp_object_dir` (its folder, empty for `impulses/`) |
+| `impulses/` | made empty if missing, unless `fxp_object_dir` names another folder: the user's own WAV files for IMP-RESPONSE, only read |
 | `mapping.conf` | `pad plain|select|start BUTTON ACTION`, `fn BUTTON ACTION` (the FN layer: a line of its own, so versions before it skip it) and `midi note|cc CHANNEL NUMBER ACTION` lines |
 | `cache/*.od2` | analysis per track (BPM, grid, waveform bands), keyed by path + size + mtime |
 | `cache/*.grid` | hand-edited beat grids |
@@ -316,8 +316,8 @@ No audio or video hardware needed; runs faster than real time.
 `fxp_<effect>_<what>=N` (a stick effect setting: `what` is `curve`, `max`,
 `1`, `2` or `3`; the effect is `lpf`, `hpf`, `echo`, `reverb`, `roll`, `gate`,
 `crush`, `flanger`, `noise`, `wash`, `freeze`, `swell`, `burst` or `object`,
-e.g. `fxp_echo_max=80`), `fxp_object_file=NAME` (choose OBJECT's own file),
-`fxsound` (log OBJECT's Sound row, its sound key and the help line), `cbload`
+e.g. `fxp_echo_max=80`), `fxp_object_file=NAME` (choose IMP-RESPONSE's own file),
+`fxsound` (log IMP-RESPONSE's Sound row, its sound key and the help line), `cbload`
 (log the average and highest audio callback load since the last `cbload`),
 `midifxA=N` (deck A's MIDI FX knob), `rawdz=V` (logs the dead zone's result
 for a raw stick value V),

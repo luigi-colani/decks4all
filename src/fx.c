@@ -4,7 +4,7 @@
  *
  * The effects here are cheap on purpose (a Cortex-A35 runs two decks of
  * WSOLA key lock beside them): a handful of multiply-adds per sample, no FFT,
- * no oversampling. SWELL, BURST and OBJECT are the exception: they play an
+ * no oversampling. SWELL, BURST and IMP-RESPONSE are the exception: they play an
  * impulse response (convolve.c), which another thread makes; here it is only
  * asked for, taken over and mixed, without locks or allocation (impport.h).
  * A slot costs nothing while it is at rest; echo, reverb, wash-out, freeze and
@@ -22,7 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-const char *FX_SHORT[NFX] = { "OFF", "LPF", "HPF", "ECHO", "VERB", "ROLL", "GATE", "CRUSH", "FLANGE", "NOISE", "WASH", "FREEZE", "SWELL", "BURST", "OBJECT" };
+const char *FX_SHORT[NFX] = { "OFF", "LPF", "HPF", "ECHO", "VERB", "ROLL", "GATE", "CRUSH", "FLANGE", "NOISE", "WASH", "FREEZE", "SWELL", "BURST", "IMP" };
 
 #define ECHO_MAX (48000 * 3)
 #define ROLL_MAX (48000 * 2)
@@ -494,7 +494,7 @@ static void run_cloud(FxSlot *s, float *buf, int n, int rate, int freeze) {
     }
 }
 
-/* ---- SWELL, BURST and OBJECT: an impulse response ------------------------- */
+/* ---- SWELL, BURST and IMP-RESPONSE: an impulse response ------------------------- */
 
 /* what the slot wants made, as one number: written on every call, at rest too,
  * so the impulse is ready before the push */
