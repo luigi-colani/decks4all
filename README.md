@@ -662,8 +662,13 @@ action rows. The rows, choices and defaults are listed in
   1296 MHz; load of the audio callback, average / highest block): no impulse
   effect 3 / 5 %, two (one per deck) 30 / 62 %, four (before the
   one-per-deck rule) 55 / 90 %. With the clock left to the system, two gave
-  42 / 92 %. No dropouts in these runs of 20 s.
-  TODO-LONGRUN
+  42 / 92 %. These runs took 20 s each.
+- **10 minutes on the R36 Ultra** (the same two decks, OBJECT locked on both,
+  SWELL pushed over it every 40 s, one tempo changing, the clock left to the
+  system): 42 % on average, no silent gap. Single blocks took up to 110 % of
+  their time. The computing itself stayed below 60 % in a separate run of two
+  minutes; the rest is other programs interrupting. These tests ran without
+  the sound card, so whether such a block can be heard is still open.
 - **Making a sound there:** SWELL 0.06 to 0.28 s, the built-in objects 0.06 to
   0.5 s, an own file about 0.3 s (0.65 s for 96 kHz / 24 bit).
 - **Still to do:** judging the effects by ear, trying them by hand on the R36
