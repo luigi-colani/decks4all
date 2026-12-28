@@ -415,7 +415,8 @@ Push a deck's stick first, then press SELECT:
   the stick still plays the up FX, and the other way round -- you can lock
   both. To unlock one, push the stick that way again and press SELECT. A push
   that gives no effect does not lock. A locked effect follows changes of its
-  stick curve and maximum strength.
+  stick curve and maximum strength. Of SWELL, BURST and OBJECT only one sounds
+  per deck, locked or not (see Stick FX).
 - **Backspin** -- stick at least 75 % left or right + SELECT: the deck spins
   backwards like a flicked record, slows down and stops (about 1.4 s); press
   PLAY to start it again.
@@ -489,7 +490,7 @@ Three separate choices:
 Your 1.1 skin carries over: SKY GLASS is now FRUTIGER AERO · SKY and DESKTOP
 95 is DESKTOP 95 · TEAL.
 
-### Stick FX (all light on the CPU)
+### Stick FX
 - **LOW-PASS / HIGH-PASS** 24 dB/oct sweep; the last part of the push fades to silence.
 - **ECHO** ping-pong repeats at 1/2, 1/4, 1/8 or 1/16 of a beat (deeper push =
   shorter), locked to that deck's BPM; repeats ring out after you let go, keeping
@@ -511,18 +512,41 @@ Your 1.1 skin carries over: SKY GLASS is now FRUTIGER AERO · SKY and DESKTOP
   soon as the strength passes 4 % and lets go below half of the highest strength it
   reached. Easing the stick back less than that does not lower the drone;
   letting go fades it out (Fade-out).
+- **SWELL** each hit swells up behind itself, like a reversed reverb, and stops
+  dead on the beat, one **Length** later. It follows the deck's tempo (120 BPM
+  when none is known).
+- **BURST** a dense burst of reverb after each hit, cut off hard; on drums, the
+  gated reverb of the eighties.
+- **OBJECT** the track played through a thing: a spring, a metal plate, a pipe,
+  a tin can, or a WAV file of your own.
 - **OFF** that direction does nothing.
+
+For SWELL, BURST and OBJECT the first half of the push brings the effect in,
+and the second half fades the track down to **Track underneath** (at 100 % it
+does not fade). Letting go brings the track back, and what is inside the effect
+rings out, for about a second at most. The sound of each is made in the
+background: after a change of Length or Sound the old one plays until the new
+one is ready, a moment later. Just after the effect is first chosen, the track
+may pass unchanged for that moment.
+
+**One of the three per deck:** SWELL, BURST and OBJECT sound one at a time on
+each deck. The newest push wins; the other fades out in 30 ms, also when it is
+only ringing out. A locked one stays locked and comes back when the newest is
+released (after about a third of a second, because a released stick fades out
+softly). All other effects combine freely, and the decks do not affect each
+other. The reason is the load on the handheld.
 
 #### Effect settings (Settings > CONTROLS)
 **Effect settings** (its value shows OPEN) opens a page for one effect at a time. The first row
 chooses the effect (it never goes to OFF); the rows below belong to it. Last
 is **Reset this effect** (press A). Changes are heard at once, so a held or
 locked effect can be adjusted by ear (a held stick keeps sounding on this
-page). LOW-PASS, HIGH-PASS, ECHO, ROLL, GATE and FREEZE have a line under the
-rows that explains them: with a maximum of 85 % or less a filter never mutes
-the deck, and ECHO, ROLL and GATE pick the beat division from the strength
+page). LOW-PASS, HIGH-PASS, ECHO, ROLL, GATE, FREEZE, SWELL, BURST and OBJECT
+have a line under the rows that explains them: with a maximum of 85 % or less
+a filter never mutes the deck, and ECHO, ROLL and GATE pick the beat division from the strength
 (1/2, then 1/4 from 35 %, 1/8 from 60 %, 1/16 from 85 %), ROLL and GATE only
-while their Beat length is FROM THE STICK.
+while their Beat length is FROM THE STICK. With a maximum of 50 % SWELL, BURST
+and OBJECT never fade the track.
 
 Rows on every effect:
 
@@ -563,12 +587,41 @@ Rows of each effect:
 | FREEZE | Track underneath | 0 %, 50 %, 100 % | 0 % |
 | FREEZE | Fade-out | 0.2 s, 1 s, 4 s | 1 s |
 | FREEZE | Repeat time | 25, 50, 100, 200, 350, 500 ms | 100 ms |
+| SWELL | Length | 1/2 BEAT, 1 BEAT, 2 BEATS | 1 BEAT |
+| SWELL | Track underneath | 0 %, 50 %, 100 % | 50 % |
+| BURST | Length | 0.15 s, 0.25 s, 0.4 s | 0.25 s |
+| BURST | Track underneath | 0 %, 50 %, 100 % | 100 % |
+| OBJECT | Sound | SPRING, METAL PLATE, PIPE, TIN CAN, then your own files | SPRING |
+| OBJECT | Track underneath | 0 %, 50 %, 100 % | 0 % |
+
+A SWELL is at most 1 s long: a longer Length is halved until it fits, so it
+still ends on a beat division (at 100 BPM, 2 BEATS would be 1.2 s and becomes
+1 beat).
 
 **Repeat time** is how long the caught sound takes, on average, to come round
 again: FREEZE repeats it through eight delays of different length (0.6 to 1.3
 times the set value), so the repeats blur into each other. Short times turn the
 drone into a buzzing tone, long ones let you hear the caught sound come back.
 Changed while FREEZE sounds, it catches the track anew with the new time.
+
+#### Your own sounds for OBJECT
+Put WAV files into the folder **impulses** in the app's data folder, next to
+`settings.conf` (on the handheld `data/impulses`). The app makes the folder if
+it is missing, and reads it at start and each time Effect settings is opened.
+
+- WAV at any sample rate, 16, 24 or 32 bit, mono or stereo; of a file with more
+  channels the first two are used.
+- Up to 32 files, sorted by name. They follow TIN CAN in the **Sound** row,
+  shown without `.wav`.
+- A quiet start (below -60 dB of the loudest point) is skipped; it is looked
+  for in the first 10 s. From there the first second is used, and a cut end
+  fades out over 50 ms.
+- The loudness is matched to the built-in sounds. A file with a strong ringing
+  tone may come out quieter.
+- The choice is saved by file name. If the file is missing or cannot be read
+  (a silent file counts as that), SPRING plays, the line under the page says
+  **<name> not found: SPRING plays.** or **<name> cannot be read: SPRING
+  plays.**, and the choice is kept for when the file is back.
 
 With the settings untouched the nine older effects sound exactly as before.
 Echo with Repeats above 55 % can ring out longer than the usual 6 s, at most 25 s.
@@ -578,8 +631,9 @@ of 1, 14 % by default, for both sticks. Until it is changed, `OD2_DEADZONE` in
 `pad.conf` sets it.
 
 With two linked devices, the curve and the maximum come from the controller
-that is pushed; the sound settings come from the device that plays. A version
-before WASH-OUT and FREEZE ignores those two choices.
+that is pushed; the sound settings, and your own files, come from the device
+that plays. A version without WASH-OUT, FREEZE, SWELL, BURST or OBJECT ignores
+those choices.
 
 ### Crossfader curves
 - **SMOOTH** equal power: constant loudness all the way across (default).

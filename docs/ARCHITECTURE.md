@@ -37,8 +37,12 @@ working. Please use it for new internal names too.
 | `src/main.c` | `main()`, command line, pad/keyboard/gamepad input, button repeat, the frame loop and idle logic, `screen_pick()`, the offline test mode (`run_test`, `run_cmd`) |
 | `src/plat.c`, `src/plat.h` | everything per operating system: folders, safe file replace, thread priority, desktop/handheld mode, MIDI backends, the handheld FN key |
 | `src/engine.c` | the audio engine: SDL audio callback, decks, sync PLL, quantized play, key lock (WSOLA, NEON on ARM), 3-band EQ, filters, crossfader, headphone cue, output routing |
-| `src/fx.c` | the stick FX (filters, echo, roll, reverb, gate, crush, flanger, noise, wash-out, freeze) |
+| `src/fx.c` | the stick FX (filters, echo, roll, reverb, gate, crush, flanger, noise, wash-out, freeze, and the playing of swell, burst and object) |
 | `src/fxparam.c`, `src/fxparam.h` | stick effect settings: the rows, choices and defaults of Settings > CONTROLS > Effect settings, stick curves, maximum strength, saving (no SDL, so the unit test builds without it) |
+| `src/convolve.c`, `src/convolve.h` | partitioned convolution of a mono input with a stereo impulse, NEON on ARM; parts of 512 frames (the output delay), 2048 after the first 4096 (no SDL, no threads) |
+| `src/impulse.c`, `src/impulse.h` | the impulses of SWELL, BURST and OBJECT: calculated, or read from a WAV file, and levelled (no SDL, no threads) |
+| `src/impport.h` | the lock-free exchange between one effect slot and the thread that makes impulses |
+| `src/impbank.c`, `src/impbank.h` | the thread that makes impulses, and the user's `impulses` folder |
 | `src/decoder.c` | the decoder behind `decoder_open()` / `decoder_read()` / `decoder_seek()`: dr_mp3 (with seek tables) / dr_flac / dr_wav / M4A, from a file or from memory, cubic resampler to the output rate whose position follows the output frame exactly |
 | `src/acache.c`, `src/pcmcache.c`, `src/lowres.c`, `src/sdtest.c` | long tracks: memory planning (`acache_*`), the per-track cache manager that keeps the playhead window and the jump points decoded (`pcmcache_*`; the engine's late join in `jump_to()` / `deck_render()`), low-res backup audio (11 kHz IMA-ADPCM; made by the library in the background or on a deck's first load, `src/library.c`, which also cleans up old copies and seek tables), the SD card speed test |
 | `src/record.c`, `src/recfile.c`, `src/recui.c` | set recording: the audio callback only copies the limited master into a ring (22 s at 48 kHz), a writer thread does the rest (start / stop, limits, 4 GB parts, falling back to another folder: `record.c`); file formats, names and the resampler (`recfile.c`, no SDL, no `od2.h`); settings rows, folder chooser, button (`recui.c`) |
@@ -65,8 +69,31 @@ working. Please use it for new internal names too.
 | second audio device (TWO DEVICES mode) | plays the headphone cue from a lock-free ring (`cuering.c`) in 256-frame blocks; the reader resamples by a few hundred ppm to hold a constant delay | SDL audio |
 | `od2-loader` (one per load) | decodes a track into chunks, publishes `frames_ready`, analyses if not cached | low (+ nice 8 on Linux) |
 | `od2-library` | analyses library tracks that have no cache yet; pauses while a deck loads | low (+ nice 15 on Linux) |
+| `od2-impulses` | makes and frees the impulses of SWELL, BURST and OBJECT (`impbank.c`); not started in an offline render | low |
 
 Playback starts as soon as the first chunk is decoded; the rest streams in.
+
+### Impulse effects: audio thread and background thread
+
+Each of the four effect slots has an `ImpPort` (`impport.h`) of three atomics:
+
+- `want` (audio -> background): type, sound and length packed into one number,
+  written on every block, also at rest, so the impulse is ready before the push.
+- `ready` (background -> audio): a finished `ImpItem` (the impulse's spectra).
+- `done` (audio -> background): an item the audio no longer plays, to be freed.
+
+Each pointer has one owner at a time. The audio thread takes a new item and
+cross-fades to it (`conv_run` with `next`), or swaps at once when the slot is
+at rest. It never wakes the background thread (that takes a lock): the thread
+looks by itself, every 20 ms while a slot wants something, else every 200 ms.
+A SWELL, whose length follows the tempo, is made at most every 250 ms per slot.
+The name of the user's chosen file reaches the thread under a mutex which the
+audio thread never takes; the audio thread knows only a number for it
+(`fxparam_sound_key()`). In the offline test mode there is no thread: the render calls
+`impbank_render()` before each block, so a script gives the same bytes again.
+
+`fx_one_impulse()` (`fx.c`, called before the two `fx_process()` of a deck)
+lets only the newest impulse effect of a deck sound.
 
 ## Data flow of one audio block
 
@@ -258,7 +285,8 @@ per-user folder on desktops):
 
 | File | Content |
 |--|--|
-| `settings.conf` | `key=value` settings |
+| `settings.conf` | `key=value` settings; per stick effect `fxp_<effect>_curve`, `_max` and `_1` .. `_3` (its own rows), and `fxp_object_file` (the name of OBJECT's own WAV file, empty for a built-in sound) |
+| `impulses/` | made empty if missing: the user's own WAV files for OBJECT, only read |
 | `mapping.conf` | `pad plain|select|start BUTTON ACTION`, `fn BUTTON ACTION` (the FN layer: a line of its own, so versions before it skip it) and `midi note|cc CHANNEL NUMBER ACTION` lines |
 | `cache/*.od2` | analysis per track (BPM, grid, waveform bands), keyed by path + size + mtime |
 | `cache/*.grid` | hand-edited beat grids |
@@ -287,7 +315,10 @@ No audio or video hardware needed; runs faster than real time.
 `setsel=N`, `subsel=N`, `press=BUTTON`, `release=BUTTON`, `midi=B0_14_7F`,
 `fxp_<effect>_<what>=N` (a stick effect setting: `what` is `curve`, `max`,
 `1`, `2` or `3`; the effect is `lpf`, `hpf`, `echo`, `reverb`, `roll`, `gate`,
-`crush`, `flanger`, `noise`, `wash` or `freeze`, e.g. `fxp_echo_max=80`),
+`crush`, `flanger`, `noise`, `wash`, `freeze`, `swell`, `burst` or `object`,
+e.g. `fxp_echo_max=80`), `fxp_object_file=NAME` (choose OBJECT's own file),
+`fxsound` (log OBJECT's Sound row, its sound key and the help line), `cbload`
+(log the average and highest audio callback load since the last `cbload`),
 `midifxA=N` (deck A's MIDI FX knob), `rawdz=V` (logs the dead zone's result
 for a raw stick value V),
 `outmode=`, `pflA=1`, `pflB=1`, `hpauto=0/1`, `kbhints=0/1`, `select=1` (hold SELECT), `start=1` (show the START layer), `fn=1` (hold FN), `eqstate` (log the EQ kills), `bpmrange=K` (0 AUTO, K = 50+10K .. 2x), `waitlib` (wait for analysis), `stickAx=` / `stickAy=` / `stickBx=` / `stickBy=` (fake stick positions, -1..1), `fxstate`, `map=LBBAA` (layer L: 0 plain, 1 SELECT, 2 START, 3 FN; button BB, action AA, e.g. `map=312`), `cuemix=`, `cuelvl=`, `mono`, `pq`,
@@ -297,6 +328,13 @@ for a raw stick value V),
 
 `OD2_RES=WxH` picks the screen size in test mode (default 720x720).
 The log ends with `test: N playing blocks, 0 silent (dropouts)`.
+
+### Stick effects
+`make fxparam-test`, `fx-test`, `convolve-test`, `impulse-test` and
+`impbank-test` are unit tests; `test/stick_curve.sh`, `test/impulse_render.sh`
+and `test/fx_page.sh` run the host build. All are part of `make checks`.
+`make convolve-bench` (`convolve-bench-arm` for the handheld) builds a program
+that times the convolution: `convolve_bench convolvers frames seconds`.
 
 ### Screenshot regression (do this before every release)
 Take the same screenshots with the previous release and your build at

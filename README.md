@@ -23,7 +23,8 @@ A single- or double-deck DJ player written in C11 on SDL2.
 > FLAC or MP3, **USB sticks and a Samba share** as music folders, a limit for
 > the background analysis, the system time in the settings, and **stick
 > effect settings** (an Effect settings page, four stick curves, a maximum
-> strength, a stick dead zone) with the new WASH-OUT and FREEZE effects. See
+> strength, a stick dead zone) with the new WASH-OUT, FREEZE, SWELL, BURST and
+> OBJECT effects (OBJECT also plays your own WAV files). See
 > [Specific features of this fork](#specific-features-of-this-fork).
 >
 > Upstream's additions from 1.5.6 to 1.6.2 (FN layer hot cues, the shared
@@ -107,7 +108,8 @@ reported on this fork's issue tracker.
 - [Stick lights](#stick-lights): the LED rings of the R36 Ultra show what the
   decks do (proposed upstream, [#35](https://github.com/kimschultzdev/decks4all/pull/35))
 - [Stick effects](#stick-effects): settings for each stick effect, a response
-  curve and a maximum strength, and the WASH-OUT and FREEZE effects
+  curve and a maximum strength, and the WASH-OUT, FREEZE, SWELL, BURST and
+  OBJECT effects
 - [Recording the set](#recording-the-set) to WAV, FLAC or MP3
 - [USB sticks and a Samba share](#usb-sticks-and-a-samba-share): sticks that
   can be pulled out when idle, a network folder, read-only
@@ -597,7 +599,7 @@ Stick lights
 Settings > CONTROLS has **Effect settings**, a page with the rows of each
 stick effect (`src/fxparam.c`), and **Stick dead zone** below the four stick
 action rows. The rows, choices and defaults are listed in
-[CONTROLS.md](port/decks4all/CONTROLS.md#stick-fx-all-light-on-the-cpu).
+[CONTROLS.md](port/decks4all/CONTROLS.md#stick-fx).
 
 - **Stick curve:** LINEAR, SOFT (x squared), HARD (1 - (1 - x) squared) or
   SWITCH (on above 50 % of the push, off below 40 %). FREEZE starts on SWITCH.
@@ -618,14 +620,36 @@ action rows. The rows, choices and defaults are listed in
   the other curves it starts as soon as the strength passes 4 % and lets go below
   half of the highest strength it reached. Easing the stick back less than
   that does not lower the drone.
+- **SWELL:** each hit swells up behind itself, like a reversed reverb, and
+  stops dead on the beat, 1/2, 1 or 2 beats later (at most 1 s; longer
+  lengths are halved).
+- **BURST:** a dense burst of reverb after each hit, cut off hard after 0.15,
+  0.25 or 0.4 s.
+- **OBJECT:** the track played through a thing: SPRING, METAL PLATE, PIPE,
+  TIN CAN, or a WAV file of your own.
+- **Your own sounds:** put WAV files into the `impulses` folder in the app's
+  data folder; they follow TIN CAN in OBJECT's **Sound** row. The first second
+  of each is used. [CONTROLS.md](port/decks4all/CONTROLS.md#your-own-sounds-for-object)
+  has the file rules.
+- **One of the three per deck:** of SWELL, BURST and OBJECT only one sounds on
+  a deck at a time. The newest push wins and the other fades out; a locked one
+  comes back when the newest is released. All other effects combine freely, and
+  the decks do not affect each other. The reason is the load on the handheld.
+- **How it works:** each of the three is an impulse response, a short recording
+  of how something answers a click, applied to the track by partitioned
+  convolution (`src/convolve.c`): the response is cut into parts and applied by
+  Fourier transform. A background thread calculates the built-in sounds and
+  reads your files, so the audio never waits; until a slot's first sound is
+  ready the track passes unchanged.
 - **FX lock:** a locked effect follows changes of its curve and maximum.
 - **Tuning by ear:** on the Effect settings page a held stick keeps sounding.
 - **Echo:** with Repeats above the default 55 % it can ring out longer than the
   usual 6 s, at most 25 s.
 - **Linked devices:** the curve and the maximum come from the controller that
   is pushed, the sound settings from the device that plays. An older version
-  ignores WASH-OUT and FREEZE. The settings apply to both decks and both
-  directions.
+  ignores WASH-OUT, FREEZE, SWELL, BURST and OBJECT. The settings apply to
+  both decks and both directions. No sound files are sent: a deck plays the
+  files of the device it runs on.
 - **Measured on the R36 Ultra** (effect code alone, in a small test program):
   WASH-OUT and FREEZE 1.6 % of one core each, the other effects 0.1 to 0.6 %.
   Inside the running app they cost more, see the next figures.
@@ -633,14 +657,28 @@ action rows. The rows, choices and defaults are listed in
   key lock, share of one core): 7 % without effects and 14 % with ECHO and
   REVERB locked on both decks, both the same as the version before; 24 % with
   WASH-OUT and FREEZE locked on both decks, about 4 % per effect. No dropouts.
-- **Still to do:** judging the effects by ear, trying it by hand on the R36
+- **Measured on the R36 Ultra** (SWELL, BURST and OBJECT: whole app without
+  display, two decks with key lock, impulses of 1 s, processor held at
+  1296 MHz; load of the audio callback, average / highest block): no impulse
+  effect 3 / 5 %, two (one per deck) 30 / 62 %, four (before the
+  one-per-deck rule) 55 / 90 %. With the clock left to the system, two gave
+  42 / 92 %. No dropouts in these runs of 20 s.
+  TODO-LONGRUN
+- **Making a sound there:** SWELL 0.06 to 0.28 s, the built-in objects 0.06 to
+  0.5 s, an own file about 0.3 s (0.65 s for 96 kHz / 24 bit).
+- **Still to do:** judging the effects by ear, trying them by hand on the R36
   Ultra, trying touch on the Effect settings page, trying it with linked
-  devices.
+  devices, Windows and macOS builds with SWELL, BURST and OBJECT.
 - **Tests:** `test/fxparam_test.c` (the rows, choices, defaults and saving),
-  `test/fx_test.c` (the same sound as before, every setting audible, WASH-OUT
-  and FREEZE), `test/stick_curve.sh` (curve, maximum and dead zone from the
-  stick to the effect), `test/fx_page.sh` (the Effect settings page and the
-  dead zone row, read back from `settings.conf`).
+  `test/fx_test.c` (the same sound as before, every setting audible, WASH-OUT,
+  FREEZE and the impulse effects), `test/stick_curve.sh` (curve, maximum and
+  dead zone from the stick to the effect), `test/fx_page.sh` (the Effect
+  settings page, the dead zone row and the own files, read back from
+  `settings.conf`). For SWELL, BURST and OBJECT: `make convolve-test` (against
+  a direct calculation), `make impulse-test` (the sounds, loudness and WAV
+  files), `make impbank-test` (the background thread and the folder),
+  `test/impulse_render.sh` (offline renders), and `make convolve-bench` /
+  `make convolve-bench-arm` for the computing time.
 
 ### Recording the set
 
@@ -1091,8 +1129,9 @@ The OTG port takes a USB hub, so several devices can be connected at once.
   - beat-synced echo and roll
   - reverb, gate, crush, flanger, noise
   - wash-out and freeze
+  - swell, burst and object (object also plays your own WAV files)
 
-  There are eleven effects in all. Their settings are under Settings >
+  There are fourteen effects in all. Their settings are under Settings >
   CONTROLS: an Effect settings page per effect, stick curves, maximum strength
   and dead zone.
 - **3-band isolator EQ per deck**, for DJ controllers:

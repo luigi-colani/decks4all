@@ -16,6 +16,14 @@
   drone, with a Repeat time of 25 to 500 ms. Both are new, after NOISE. ECHO with Repeats above 55 % can ring out
   up to 25 s instead of the usual 6 s. A linked version without these effects
   ignores the choice.
+- **SWELL, BURST and OBJECT** stick effects, after FREEZE: a reverse-reverb-like
+  swell that lands on the beat, a hard-cut burst of reverb, and the track played
+  through a spring, a metal plate, a pipe, a tin can or a WAV file of your own
+  (folder `impulses` in the data folder). Of the three, one sounds per deck at a
+  time; the newest push wins. They use partitioned convolution, with the
+  impulses made on a background thread (`src/convolve.c`, `src/impulse.c`,
+  `src/impbank.c`). A long value in a settings row is now cut to fit. A linked
+  version without these effects ignores the choice.
 - **Set recording:** Settings > AUDIO OUTPUTS records the master to WAV,
   FLAC, MP3 160 or 320 kbit/s at 44.1 or 48 kHz, started by a double click
   (SELECT, can be changed) or with the audio. Directory chooser with new
