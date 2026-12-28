@@ -20,7 +20,10 @@ int main(void) {
     assert(g_fxp[FX_ECHO].max == 100 && g_fxp[FX_ECHO].curve == FXC_LINEAR);
     assert(g_fxp[FX_ECHO].p[0] == 7 && g_fxp[FX_ECHO].p[1] == 10);
     assert(g_fxp[FX_FREEZE].curve == FXC_SWITCH);
-    assert(NFX == 12 && FX_WASH == 10 && FX_FREEZE == 11);
+    /* saved numbers: 0 to 11 mean what they did, the new ones are appended */
+    assert(FX_OFF == 0 && FX_LPF == 1 && FX_HPF == 2 && FX_ECHO == 3 && FX_REVERB == 4 && FX_ROLL == 5);
+    assert(FX_GATE == 6 && FX_CRUSH == 7 && FX_FLANGER == 8 && FX_NOISE == 9 && FX_WASH == 10 && FX_FREEZE == 11);
+    assert(NFX == 15 && FX_SWELL == 12 && FX_BURST == 13 && FX_OBJECT == 14);
 
     fxparam_defaults();
     assert(near(fxparam_shape(FX_ECHO, .5f, &on), .5f));
@@ -101,18 +104,65 @@ int main(void) {
     assert(near(fxparam_num(FX_CRUSH, 0), 0.f) && near(fxparam_num(FX_REVERB, 1), .32f));
     assert(near(fxparam_num(FX_ROLL, 1), 0.f));   /* ROLL has one row: no second number */
 
-    /* row 0 walks the 11 effects both ways and never shows OFF */
+    /* SWELL, BURST and OBJECT: names, rows, defaults, every choice and its number */
+    static const struct {
+        int type;
+        const char *name, *key, *row, *text[4];
+        int n, def, trk;                              /* choices; default of each row */
+        float num[4];
+    } IMP[] = {
+        { FX_SWELL,  "SWELL",  "swell",  "Length", { "1/2 BEAT", "1 BEAT", "2 BEATS" },           3, 1, 1, { .5f, 1, 2 } },
+        { FX_BURST,  "BURST",  "burst",  "Length", { "0.15 s", "0.25 s", "0.4 s" },               3, 1, 2, { .15f, .25f, .4f } },
+        { FX_OBJECT, "OBJECT", "object", "Sound",  { "SPRING", "METAL PLATE", "PIPE", "TIN CAN" }, 4, 0, 0, { 0, 1, 2, 3 } },
+    };
+    static const char *const TRK[] = { "0 %", "50 %", "100 %" };
+    for (int k = 0; k < 3; k++) {
+        int u = IMP[k].type;
+        char got[32], key[32];
+        assert(!strcmp(FX_NAMES[u], IMP[k].name));
+        assert(fxparam_rows(u) == 6);
+        assert(g_fxp[u].curve == FXC_LINEAR && g_fxp[u].max == 100);
+        assert(!strcmp(fxparam_row_name(u, 3), IMP[k].row));
+        assert(!strcmp(fxparam_row_name(u, 4), "Track underneath"));
+        value(u, 3, got, sizeof got); assert(!strcmp(got, IMP[k].text[IMP[k].def]));
+        value(u, 4, got, sizeof got); assert(!strcmp(got, TRK[IMP[k].trk]));
+        assert(near(fxparam_num(u, 0), IMP[k].num[IMP[k].def]));
+        assert(near(fxparam_num(u, 1), IMP[k].trk * .5f));
+        assert(fxparam_num(u, 2) == 0);
+        for (int j = 0; j < 2; j++) {
+            int rows = j ? 3 : IMP[k].n, def = j ? IMP[k].trk : IMP[k].def;
+            snprintf(key, sizeof key, "fxp_%s_%d", IMP[k].key, j + 1);
+            for (int i = 0; i < rows; i++) {
+                assert(fxparam_load(key, i));
+                value(u, 3 + j, got, sizeof got);
+                assert(!strcmp(got, j ? TRK[i] : IMP[k].text[i]));
+                assert(near(fxparam_num(u, j), j ? i * .5f : IMP[k].num[i]));
+            }
+            const int bad[] = { -1, rows };
+            for (int i = 0; i < 2; i++) {
+                assert(fxparam_load(key, (def + 1) % rows));
+                assert(fxparam_load(key, bad[i]) && g_fxp[u].p[j] == def);
+            }
+        }
+        snprintf(key, sizeof key, "fxp_%s_3", IMP[k].key);
+        assert(!fxparam_load(key, 0));
+        fxparam_reset(u);
+        assert(g_fxp[u].p[0] == IMP[k].def && g_fxp[u].p[1] == IMP[k].trk);
+    }
+    fxparam_defaults();
+
+    /* row 0 walks the 14 effects both ways and never shows OFF */
     t = FX_OFF;
     fxparam_row_change(&t, 0, +1); assert(t == FX_LPF);
-    fxparam_row_change(&t, 0, -1); assert(t == FX_FREEZE);
+    fxparam_row_change(&t, 0, -1); assert(t == FX_OBJECT);
     fxparam_row_change(&t, 0, +1); assert(t == FX_LPF);
     t = FX_LPF;
-    for (int i = 0; i < 11; i++) {
+    for (int i = 0; i < 14; i++) {
         fxparam_row_change(&t, 0, +1);
-        assert(t != FX_OFF && t >= FX_LPF && t <= FX_FREEZE);
+        assert(t != FX_OFF && t >= FX_LPF && t <= FX_OBJECT);
     }
     assert(t == FX_LPF);
-    for (int i = 0; i < 11; i++) {
+    for (int i = 0; i < 14; i++) {
         fxparam_row_change(&t, 0, -1);
         assert(t != FX_OFF);
     }
@@ -237,7 +287,7 @@ int main(void) {
         own++;
     }
     fclose(f);
-    assert(own == 18);
+    assert(own == 24);
 
     /* one list of effect names, also the text of row 0 */
     for (t = 1; t < NFX; t++) {
@@ -275,6 +325,9 @@ int main(void) {
         g_fxp[FX_FREEZE].p[2] = i;
         HELP(FX_FREEZE, want);
     }
+    const char *never = "A maximum of 50 % never fades the track.";
+    HELP(FX_SWELL, "At most 1 s: longer lengths are halved. A maximum of 50 % never fades the track.");
+    HELP(FX_BURST, never); HELP(FX_OBJECT, never);
     for (int i = 1; i < 5; i++) {
         g_fxp[FX_ROLL].p[0] = g_fxp[FX_GATE].p[0] = i;
         HELP(FX_ROLL, "The beat length is fixed: the push only switches the roll on.");

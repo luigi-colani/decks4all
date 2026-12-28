@@ -18,7 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-const char *FX_SHORT[NFX] = { "OFF", "LPF", "HPF", "ECHO", "VERB", "ROLL", "GATE", "CRUSH", "FLANGE", "NOISE", "WASH", "FREEZE" };
+const char *FX_SHORT[NFX] = { "OFF", "LPF", "HPF", "ECHO", "VERB", "ROLL", "GATE", "CRUSH", "FLANGE", "NOISE", "WASH", "FREEZE", "SWELL", "BURST", "OBJECT" };
 
 #define ECHO_MAX (48000 * 3)
 #define ROLL_MAX (48000 * 2)

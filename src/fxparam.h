@@ -9,9 +9,9 @@
 #include <stddef.h>
 #include <stdio.h>
 
-/* the stick effects; OFF is no effect. WASH and FREEZE are appended. */
+/* the stick effects; OFF is no effect. New ones are appended: the numbers are saved. */
 enum { FX_OFF, FX_LPF, FX_HPF, FX_ECHO, FX_REVERB, FX_ROLL, FX_GATE, FX_CRUSH, FX_FLANGER, FX_NOISE,
-       FX_WASH, FX_FREEZE, NFX };
+       FX_WASH, FX_FREEZE, FX_SWELL, FX_BURST, FX_OBJECT, NFX };
 
 /* the stick curve: LINEAR x, SOFT x^2, HARD 1-(1-x)^2, SWITCH on/off */
 enum { FXC_LINEAR, FXC_SOFT, FXC_HARD, FXC_SWITCH, NFXCURVE };

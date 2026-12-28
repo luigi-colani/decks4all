@@ -38,6 +38,12 @@ static const char *const T_FFADE[] = { "0.2 s", "1 s", "4 s" };
 static const float       N_FFADE[] = { .2f, 1, 4 };
 static const char *const T_FREP[]  = { "25 ms", "50 ms", "100 ms", "200 ms", "350 ms", "500 ms" };
 static const float       N_FREP[]  = { .025f, .05f, .1f, .2f, .35f, .5f };
+static const char *const T_SLEN[]  = { "1/2 BEAT", "1 BEAT", "2 BEATS" };
+static const float       N_SLEN[]  = { .5f, 1, 2 };                        /* beats */
+static const char *const T_BLEN[]  = { "0.15 s", "0.25 s", "0.4 s" };
+static const float       N_BLEN[]  = { .15f, .25f, .4f };                  /* seconds */
+static const char *const T_SOUND[] = { "SPRING", "METAL PLATE", "PIPE", "TIN CAN" };
+static const float       N_SOUND[] = { 0, 1, 2, 3 };
 
 static const Own R_RES   = { "Resonance",        3, 1,   0,  0, T_RES,   N_RES };
 static const Own R_REP   = { "Repeats",         14, 7,  20,  5, NULL,    NULL };
@@ -55,6 +61,11 @@ static const Own R_WBRI  = { "Brightness",       3, 1,   0,  0, T_WBRI,  N_WBRI 
 static const Own R_FTRK  = { "Track underneath", 3, 0,   0, 50, NULL,    NULL };
 static const Own R_FFADE = { "Fade-out",         3, 1,   0,  0, T_FFADE, N_FFADE };
 static const Own R_FREP  = { "Repeat time",      6, 2,   0,  0, T_FREP,  N_FREP };
+static const Own R_SLEN  = { "Length",           3, 1,   0,  0, T_SLEN,  N_SLEN };
+static const Own R_STRK  = { "Track underneath", 3, 1,   0, 50, NULL,    NULL };
+static const Own R_BLEN  = { "Length",           3, 1,   0,  0, T_BLEN,  N_BLEN };
+static const Own R_BTRK  = { "Track underneath", 3, 2,   0, 50, NULL,    NULL };
+static const Own R_SOUND = { "Sound",            4, 0,   0,  0, T_SOUND, N_SOUND };
 
 /* the own rows of each effect, in page order (contiguous, then NULL) */
 static const Own *const OWN[NFX][3] = {
@@ -69,13 +80,17 @@ static const Own *const OWN[NFX][3] = {
     [FX_NOISE]  = { &R_NLOUD },
     [FX_WASH]   = { &R_WLEN, &R_WBRI },
     [FX_FREEZE] = { &R_FTRK, &R_FFADE, &R_FREP },
+    [FX_SWELL]  = { &R_SLEN, &R_STRK },
+    [FX_BURST]  = { &R_BLEN, &R_BTRK },
+    [FX_OBJECT] = { &R_SOUND, &R_FTRK },
 };
 
 const char *FX_NAMES[NFX] = {
     "OFF", "LOW-PASS", "HIGH-PASS", "ECHO", "REVERB", "ROLL", "GATE", "CRUSH", "FLANGER", "NOISE",
-    "WASH-OUT", "FREEZE" };
+    "WASH-OUT", "FREEZE", "SWELL", "BURST", "OBJECT" };
 static const char *const KEY[NFX] = {
-    "", "lpf", "hpf", "echo", "reverb", "roll", "gate", "crush", "flanger", "noise", "wash", "freeze" };
+    "", "lpf", "hpf", "echo", "reverb", "roll", "gate", "crush", "flanger", "noise", "wash", "freeze",
+    "swell", "burst", "object" };
 static const char *const CURVE_TXT[NFXCURVE] = { "LINEAR", "SOFT", "HARD", "SWITCH" };
 
 /* the defaults: today's sound (curve LINEAR, FREEZE SWITCH; maximum 100 %) */
@@ -92,6 +107,9 @@ static const char *const CURVE_TXT[NFXCURVE] = { "LINEAR", "SOFT", "HARD", "SWIT
     [FX_NOISE]   = { FXC_LINEAR, 100, { 3, 0 } },                                  \
     [FX_WASH]    = { FXC_LINEAR, 100, { 1, 1 } },                                  \
     [FX_FREEZE]  = { FXC_SWITCH, 100, { 0, 1, 2 } },                               \
+    [FX_SWELL]   = { FXC_LINEAR, 100, { 1, 1 } },                                  \
+    [FX_BURST]   = { FXC_LINEAR, 100, { 1, 2 } },                                  \
+    [FX_OBJECT]  = { FXC_LINEAR, 100, { 0, 0 } },                                  \
 }
 static const FxParam FXP_DEF[NFX] = FXP_DEFAULTS;
 FxParam g_fxp[NFX] = FXP_DEFAULTS;
@@ -205,6 +223,8 @@ const char *fxparam_help(int type) {
              : rep > .15f ? "Catches the first 0.3 s after the push, then holds it."
                           : "Catches the first 0.25 s after the push, then holds it.";
     }
+    case FX_SWELL: return "At most 1 s: longer lengths are halved. A maximum of 50 % never fades the track.";
+    case FX_BURST: case FX_OBJECT: return "A maximum of 50 % never fades the track.";
     default: return NULL;
     }
 }
