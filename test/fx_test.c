@@ -3,7 +3,7 @@
 /* Stick effects and their settings (src/fx.c): with untouched settings the
  * sound is bit for bit the one of test/fx_reference.inc (src/fx.c of 48f7b76,
  * before the settings), and every setting can be heard. No SDL is linked.
- * WASH-OUT, FREEZE, SWELL, BURST and IMP-RESPONSE are new and have tests of their
+ * WASH-OUT, FREEZE, SWELL, BURST and RESPONSE are new and have tests of their
  * own. render() plays the thread that makes the impulses (imp_serve). */
 #include "../src/od2.h"
 #include "../src/impulse.h"
@@ -961,7 +961,7 @@ static void filter_cut(void) {
     free(in); free(out);
 }
 
-/* ---- SWELL, BURST and IMP-RESPONSE ---------------------------------------------- */
+/* ---- SWELL, BURST and RESPONSE ---------------------------------------------- */
 #define PART ((float)CV_PART / RATE)
 
 #define SCREEN (RATE / 60)    /* samples per screen frame of main.c */
@@ -1203,7 +1203,7 @@ static void type_changes_midway(void) {
 
 /* another type in the middle of a cross-fade: two impulses have to go, one
  * after the other, and the second waits while nobody empties `done` */
-static float back_at;                     /* when IMP-RESPONSE is chosen again */
+static float back_at;                     /* when RESPONSE is chosen again */
 static void leave_mid_fade(float t, int *type, float *a, double *bpm) {
     (void)bpm; (void)a;
     int block = (int)(t * RATE / BLOCK + .5f);
@@ -1236,7 +1236,7 @@ static void wrong_type_never_sounds(void) {
     serve_until = 1;
     hook = to_burst;
     render(fx_init, fx_process, (Run){ FX_OBJECT, FX_OBJECT, 1, 0, 99, 124 }, in, out, frames);
-    CHECK(differ(out, in, 1, 2), "wrong type: IMP-RESPONSE never sounded");
+    CHECK(differ(out, in, 1, 2), "wrong type: RESPONSE never sounded");
     CHECK(!differ(out, in, 2.05f, 4), "wrong type: the old impulse sounds as BURST");
     CHECK(!imp_live(), "wrong type: %d impulses not freed", imp_live());
     serve_all();
@@ -1344,7 +1344,7 @@ static void any_block_size(int type) {
     free(in); free(a); free(b);
 }
 
-/* IMP-RESPONSE to BURST while `done` is still full, and the other thread empties it
+/* RESPONSE to BURST while `done` is still full, and the other thread empties it
  * and hands over BURST's impulse in the middle of that call */
 static int stale_block;
 static void race_at(float t, int *type, float *a, double *bpm) {
@@ -1406,7 +1406,7 @@ static void next_without_current(int mid_fade) {
 }
 
 /* gestures for the two tests below: held until off_at, again from on_at;
- * IMP-RESPONSE's sound changes from `sound0` to `sound1` at swap_at */
+ * RESPONSE's sound changes from `sound0` to `sound1` at swap_at */
 static float off_at, on_at, swap_at;
 static int sound0, sound1;
 static void gesture(float t, int *type, float *a, double *bpm) {

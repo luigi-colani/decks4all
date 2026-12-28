@@ -2385,8 +2385,8 @@ static void run_cmd(const char *c) {
     else if (IS("midifxA")) g_midi_fx[0] = (float)v;
     else if (IS("rawdz")) od2_log("rawdz: %.2f -> %.2f (dead zone %d %%)", v, dead_zone((float)v), stick_deadzone());
     else if (IS("fxp_object_file")) { fxparam_choose(eq ? eq + 1 : ""); impbank_file_sync(); }
-    else if (IS("fxdir")) { char v[128]; fx_page_row_value(4, v, sizeof v); od2_log("fxdir: %s", v); }   /* on IMP-RESPONSE's page */
-    else if (IS("fxsound")) {                         /* IMP-RESPONSE's Sound row, its key and the line under the page */
+    else if (IS("fxdir")) { char v[128]; fx_page_row_value(4, v, sizeof v); od2_log("fxdir: %s", v); }   /* on RESPONSE's page */
+    else if (IS("fxsound")) {                         /* RESPONSE's Sound row, its key and the line under the page */
         char v[FXP_NAME]; fxparam_row_value(FX_OBJECT, 3, v, sizeof v);
         const char *h = fxparam_help(FX_OBJECT);
         od2_log("fxsound: %s | key %d | help %s", v, fxparam_sound_key(), h ? h : "");

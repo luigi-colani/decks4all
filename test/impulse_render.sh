@@ -20,7 +20,7 @@ hasnt one " 0.00 BPM PLAY"
 cmp "$base/one.wav" "$base/two.wav" || { echo "FAIL impulse_render: two renders differ"; exit 1; }
 if cmp -s "$base/one.wav" "$base/dry.wav"; then echo "FAIL impulse_render: SWELL is not heard"; exit 1; fi
 
-# IMP-RESPONSE playing a file of its own: the same bytes twice, and another sound than
+# RESPONSE playing a file of its own: the same bytes twice, and another sound than
 # SPRING (which also plays when the file is not there)
 mkdir -p "$base/data/impulses"
 ffmpeg -loglevel error -f lavfi -i "aevalsrc=(random(1)-0.5)*exp(-8*t):d=0.6:s=48000" -ac 2 "$base/data/impulses/room.wav"
@@ -35,7 +35,7 @@ object gone nowhere.wav
 cmp "$base/own1.wav" "$base/own2.wav" || { echo "FAIL impulse_render: two renders with an own file differ"; exit 1; }
 if cmp -s "$base/own1.wav" "$base/spring.wav"; then echo "FAIL impulse_render: the own file is not heard"; exit 1; fi
 cmp "$base/gone.wav" "$base/spring.wav" || { echo "FAIL impulse_render: a missing file does not play as SPRING"; exit 1; }
-if cmp -s "$base/spring.wav" "$base/dry.wav"; then echo "FAIL impulse_render: IMP-RESPONSE is not heard"; exit 1; fi
+if cmp -s "$base/spring.wav" "$base/dry.wav"; then echo "FAIL impulse_render: RESPONSE is not heard"; exit 1; fi
 
 # two impulse effects on a deck: the engine silences the waiting one in a copy of
 # the amounts, so the locked UP keeps its amount while DOWN is held

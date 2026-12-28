@@ -88,7 +88,7 @@ static const Own *const OWN[NFX][3] = {
 
 const char *FX_NAMES[NFX] = {
     "OFF", "LOW-PASS", "HIGH-PASS", "ECHO", "REVERB", "ROLL", "GATE", "CRUSH", "FLANGER", "NOISE",
-    "WASH-OUT", "FREEZE", "SWELL", "BURST", "IMP-RESPONSE" };
+    "WASH-OUT", "FREEZE", "SWELL", "BURST", "RESPONSE" };
 static const char *const KEY[NFX] = {
     "", "lpf", "hpf", "echo", "reverb", "roll", "gate", "crush", "flanger", "noise", "wash", "freeze",
     "swell", "burst", "object" };

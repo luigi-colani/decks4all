@@ -3605,7 +3605,7 @@ static void draw_credits(void) {
     draw_hints(SCREEN_H - 44);
 }
 
-/* Settings > Recording directory, or IMP-RESPONSE's Sound folder (recui.c) */
+/* Settings > Recording directory, or RESPONSE's Sound folder (recui.c) */
 static void draw_recdir(void) {
     char b[1100];
     backdrop();

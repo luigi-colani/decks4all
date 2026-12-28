@@ -25,7 +25,7 @@ int  imp_swell_frames(double bpm, float beats, int rate);   /* bpm < 1: 120; hal
  * for and puts it in `ready`; 1 if it made something. Without memory nothing
  * is put there, and the same want is not tried again. One thread at a time.
  *
- * An IMP-RESPONSE key with an arg of NIMPOBJ and up is the user's file `file` (a
+ * A RESPONSE key with an arg of NIMPOBJ and up is the user's file `file` (a
  * full path, or NULL). If that cannot be played, SPRING is made under the same
  * key. *state (may be NULL) is set then: 0 the file, 1 not found, 2 cannot be
  * read; it is left alone when no file was tried. */

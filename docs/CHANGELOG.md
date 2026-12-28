@@ -17,10 +17,10 @@
   drone, with a Repeat time of 25 to 500 ms. Both are new, after NOISE. ECHO with Repeats above 55 % can ring out
   up to 25 s instead of the usual 6 s. A linked version without these effects
   ignores the choice.
-- **SWELL, BURST and IMP-RESPONSE** stick effects, after FREEZE: a reverse-reverb-like
+- **SWELL, BURST and RESPONSE** stick effects, after FREEZE: a reverse-reverb-like
   swell that lands on the beat, a hard-cut burst of reverb, and the track played
   through a spring, a metal plate, a pipe, a tin can or a WAV file of your own
-  (folder `impulses` in the data folder, or another one chosen with IMP-RESPONSE's
+  (folder `impulses` in the data folder, or another one chosen with RESPONSE's
   Sound folder row, in the folder chooser of the recorder). Of the three, one sounds per deck at a
   time; the newest push wins. They use partitioned convolution, with the
   impulses made on a background thread (`src/convolve.c`, `src/impulse.c`,

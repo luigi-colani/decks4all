@@ -24,7 +24,7 @@ A single- or double-deck DJ player written in C11 on SDL2.
 > the background analysis, the system time in the settings, and **stick
 > effect settings** (an Effect settings page, four stick curves, a maximum
 > strength, a stick dead zone) with the new WASH-OUT, FREEZE, SWELL, BURST and
-> IMP-RESPONSE effects (IMP-RESPONSE also plays your own WAV files). See
+> RESPONSE effects (RESPONSE also plays your own WAV files). See
 > [Specific features of this fork](#specific-features-of-this-fork).
 >
 > Upstream's additions from 1.5.6 to 1.6.2 (FN layer hot cues, the shared
@@ -109,7 +109,7 @@ reported on this fork's issue tracker.
   decks do (proposed upstream, [#35](https://github.com/kimschultzdev/decks4all/pull/35))
 - [Stick effects](#stick-effects): settings for each stick effect, a response
   curve and a maximum strength, and the WASH-OUT, FREEZE, SWELL, BURST and
-  IMP-RESPONSE effects
+  RESPONSE effects
 - [Recording the set](#recording-the-set) to WAV, FLAC or MP3
 - [USB sticks and a Samba share](#usb-sticks-and-a-samba-share): sticks that
   can be pulled out when idle, a network folder, read-only
@@ -627,14 +627,14 @@ action rows. The rows, choices and defaults are listed in
   lengths are halved).
 - **BURST:** a dense burst of reverb after each hit, cut off hard after 0.15,
   0.25 or 0.4 s.
-- **IMP-RESPONSE:** the track played through a thing: SPRING, METAL PLATE, PIPE,
+- **RESPONSE:** the track played through a thing: SPRING, METAL PLATE, PIPE,
   TIN CAN, or a WAV file of your own.
 - **Your own sounds:** put WAV files into the `impulses` folder in the app's
-  data folder; they follow TIN CAN in IMP-RESPONSE's **Sound** row. The first second
+  data folder; they follow TIN CAN in RESPONSE's **Sound** row. The first second
   of each is used. The **Sound folder** row under it takes another folder, for
-  example on a USB stick, with the folder list of the recorder. [CONTROLS.md](port/decks4all/CONTROLS.md#your-own-sounds-for-imp-response)
+  example on a USB stick, with the folder list of the recorder. [CONTROLS.md](port/decks4all/CONTROLS.md#your-own-sounds-for-response)
   has the file rules.
-- **One of the three per deck:** of SWELL, BURST and IMP-RESPONSE only one sounds on
+- **One of the three per deck:** of SWELL, BURST and RESPONSE only one sounds on
   a deck at a time. The newest push wins and the other fades out; a locked one
   comes back when the newest is released. All other effects combine freely, and
   the decks do not affect each other. The reason is the load on the handheld.
@@ -650,7 +650,7 @@ action rows. The rows, choices and defaults are listed in
   usual 6 s, at most 25 s.
 - **Linked devices:** the curve and the maximum come from the controller that
   is pushed, the sound settings from the device that plays. An older version
-  ignores WASH-OUT, FREEZE, SWELL, BURST and IMP-RESPONSE. The settings apply to
+  ignores WASH-OUT, FREEZE, SWELL, BURST and RESPONSE. The settings apply to
   both decks and both directions. No sound files are sent: a deck plays the
   files of the device it runs on.
 - **Measured on the R36 Ultra** (effect code alone, in a small test program):
@@ -660,13 +660,13 @@ action rows. The rows, choices and defaults are listed in
   key lock, share of one core): 7 % without effects and 14 % with ECHO and
   REVERB locked on both decks, both the same as the version before; 24 % with
   WASH-OUT and FREEZE locked on both decks, about 4 % per effect. No dropouts.
-- **Measured on the R36 Ultra** (SWELL, BURST and IMP-RESPONSE: whole app without
+- **Measured on the R36 Ultra** (SWELL, BURST and RESPONSE: whole app without
   display, two decks with key lock, impulses of 1 s, processor held at
   1296 MHz; load of the audio callback, average / highest block): no impulse
   effect 3 / 5 %, two (one per deck) 30 / 62 %, four (before the
   one-per-deck rule) 55 / 90 %. With the clock left to the system, two gave
   42 / 92 %. These runs took 20 s each.
-- **10 minutes on the R36 Ultra** (the same two decks, IMP-RESPONSE locked on both,
+- **10 minutes on the R36 Ultra** (the same two decks, RESPONSE locked on both,
   SWELL pushed over it every 40 s, one tempo changing, the clock left to the
   system): 42 % on average, no silent gap. Single blocks took up to 110 % of
   their time. The computing itself stayed below 60 % in a separate run of two
@@ -676,13 +676,13 @@ action rows. The rows, choices and defaults are listed in
   0.5 s, an own file about 0.3 s (0.65 s for 96 kHz / 24 bit).
 - **Still to do:** judging the effects by ear, trying them by hand on the R36
   Ultra, trying touch on the Effect settings page, trying it with linked
-  devices, Windows and macOS builds with SWELL, BURST and IMP-RESPONSE.
+  devices, Windows and macOS builds with SWELL, BURST and RESPONSE.
 - **Tests:** `test/fxparam_test.c` (the rows, choices, defaults and saving),
   `test/fx_test.c` (the same sound as before, every setting audible, WASH-OUT,
   FREEZE and the impulse effects), `test/stick_curve.sh` (curve, maximum and
   dead zone from the stick to the effect), `test/fx_page.sh` (the Effect
   settings page, the dead zone row and the own files, read back from
-  `settings.conf`). For SWELL, BURST and IMP-RESPONSE: `make convolve-test` (against
+  `settings.conf`). For SWELL, BURST and RESPONSE: `make convolve-test` (against
   a direct calculation), `make impulse-test` (the sounds, loudness and WAV
   files), `make impbank-test` (the background thread and the folder),
   `test/impulse_render.sh` (offline renders), and `make convolve-bench` /
