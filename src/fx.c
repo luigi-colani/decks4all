@@ -2,10 +2,13 @@
  * SPDX-License-Identifier: GPL-3.0-or-later -- see LICENSE */
 /* Stick FX: one slot for stick UP and one for stick DOWN on each deck.
  *
- * Every effect here is cheap on purpose (a Cortex-A35 runs two decks of
+ * The effects here are cheap on purpose (a Cortex-A35 runs two decks of
  * WSOLA key lock beside them): a handful of multiply-adds per sample, no FFT,
- * no oversampling. A slot costs nothing while it is at rest; echo, reverb,
- * wash-out and freeze keep ringing after the stick springs back (spill-over)
+ * no oversampling. SWELL, BURST and OBJECT are the exception: they play an
+ * impulse response (convolve.c), which another thread makes; here it is only
+ * asked for, taken over and mixed, without locks or allocation (impport.h).
+ * A slot costs nothing while it is at rest; echo, reverb, wash-out, freeze and
+ * the impulse effects keep ringing after the stick springs back (spill-over)
  * and then go quiet.
  *
  * amount 0..1 comes from the stick (already scaled to the stick's real reach).
@@ -14,6 +17,7 @@
  * Tempo-based effects follow the deck's effective BPM and beat grid.
  */
 #include "od2.h"
+#include "impulse.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,6 +38,7 @@ static const int RV_AP[2]   = { 556, 441 };
 static const int CL_LEN[8] = { 2657, 3049, 3527, 3907, 4337, 4787, 5303, 5861 };
 #define CL_REP 0.1f           /* the Repeat time CL_LEN stands for */
 #define FREEZE_IN 0.43f       /* into the network: the drone as loud as the input */
+#define IMP_PIECE 256         /* the convolver is fed in pieces of this many frames */
 
 void fx_init(FxSlot *s, int rate) {
     memset(s, 0, sizeof *s);
@@ -49,6 +54,8 @@ void fx_init(FxSlot *s, int rate) {
     s->rng = 0x12345678u ^ (uint32_t)(uintptr_t)s;
     for (int i = 0; i < 8; i++) s->c_len[i] = s->c_base[i] = (int)(CL_LEN[i] * sc);
     s->c_rep = CL_REP;
+    s->i_dry = 1.f;
+    s->conv = conv_new(rate);                        /* 1 s, the longest impulse */
 }
 
 /* cutoff for the two filter effects; shared with the UI label */
@@ -85,6 +92,7 @@ static void sweep_clear(FxSlot *s) {
 }
 
 static int is_cloud(int type) { return type == FX_WASH || type == FX_FREEZE; }
+static int is_impulse(int type) { return type == FX_SWELL || type == FX_BURST || type == FX_OBJECT; }
 
 /* empty the network and put it at rest, in one go: about 34000 floats at
  * 44.1 kHz, 36400 at 48 kHz (FREEZE: up to five times that) */
@@ -112,6 +120,10 @@ static float freeze_catch(float rep) { return fmaxf(0.25f, 1.35f * rep); }
 
 static void reset_state(FxSlot *s, int type) {
     if (is_cloud(s->type) || is_cloud(type)) set_cloud(s, CL_REP);
+    if (is_impulse(s->type) || is_impulse(type)) {   /* the impulses go by imp_exchange */
+        if (s->conv) conv_reset(s->conv);
+        s->i_in = 0; s->i_dry = 1.f; s->i_seq++;
+    }
     s->type = type; s->since = 0; s->amt = 0; s->peak = 0; s->tail = 0;
     memset(s->f_ic, 0, sizeof s->f_ic); s->f_cut = 0; s->f_fade = 1.f; s->clear_pos = -1; s->send = 0;
     s->ed = 0; s->elp[0] = s->elp[1] = 0; s->ed_old = 0; s->exf = 0; s->e_div = 0; s->e_pend = 0; s->e_cnt = 0;
@@ -475,25 +487,118 @@ static void run_cloud(FxSlot *s, float *buf, int n, int rate, int freeze) {
     }
 }
 
+/* ---- SWELL, BURST and OBJECT: an impulse response ------------------------- */
+
+/* what the slot wants made, as one number: written on every call, at rest too,
+ * so the impulse is ready before the push */
+static void imp_want(FxSlot *s, int type, double bpm, int rate) {
+    uint64_t w = 0;
+    if (is_impulse(type)) {
+        ImpKey k = { type, 0, 0 };
+        if (type == FX_OBJECT) k.arg = (int)fxparam_num(FX_OBJECT, 0);
+        else if (type == FX_BURST) k.frames = (int)(fxparam_num(FX_BURST, 0) * rate + .5f);
+        else {
+            k.frames = imp_swell_frames(bpm, fxparam_num(FX_SWELL, 0), rate);
+            /* a tempo that wavers makes no new impulse each time: only this
+             * thread writes `want`, so it may read its own last one */
+            ImpKey last = imp_unpack(atomic_load_explicit(&s->imp.want, memory_order_relaxed));
+            if (last.type == type && abs(k.frames - last.frames) <= 0.005f * last.frames) k.frames = last.frames;
+        }
+        w = imp_pack(k, s->i_seq);
+    }
+    /* relaxed: the number is all there is to it, it publishes no memory */
+    atomic_store_explicit(&s->imp.want, w, memory_order_relaxed);
+}
+
+/* only this thread fills `done`, the other one only empties it */
+static int done_empty(FxSlot *s) { return !atomic_load_explicit(&s->imp.done, memory_order_relaxed); }
+
+/* give *it away to be freed, if there is room; 1 if it went */
+static int imp_give(FxSlot *s, ImpItem **it) {
+    if (!done_empty(s)) return 0;
+    /* release: our reads of the impulse come before it is freed over there */
+    atomic_store_explicit(&s->imp.done, *it, memory_order_release);
+    *it = NULL;
+    return 1;
+}
+
+/* The new impulse is the current one. There is room for the old one: i_next is
+ * only set while `done` is empty, and nothing is given away as long as it is. */
+static void imp_arrive(FxSlot *s) {
+    if (imp_give(s, &s->i_cur)) { s->i_cur = s->i_next; s->i_next = NULL; }
+}
+
+/* Give away what has to go and take what is ready. After a change of type the
+ * slot may hold two items; `done` takes one per call, i_next first. */
+static void imp_exchange(FxSlot *s, int type, int rest) {
+    if (s->i_next && s->i_next->key.type != type) imp_give(s, &s->i_next);
+    if (s->i_cur && s->i_cur->key.type != type) imp_give(s, &s->i_cur);
+    if (s->i_next && rest) imp_arrive(s);             /* nothing to cross-fade */
+    if (s->i_next || !done_empty(s)) return;          /* one cross-fade at a time */
+    /* acquire: the item and its spectra are complete when we see the pointer */
+    ImpItem *it = atomic_exchange_explicit(&s->imp.ready, NULL, memory_order_acquire);
+    if (!it) return;
+    if (it->key.type != type) imp_give(s, &it);
+    else if (!s->i_cur) s->i_cur = it;
+    else if (rest) { imp_give(s, &s->i_cur); s->i_cur = it; }  /* nothing to hear: at once */
+    else s->i_next = it;
+}
+
+/* The first half of the stick brings the effect in, the second fades the track
+ * to "Track underneath". Without an impulse the track passes as it is. */
+static void run_impulse(FxSlot *s, int type, float *buf, int n, int rate) {
+    if (!s->conv || !s->i_cur || s->i_cur->key.type != type) return;
+    float a = s->amt, under = fxparam_num(type, 1);
+    float in_to = fminf(1.f, 2 * a), dry_to = 1.f - fmaxf(0.f, 2 * a - 1) * (1.f - under);
+    const float step = 1.f / (0.02f * rate);           /* 20 ms for a full swing */
+    /* ring until the impulse has run out, with the delay of the convolver */
+    int len = cv_kernel_frames(s->i_cur->k);
+    if (s->i_next && cv_kernel_frames(s->i_next->k) > len) len = cv_kernel_frames(s->i_next->k);
+    ring_for(s, (float)(len + 3 * CV_PART) / rate);
+    while (n > 0) {
+        int m = n < IMP_PIECE ? n : IMP_PIECE;
+        float mono[IMP_PIECE], wet[2 * IMP_PIECE];
+        for (int i = 0; i < m; i++) {
+            s->i_in = slew(s->i_in, in_to, step);
+            s->i_dry = slew(s->i_dry, dry_to, step);
+            mono[i] = (buf[2 * i] + buf[2 * i + 1]) * 0.5f * s->i_in;
+            buf[2 * i] *= s->i_dry; buf[2 * i + 1] *= s->i_dry;
+        }
+        if (conv_run(s->conv, s->i_cur->k, s->i_next ? s->i_next->k : NULL, mono, wet, m))
+            imp_arrive(s);
+        for (int i = 0; i < 2 * m; i++) buf[i] += wet[i];
+        buf += 2 * m; n -= m;
+    }
+    if (s->tail <= 0) {                    /* run out: from here on it costs nothing */
+        conv_reset(s->conv);
+        s->i_in = 0; s->i_dry = 1.f;
+    }
+}
+
 /* ---- dispatcher ----------------------------------------------------------- */
 void fx_process(FxSlot *s, int type, float target, float *buf, int n, double bpm, double phase0, int rate) {
     /* Restoring the host selection after a remote gesture must let the
      * delay decay. A new gesture can still take over immediately. */
-    if (target==0 && s->tail>0 && (s->type==FX_ECHO || s->type==FX_REVERB || is_cloud(s->type)))
+    if (target==0 && s->tail>0 && (s->type==FX_ECHO || s->type==FX_REVERB || is_cloud(s->type) || is_impulse(s->type)))
         type=s->type;
     if (type != s->type) reset_state(s, type);
+    /* before every return below: also a slot at rest, or no longer an impulse
+     * effect, asks and gives away */
+    imp_want(s, type, bpm, rate);
+    imp_exchange(s, type, s->amt <= 0 && target <= 0 && s->tail <= 0);
     if (s->clear_pos >= 0 && type == FX_ECHO && s->amt <= 0 && target <= 0 && s->tail <= 0) { sweep_clear(s); return; }
     if (type == FX_OFF) return;
     if (target < 0) target = 0; if (target > 1) target = 1;
     s->target = target;
-    /* ~5 ms smoothing; the cloud ramps its own gains, sample by sample */
-    s->amt += (target - s->amt) * (is_cloud(type) ? 1.f : 0.3f);
+    /* ~5 ms smoothing; the cloud and the impulses ramp their own gains, sample
+     * by sample */
+    s->amt += (target - s->amt) * (is_cloud(type) || is_impulse(type) ? 1.f : 0.3f);
     if (s->amt < 1e-4f && target == 0) s->amt = 0;
     int spill = type == FX_ECHO || type == FX_REVERB;   /* ring for ECHO_TAIL */
     if (s->amt > 0) {
         s->clear_pos = -1;
         if (s->amt > s->peak) s->peak = s->amt;
-        s->tail = spill ? ECHO_TAIL : 0.05f;           /* the cloud asks for more */
+        s->tail = spill ? ECHO_TAIL : 0.05f;           /* cloud and impulses ask for more */
         s->since = 0;
     } else {
         if (s->tail <= 0 && s->r_xf <= 0 && s->f_fade >= 1.f) {
@@ -504,7 +609,8 @@ void fx_process(FxSlot *s, int type, float target, float *buf, int n, double bpm
         }
         s->tail -= (float)n / rate;
         s->since += (float)n / rate;
-        if (s->tail <= 0 && type != FX_ROLL && !(type == FX_LPF || type == FX_HPF)) return;
+        /* an impulse's last block holds the end of its tail: run_impulse ends it */
+        if (s->tail <= 0 && type != FX_ROLL && !(type == FX_LPF || type == FX_HPF) && !is_impulse(type)) return;
     }
     s->peak *= 0.9995f;
     switch (type) {
@@ -519,5 +625,6 @@ void fx_process(FxSlot *s, int type, float target, float *buf, int n, double bpm
     case FX_NOISE:   run_noise(s, buf, n, rate); break;
     case FX_WASH:    run_cloud(s, buf, n, rate, 0); break;
     case FX_FREEZE:  run_cloud(s, buf, n, rate, 1); break;
+    case FX_SWELL: case FX_BURST: case FX_OBJECT: run_impulse(s, type, buf, n, rate); break;
     }
 }

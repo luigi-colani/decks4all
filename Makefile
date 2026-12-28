@@ -27,7 +27,7 @@ SRC = src/main.c src/engine.c src/track.c src/decoder.c src/analysis.c src/libra
       third_party/alac/alac_dec.c third_party/alac/ag_dec.c third_party/alac/dp_dec.c \
       third_party/alac/matrix_dec.c third_party/alac/ALACBitUtilities.c \
       src/cuering.c src/btout.c src/audiodev.c src/sticklight.c src/sysclock.c src/remote_copy.c src/fxparam.c src/convolve.c src/impulse.c
-HDR = src/link_cache.inc third_party/stb_image.h src/od2.h src/tmpname.h src/cachesrc.h src/plat.h src/m4a.h src/cuering.h src/btout.h src/audiodev.h src/sticklight.h src/fxparam.h src/convolve.h src/impulse.h src/sysclock.h third_party/minimp4.h $(wildcard third_party/faad2/libfaad/*.h) $(wildcard third_party/alac/*.h) third_party/yxml/yxml.h $(wildcard third_party/xwax/*.h) \
+HDR = src/link_cache.inc third_party/stb_image.h src/od2.h src/tmpname.h src/cachesrc.h src/plat.h src/m4a.h src/cuering.h src/btout.h src/audiodev.h src/sticklight.h src/fxparam.h src/convolve.h src/impport.h src/impulse.h src/sysclock.h third_party/minimp4.h $(wildcard third_party/faad2/libfaad/*.h) $(wildcard third_party/alac/*.h) third_party/yxml/yxml.h $(wildcard third_party/xwax/*.h) \
       src/recfile.h src/record.h $(wildcard third_party/lame/*.h) third_party/flac/flac_config.h $(wildcard third_party/flac/include/*/*.h) $(wildcard third_party/flac/src/include/*/*.h) $(wildcard third_party/flac/src/deduplication/*.c)
 
 CFLAGS  ?= -O3
@@ -286,9 +286,10 @@ build/fxparam_test: test/fxparam_test.c src/fxparam.c src/fxparam.h
 fx-test: build/fx_test
 	./build/fx_test
 # no fused multiply-add: equal arithmetic then gives equal bits (same_sound)
-build/fx_test: test/fx_test.c test/fx_reference.inc src/fx.c src/fxparam.c src/fxparam.h src/od2.h
+build/fx_test: test/fx_test.c test/fx_reference.inc src/fx.c src/fxparam.c src/fxparam.h src/od2.h \
+		src/impulse.c src/impulse.h src/impport.h src/convolve.c src/convolve.h
 	@mkdir -p build
-	$(CC) $(CFLAGS) -O2 -ffp-contract=off $$(sdl2-config --cflags) -Isrc -o $@ test/fx_test.c src/fx.c src/fxparam.c -lm
+	$(CC) $(CFLAGS) -O2 -ffp-contract=off $$(sdl2-config --cflags) -Isrc -o $@ test/fx_test.c src/fx.c src/fxparam.c src/impulse.c src/convolve.c -lm
 
 .PHONY: convolve-test convolve-bench convolve-bench-arm
 convolve-test: build/convolve_test
@@ -299,7 +300,7 @@ build/convolve_test: test/convolve_test.c src/convolve.c src/convolve.h
 .PHONY: impulse-test
 impulse-test: build/impulse_test
 	./build/impulse_test
-build/impulse_test: test/impulse_test.c src/impulse.c src/impulse.h src/convolve.c src/convolve.h
+build/impulse_test: test/impulse_test.c src/impulse.c src/impulse.h src/impport.h src/fxparam.h src/convolve.c src/convolve.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ test/impulse_test.c src/impulse.c src/convolve.c -lm
 # computing time of the convolution: build/convolve_bench[.aarch64] convolvers frames seconds

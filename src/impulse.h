@@ -5,6 +5,7 @@
  * callback. */
 #ifndef IMPULSE_H
 #define IMPULSE_H
+#include "impport.h"
 
 enum { IMP_SPRING, IMP_PLATE, IMP_PIPE, IMP_CAN, NIMPOBJ };
 typedef struct { float *l, *r; int frames; } Impulse;   /* from here: one block, r behind l */
@@ -16,5 +17,12 @@ int  imp_object(Impulse *m, int rate, int object);
 void imp_level(Impulse *m, int rate);                   /* the two loudness rules; silenced if no memory */
 void imp_free(Impulse *m);                              /* one of the makers' */
 int  imp_swell_frames(double bpm, float beats, int rate);   /* bpm <= 0: 120; halved until <= 1 s */
+
+/* The background side of a slot's port: frees `done`, makes what `want` asks
+ * for and puts it in `ready`; 1 if it made something. Without memory nothing
+ * is put there, and the same want is not tried again. One thread at a time. */
+int  imp_serve(ImpPort *p, int rate);
+void imp_item_free(ImpItem *it);                        /* NULL is fine */
+int  imp_live(void);                                    /* items made and not yet freed */
 
 #endif

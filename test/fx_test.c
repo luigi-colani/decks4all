@@ -3,8 +3,10 @@
 /* Stick effects and their settings (src/fx.c): with untouched settings the
  * sound is bit for bit the one of test/fx_reference.inc (src/fx.c of 48f7b76,
  * before the settings), and every setting can be heard. No SDL is linked.
- * WASH-OUT and FREEZE are new and have tests of their own. */
+ * WASH-OUT, FREEZE, SWELL, BURST and OBJECT are new and have tests of their
+ * own. render() plays the thread that makes the impulses (imp_serve). */
 #include "../src/od2.h"
+#include "../src/impulse.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -44,6 +46,21 @@ static void (*hook)(float t, int *type, float *amount, double *bpm);
 
 static int catches;           /* times FREEZE began to catch in the last render */
 
+/* the thread that makes the impulses: looks before every block, from
+ * `serve_from` to `serve_until`, `serve_lag` blocks after a new want (-1: 1 to
+ * 5 blocks, at random) */
+static float serve_from, serve_until = 1e9f;
+static int serve_lag, made;
+static int block_size = BLOCK;
+
+static void free_slot(FxSlot *s) {
+    imp_item_free(s->i_cur); imp_item_free(s->i_next);
+    imp_item_free(atomic_exchange(&s->imp.ready, NULL));
+    imp_item_free(atomic_exchange(&s->imp.done, NULL));
+    conv_free(s->conv);
+    free(s->eb); free(s->ro); free(s->rb);
+}
+
 static void render(Init init, Process process, Run r, const float *in, float *out, int frames) {
     static FxSlot s;
     init(&s, RATE);
@@ -51,21 +68,32 @@ static void render(Init init, Process process, Run r, const float *in, float *ou
     memcpy(out, in, sizeof(float) * 2 * (size_t)frames);
     catches = 0;
     int was = 0;
-    for (int i = 0; i < frames; i += BLOCK) {
-        int n = frames - i < BLOCK ? frames - i : BLOCK;
+    uint64_t seen = 0;
+    int wait = 0;
+    uint32_t lag = 0x1a9u;
+    made = 0;
+    for (int i = 0; i < frames; i += block_size) {
+        int n = frames - i < block_size ? frames - i : block_size;
         float t = (float)i / RATE;
         int held = t < r.release;
         float a = !held ? 0 : t < r.rise ? r.top * t / r.rise : r.top;
         int type = held ? r.type : r.after;
         double bpm = r.bpm;
         if (hook) hook(t, &type, &a, &bpm);
+        uint64_t w = atomic_load(&s.imp.want);
+        if (w != seen) {
+            seen = w; lag ^= lag << 13; lag ^= lag >> 17; lag ^= lag << 5;
+            wait = serve_lag < 0 ? 1 + (int)(lag % 5) : serve_lag;
+        }
+        if (wait > 0) wait--;
+        else if (t >= serve_from && t < serve_until) made += imp_serve(&s.imp, RATE);
         process(&s, type, a, out + 2 * i, n, bpm, i * bpm / 60.0 / RATE, RATE);
         if (process == fx_process) {                    /* c_state 1: catching */
             if (s.c_state == 1 && was != 1) catches++;
             was = s.c_state;
         }
     }
-    free(s.eb); free(s.ro); free(s.rb);
+    free_slot(&s);
 }
 
 static float *buffer(int frames) {
@@ -121,7 +149,7 @@ static void same_sound(void) {
 static void each_setting_is_heard(void) {
     int frames = SEC(8);
     float *in = music(frames, 124), *def = buffer(frames), *out = buffer(frames);
-    for (int t = FX_LPF; t < FX_SWELL; t++) {     /* the impulse effects make no sound yet */
+    for (int t = FX_LPF; t < NFX; t++) {
         Run r = { t, t, 1, 3, 4, 124 };
         fxparam_defaults();
         render(fx_init, fx_process, r, in, def, frames);
@@ -897,6 +925,362 @@ static void filter_cut(void) {
     free(in); free(out);
 }
 
+/* ---- SWELL, BURST and OBJECT ---------------------------------------------- */
+#define PART ((float)CV_PART / RATE)
+
+static void serve_all(void) { serve_from = 0; serve_until = 1e9f; serve_lag = 0; block_size = BLOCK; hook = NULL; fxparam_defaults(); }
+
+/* a click on a beat: the loudest 5 ms of the effect lie one length later */
+static void swell_on_the_beat(double bpm, int beats_row, double beats) {
+    double beat = 60.0 / bpm, len = beats * beat;
+    int click = SEC(3 * beat), frames = click + SEC(2), w = SEC(.005);
+    float *in = buffer(frames), *out = buffer(frames);
+    in[2 * click] = in[2 * click + 1] = .5f;
+    serve_all();
+    g_fxp[FX_SWELL].p[0] = beats_row;
+    render(fx_init, fx_process, (Run){ FX_SWELL, FX_SWELL, .5f, 0, 99, bpm }, in, out, frames);
+    double e = 0, best = 0;
+    int at = 0;
+    for (int i = click + 1; i < frames; i++) {
+        float l = out[2 * i] - in[2 * i], r = out[2 * i + 1] - in[2 * i + 1];
+        e += l * l + r * r;
+        if (i - w > click) {
+            float ol = out[2 * (i - w)], or_ = out[2 * (i - w) + 1];
+            e -= ol * ol + or_ * or_;
+        }
+        if (e > best) { best = e; at = i - w / 2; }
+    }
+    double err = 1000 * ((double)(at - click) / RATE - len);
+    printf("swell at %g BPM, %g beat(s) setting: peak %+.2f ms from %.4f s\n", bpm, fxparam_num(FX_SWELL, 0), err, len);
+    CHECK(best > 0 && fabs(err) <= 5, "swell on the beat at %g BPM: %+.2f ms", bpm, err);
+    serve_all();
+    free(in); free(out);
+}
+
+/* how far a 200 Hz output bends from a smooth sine: the largest second
+ * difference over what a sine of the channel's peak has (a jump is far above) */
+static float bend(const float *p, float from, float to) {
+    float worst = 0, w = (float)(2 * M_PI * 200 / RATE);
+    for (int c = 0; c < 2; c++) {
+        float peak = 0, d = 0;
+        for (int i = SEC(from); i < SEC(to); i++) {
+            peak = fmaxf(peak, fabsf(p[2 * i + c]));
+            d = fmaxf(d, fabsf(p[2 * i + 2 + c] - 2 * p[2 * i + c] + p[2 * i - 2 + c]));
+        }
+        worst = fmaxf(worst, d / (w * w * peak));
+    }
+    return worst;
+}
+
+/* the tempo moving while SWELL is held: no click, and no pile-up of impulses.
+ * Noise by the largest step. A sine, whose level differs from one length to
+ * the next, by how smooth it stays: the straight cross-fade of two sines has
+ * corners at its ends, at most 2 * peak / (2 * CV_PART) on top of the sine */
+static void slide(float t, int *type, float *a, double *bpm) {
+    (void)type; (void)a;
+    *bpm = t < 2 ? 120 : t < 6 ? 120 + 1.5 * (t - 2) : 126;
+}
+static void swell_tempo_slides(int tone) {
+    int frames = SEC(8);
+    float *in = tone ? buffer(frames) : noise(frames, .25f, 0), *a = buffer(frames), *b = buffer(frames);
+    if (tone) sine(in, 0, frames, 200, .25f);
+    serve_all();
+    g_fxp[FX_SWELL].p[1] = 0;                         /* the effect alone */
+    Run r = { FX_SWELL, FX_SWELL, 1, 0, 99, 120 };
+    render(fx_init, fx_process, r, in, a, frames);
+    hook = slide;
+    render(fx_init, fx_process, r, in, b, frames);
+    float steady = tone ? bend(a, 1.5f, 7.5f) : step_in(a, 1.5f, 7.5f);
+    float moved = tone ? bend(b, 1.5f, 7.5f) : step_in(b, 1.5f, 7.5f);
+    const char *what = tone ? "200 Hz, bend" : "noise, step";
+    printf("swell tempo slide (%s): %.4f, steady %.4f (%.2f x), %d impulses\n", what, moved, steady, moved / steady, made);
+    float w = (float)(2 * M_PI * 200 / RATE);
+    float most = tone ? steady + 2 / (2 * CV_PART * w * w) : 1.5f * steady;
+    CHECK(moved <= most, "swell tempo slide (%s): %.4f, steady %.4f, at most %.4f", what, moved, steady, most);
+    CHECK(made >= 5 && made <= 12, "swell tempo slide: %d impulses for 5 %% of tempo", made);
+    CHECK(differ(a, b, 4, 8), "swell tempo slide: the length did not follow");
+    serve_all();
+    free(in); free(a); free(b);
+}
+
+static void burst_closes(void) {
+    int frames = SEC(3), click = SEC(1);
+    float *in = buffer(frames), *out = buffer(frames);
+    in[2 * click] = in[2 * click + 1] = .5f;
+    for (int k = 0; k < 3; k++) {
+        serve_all();
+        g_fxp[FX_BURST].p[0] = k;
+        float secs = fxparam_num(FX_BURST, 0), end = 1 + PART + secs + .005f;
+        render(fx_init, fx_process, (Run){ FX_BURST, FX_BURST, 1, 0, 99, 124 }, in, out, frames);
+        float during = rms(out, 1 + PART, 1 + PART + secs), after = rms(out, end + .01f, end + .06f);
+        printf("burst %g s: 10 ms after its end %.1f dB\n", secs, db_of(after, during));
+        CHECK(during > 1e-4f && db_of(after, during) <= -40, "burst %g s: %.1f dB after its end", secs, db_of(after, during));
+    }
+    serve_all();
+    free(in); free(out);
+}
+
+static void object_sounds_differ(void) {
+    int frames = SEC(3);
+    float *in = noise(frames, .25f, 0), *out[4];
+    for (int k = 0; k < 4; k++) {
+        out[k] = buffer(frames);
+        serve_all();
+        g_fxp[FX_OBJECT].p[0] = k;
+        render(fx_init, fx_process, (Run){ FX_OBJECT, FX_OBJECT, 1, 0, 99, 124 }, in, out[k], frames);
+        CHECK(rms(out[k], 1.5f, 3) > .02f, "object %d: silent", k);
+        for (int j = 0; j < k; j++) {
+            double e = 0;
+            for (int i = 2 * SEC(1.5f); i < 2 * frames; i++) e += (out[k][i] - out[j][i]) * (out[k][i] - out[j][i]);
+            float d = (float)sqrt(e / (2 * (frames - SEC(1.5f))));
+            CHECK(d > .3f * rms(out[k], 1.5f, 3), "object sounds %d and %d are alike", j, k);
+        }
+    }
+    serve_all();
+    for (int k = 0; k < 4; k++) free(out[k]);
+    free(in);
+}
+
+/* the track: full up to half, then down to Track underneath. A click comes
+ * through at once; the effect follows a part later */
+static void stick_law(int type) {
+    int frames = SEC(3), click = SEC(1.5f);
+    float *in = buffer(frames), *out = buffer(frames);
+    in[2 * click] = .5f; in[2 * click + 1] = -.25f;    /* mono .125: not silent */
+    float wet[4];
+    for (int u = 0; u < 3; u++)
+        for (int k = 0; k < 4; k++) {
+            float a = .25f * (k + 1), under = .5f * u;
+            serve_all();
+            g_fxp[type].p[1] = u;
+            CHECK(fxparam_num(type, 1) == under, "stick law: underneath row");
+            render(fx_init, fx_process, (Run){ type, type, a, 0, 99, 124 }, in, out, frames);
+            float dry = out[2 * click] / in[2 * click], want = 1 - fmaxf(0, 2 * a - 1) * (1 - under);
+            CHECK(fabsf(dry - want) <= .01f, "stick law: %s at %.2f, under %g: dry %.4f, not %.4f",
+                  FX_NAMES[type], a, under, dry, want);
+            wet[k] = rms(out, 1.5f + PART, 2.5f);
+            float in_to = fminf(1, 2 * a);
+            CHECK(wet[0] > 0 && fabsf(wet[k] / wet[0] - in_to / .5f) <= .02f * in_to / .5f,
+                  "stick law: %s at %.2f: effect %.3f x that at .25", FX_NAMES[type], a, wet[k] / wet[0]);
+        }
+    serve_all();
+    free(in); free(out);
+}
+
+static void not_ready_passes(int type) {
+    int frames = SEC(3);
+    float *in = noise(frames, .25f, 0), *out = buffer(frames);
+    serve_all();
+    serve_from = 1e9f;
+    render(fx_init, fx_process, (Run){ type, type, 1, .5f, 2, 124 }, in, out, frames);
+    CHECK(!differ(out, in, 0, 3), "%s never ready: %d samples changed", FX_NAMES[type], differ(out, in, 0, 3));
+    /* ready in the middle of a push */
+    memset(in, 0, sizeof(float) * 2 * (size_t)frames);
+    sine(in, 0, frames, 200, .25f);
+    serve_from = 1.5f;
+    g_fxp[type].p[1] = 0;
+    render(fx_init, fx_process, (Run){ type, type, 1, 0, 99, 124 }, in, out, frames);
+    CHECK(!differ(out, in, 0, 1.49f), "%s not yet ready: the track is changed", FX_NAMES[type]);
+    CHECK(differ(out, in, 1.6f, 3), "%s: did not come in when ready", FX_NAMES[type]);
+    float dry = step_in(in, 0, 1), later = step_in(out, 2.6f, 2.99f), at = step_in(out, 1.45f, 2.5f);
+    printf("%s ready mid-push: largest step %.4f, track %.4f, effect %.4f\n", FX_NAMES[type], at, dry, later);
+    CHECK(at <= 1.5f * fmaxf(dry, later), "%s ready mid-push: click %.4f", FX_NAMES[type], at);
+    serve_all();
+    free(in); free(out);
+}
+
+static void cycle_types(float t, int *type, float *a, double *bpm) {
+    static const int T[4] = { FX_SWELL, FX_OBJECT, FX_ECHO, FX_OBJECT };
+    (void)bpm; (void)a;
+    *type = T[(int)(t * 10) % 4];
+}
+static void type_changes_midway(void) {
+    int frames = SEC(6);
+    float *in = noise(frames, .25f, 0), *out = buffer(frames);
+    serve_all();
+    serve_lag = -1;
+    hook = cycle_types;
+    render(fx_init, fx_process, (Run){ FX_SWELL, FX_SWELL, 1, 0, 99, 124 }, in, out, frames);
+    float peak = 0;
+    int finite = 1;
+    for (int i = 0; i < 2 * frames; i++) {
+        if (!isfinite(out[i])) finite = 0;
+        else if (fabsf(out[i]) > peak) peak = fabsf(out[i]);
+    }
+    printf("type changes every 100 ms: %d impulses made, peak %.3f, %d left\n", made, peak, imp_live());
+    CHECK(finite && peak < 4 * .25f, "type changes: peak %g, finite %d", peak, finite);
+    CHECK(made >= 30, "type changes: only %d impulses (the effect does not come back)", made);
+    CHECK(!imp_live(), "type changes: %d impulses not freed", imp_live());
+    serve_all();
+    free(in); free(out);
+}
+
+/* another type in the middle of a cross-fade: two impulses have to go, one
+ * after the other, and the second waits while nobody empties `done` */
+static float back_at;                     /* when OBJECT is chosen again */
+static void leave_mid_fade(float t, int *type, float *a, double *bpm) {
+    (void)bpm; (void)a;
+    int block = (int)(t * RATE / BLOCK + .5f);
+    g_fxp[FX_OBJECT].p[0] = block < 86 ? 0 : 2;         /* served and taken in 87 */
+    *type = block < 88 || t >= back_at ? FX_OBJECT : FX_ECHO;
+    serve_from = block >= 88 && t < 2 ? 1e9f : 0;
+}
+static void type_change_mid_fade(float back) {
+    int frames = SEC(4);
+    float *in = noise(frames, .25f, 0), *out = buffer(frames);
+    serve_all();
+    back_at = back;
+    hook = leave_mid_fade;
+    render(fx_init, fx_process, (Run){ FX_OBJECT, FX_OBJECT, 1, 0, 99, 124 }, in, out, frames);
+    CHECK(made >= 2 && differ(out, in, 3.5f, 4), "type change mid-fade (back at %.2f s): the effect is gone", back);
+    CHECK(!imp_live(), "type change mid-fade (back at %.2f s): %d impulses lost", back, imp_live());
+    serve_all();
+    free(in); free(out);
+}
+
+/* the other type is chosen and nobody makes its impulse: the old one is silent */
+static void to_burst(float t, int *type, float *a, double *bpm) {
+    (void)bpm; (void)a;
+    *type = t < 2 ? FX_OBJECT : FX_BURST;
+}
+static void wrong_type_never_sounds(void) {
+    int frames = SEC(4);
+    float *in = noise(frames, .25f, 0), *out = buffer(frames);
+    serve_all();
+    serve_until = 1;
+    hook = to_burst;
+    render(fx_init, fx_process, (Run){ FX_OBJECT, FX_OBJECT, 1, 0, 99, 124 }, in, out, frames);
+    CHECK(differ(out, in, 1, 2), "wrong type: OBJECT never sounded");
+    CHECK(!differ(out, in, 2.05f, 4), "wrong type: the old impulse sounds as BURST");
+    CHECK(!imp_live(), "wrong type: %d impulses not freed", imp_live());
+    serve_all();
+    free(in); free(out);
+}
+
+/* noise, released at 16 blocks of 4096, then silence, then noise again */
+static void tail_ends(int type) {
+    float release = 65536.f / RATE, again = 4;
+    int frames = SEC(5);
+    float *in = noise(frames, .25f, 0), *out = buffer(frames), *big = buffer(frames);
+    silence(in, 65536, SEC(again));
+    serve_all();
+    float len = type == FX_SWELL ? 60.f / 124 : type == FX_BURST ? .255f : 1;
+    float end = release + len + 3 * PART + .03f;
+    Run r = { type, type, 1, 0, release, 124 };
+    render(fx_init, fx_process, r, in, out, frames);
+    CHECK(rms(out, release + .03f, release + .6f * len) > 1e-3f, "%s: no tail", FX_NAMES[type]);
+    float left = 0;
+    for (int i = 2 * SEC(end); i < 2 * SEC(again); i++) left += fabsf(out[i]);
+    CHECK(left == 0, "%s: not exact zero after the tail (%g)", FX_NAMES[type], left);
+    CHECK(!differ(out, in, again, 5), "%s at rest: the track is changed", FX_NAMES[type]);
+    float last = 0;                                   /* the tail is at its end when it is cut */
+    int stop = 0;
+    for (int i = 65536; i < SEC(again); i++) if (out[2 * i] != 0) stop = i;
+    for (int i = stop - 64; i <= stop; i++) last = fmaxf(last, fabsf(out[2 * i]));
+    printf("%s tail: ends %.3f s after the release, last samples %.1e\n", FX_NAMES[type],
+           (float)stop / RATE - release, last);
+    CHECK(last < 1e-3f, "%s: the tail is cut off at %g", FX_NAMES[type], last);
+    block_size = 4096;
+    render(fx_init, fx_process, r, in, big, frames);
+    float worst = 0;                      /* after the first block, when it has come in */
+    for (int i = 2 * SEC(1.2f); i < 2 * SEC(again); i++) worst = fmaxf(worst, fabsf(big[i] - out[i]));
+    CHECK(worst < 1e-5f, "%s: blocks of 4096 change the tail by %g", FX_NAMES[type], worst);
+    serve_all();
+    free(in); free(out); free(big);
+}
+
+/* a new push during the tail goes on with what is there */
+static float again_at;
+static void push_in_tail(float t, int *type, float *a, double *bpm) {
+    (void)type; (void)bpm;
+    *a = t < 1 || t >= again_at ? 1 : 0;
+}
+static void tail_goes_on(void) {
+    int frames = SEC(3);
+    float *in = noise(frames, .25f, 0), *a = buffer(frames), *b = buffer(frames);
+    silence(in, SEC(1), frames);
+    serve_all();
+    Run r = { FX_OBJECT, FX_OBJECT, 1, 0, 99, 124 };
+    hook = push_in_tail;
+    again_at = 99;
+    render(fx_init, fx_process, r, in, a, frames);
+    again_at = 1.2f;
+    render(fx_init, fx_process, r, in, b, frames);
+    CHECK(rms(a, 1.3f, 1.8f) > 1e-3f, "tail goes on: no tail");
+    CHECK(!differ(a, b, 1, 1.9f), "a push during the tail changes it (%d samples)", differ(a, b, 1, 1.9f));
+    serve_all();
+    free(in); free(a); free(b);
+}
+
+/* another sound while held: a cross-fade, then exactly the new one */
+static void to_pipe(float t, int *type, float *a, double *bpm) {
+    (void)type; (void)bpm; (void)a;
+    g_fxp[FX_OBJECT].p[0] = t < 2 ? 0 : 2;
+}
+static void sound_changes_while_held(void) {
+    int frames = SEC(5);
+    float *in = buffer(frames), *a = buffer(frames), *b = buffer(frames);
+    sine(in, 0, frames, 220, .25f);
+    serve_all();
+    Run r = { FX_OBJECT, FX_OBJECT, 1, 0, 99, 124 };
+    hook = to_pipe;
+    render(fx_init, fx_process, r, in, a, frames);
+    CHECK(made == 2, "sound changed: %d impulses", made);
+    hook = NULL;
+    g_fxp[FX_OBJECT].p[0] = 2;
+    render(fx_init, fx_process, r, in, b, frames);
+    float before = step_in(a, 1.5f, 1.99f), after = step_in(a, 3.5f, 4.5f), at = step_in(a, 1.99f, 2.5f);
+    float worst = 0;
+    for (int i = 2 * SEC(3.5f); i < 2 * frames; i++) worst = fmaxf(worst, fabsf(a[i] - b[i]));
+    printf("sound changed while held: largest step %.4f, before %.4f, after %.4f\n", at, before, after);
+    CHECK(at <= 1.5f * fmaxf(before, after), "sound changed: click %.4f", at);
+    CHECK(worst < 1e-4f, "sound changed: not the new sound (%g)", worst);
+    serve_all();
+    free(in); free(a); free(b);
+}
+
+/* the engine hands over pieces of any length */
+static void any_block_size(int type) {
+    static const int SIZE[3] = { 37, 1000, 4096 };
+    int frames = SEC(3);
+    float *in = noise(frames, .25f, 0), *a = buffer(frames), *b = buffer(frames);
+    serve_all();
+    Run r = { type, type, 1, 0, 99, 124 };
+    render(fx_init, fx_process, r, in, a, frames);
+    for (int k = 0; k < 3; k++) {
+        block_size = SIZE[k];
+        render(fx_init, fx_process, r, in, b, frames);
+        float worst = 0;
+        for (int i = 2 * SEC(1.5f); i < 2 * frames; i++) worst = fmaxf(worst, fabsf(a[i] - b[i]));
+        CHECK(worst < 1e-5f, "%s in pieces of %d: differs by %g", FX_NAMES[type], SIZE[k], worst);
+    }
+    serve_all();
+    free(in); free(a); free(b);
+}
+
+static void impulse_effects(void) {
+    swell_on_the_beat(80, 1, 1);
+    swell_on_the_beat(120, 1, 1);
+    swell_on_the_beat(174, 1, 1);
+    swell_on_the_beat(100, 2, 1);                     /* 2 beats are 1.2 s: halved */
+    swell_tempo_slides(0);
+    swell_tempo_slides(1);
+    burst_closes();
+    object_sounds_differ();
+    for (int t = FX_SWELL; t <= FX_OBJECT; t++) {
+        stick_law(t);
+        not_ready_passes(t);
+        tail_ends(t);
+        any_block_size(t);
+    }
+    type_changes_midway();
+    type_change_mid_fade(1.05f);          /* before `done` is emptied again */
+    type_change_mid_fade(3);
+    wrong_type_never_sounds();
+    tail_goes_on();
+    sound_changes_while_held();
+}
+
 int main(void) {
     same_sound();
     each_setting_is_heard();
@@ -952,6 +1336,7 @@ int main(void) {
     gate_open_time();
     division_of();
     filter_cut();
+    impulse_effects();
     if (fails) { printf("fx_test: %d failed\n", fails); return 1; }
     printf("fx_test: passed\n");
     return 0;

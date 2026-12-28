@@ -24,6 +24,7 @@
 #include "lowres.h"
 #include "sticklight.h"
 #include "fxparam.h"
+#include "impport.h"
 #include <SDL2/SDL.h>
 #include <stdint.h>
 #include <stdatomic.h>
@@ -396,6 +397,12 @@ typedef struct FxSlot {
     float  c_rep;                 /* FREEZE: the Repeat time c_len is set to, seconds */
     int    c_wait;                /* FREEZE: released, the amount not yet below 0.04 */
     float  since;                 /* seconds since the stick let go */
+    /* SWELL, BURST and OBJECT */
+    ImpPort imp;                  /* to and from the thread that makes impulses */
+    ImpItem *i_cur, *i_next;      /* playing; cross-fading to */
+    Conv  *conv;
+    float  i_in, i_dry;           /* gains into the effect and of the track */
+    unsigned i_seq;               /* stepped when the impulses are given away */
 } FxSlot;
 void  fx_init(FxSlot *s, int rate);
 void  fx_process(FxSlot *s, int type, float amount, float *buf, int n, double bpm, double phase0, int rate);

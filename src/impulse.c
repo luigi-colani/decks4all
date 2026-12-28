@@ -16,6 +16,7 @@
  * 12 dB; then the 12 dB win and the sound is quieter. */
 #include "impulse.h"
 #include "convolve.h"
+#include "fxparam.h"
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -318,4 +319,48 @@ int imp_object(Impulse *m, int rate, int object) {
     }
     fade_out(m, m->frames / 8);
     return finish(m, rate);
+}
+
+/* ---- serving a slot ------------------------------------------------------------ */
+static atomic_int g_live;
+
+int imp_live(void) { return atomic_load(&g_live); }
+
+void imp_item_free(ImpItem *it) {
+    if (!it) return;
+    cv_kernel_free(it->k);
+    free(it);
+    atomic_fetch_sub(&g_live, 1);
+}
+
+static ImpItem *item(ImpKey key, int rate) {
+    Impulse m;
+    int ok = key.type == FX_SWELL ? imp_swell(&m, rate, key.frames)
+           : key.type == FX_BURST ? imp_burst(&m, rate, (float)key.frames / rate)
+           : key.type == FX_OBJECT && imp_object(&m, rate, key.arg);
+    if (!ok) return NULL;
+    ImpItem *it = malloc(sizeof *it);
+    if (it) {
+        it->key = key;
+        it->k = cv_kernel(m.l, m.r, m.frames);
+        if (it->k) atomic_fetch_add(&g_live, 1);
+        else { free(it); it = NULL; }
+    }
+    imp_free(&m);
+    return it;
+}
+
+int imp_serve(ImpPort *p, int rate) {
+    /* acquire: the audio thread's last reads of the item are over before it is freed */
+    imp_item_free(atomic_exchange_explicit(&p->done, NULL, memory_order_acquire));
+    /* relaxed: the number is all there is to it, it publishes no memory */
+    uint64_t want = atomic_load_explicit(&p->want, memory_order_relaxed);
+    if (!want || want == p->made) return 0;
+    p->made = want;                       /* also on failure: no retry in a loop */
+    ImpItem *it = item(imp_unpack(want), rate);
+    if (!it) return 0;
+    /* release: the audio thread sees the finished item. An older one it has not
+     * taken comes back to us here (acquire), and is ours to free. */
+    imp_item_free(atomic_exchange_explicit(&p->ready, it, memory_order_acq_rel));
+    return 1;
 }
