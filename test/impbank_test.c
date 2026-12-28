@@ -86,7 +86,7 @@ static int audio(void *unused) {
                 switch (rnd(&r) % 4) {
                 case 0:  w = 0; break;
                 case 1:  w = swell(t); break;
-                case 2:  w = key(FX_BURST, 0, RATE / 10 + (int)(rnd(&r) % 4) * RATE / 10); break;
+                case 2:  w = swell(t / 2); break;
                 default: w = key(FX_OBJECT, (int)(rnd(&r) % NIMPOBJ), 0); break;
                 }
             }
@@ -197,7 +197,7 @@ static void random_changes(void) {
         CHECK(slot[i].nswell >= 3, "random, slot %d: only %d swells in %u ms", i, slot[i].nswell, (unsigned)ms);
         printf("random: slot %d, %d swells in %u ms\n", i, slot[i].nswell, (unsigned)ms);
     }
-    au_want[0] = swell(128); au_want[1] = key(FX_BURST, 0, RATE / 4);
+    au_want[0] = swell(128); au_want[1] = swell(100);
     au_want[2] = key(FX_OBJECT, IMP_PIPE, 0); au_want[3] = swell(174);
     all_arrived("after random changes");
     impbank_stop();

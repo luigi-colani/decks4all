@@ -415,7 +415,7 @@ Push a deck's stick first, then press SELECT:
   the stick still plays the up FX, and the other way round -- you can lock
   both. To unlock one, push the stick that way again and press SELECT. A push
   that gives no effect does not lock. A locked effect follows changes of its
-  stick curve and maximum strength. Of SWELL, BURST and RESPONSE only one sounds
+  stick curve and maximum strength. Of SWELL and RESPONSE only one sounds
   per deck, locked or not (see Stick FX).
 - **Backspin** -- stick at least 75 % left or right + SELECT: the deck spins
   backwards like a flicked record, slows down and stops (about 1.4 s); press
@@ -496,18 +496,16 @@ Your 1.1 skin carries over: SKY GLASS is now FRUTIGER AERO · SKY and DESKTOP
   shorter), locked to that deck's BPM; repeats ring out after you let go, keeping
   the division you chose.
 - **REVERB** small room-to-hall wash; also rings out after you let go.
-- **ROLL** loops a beat slice from the next grid line (1/2, 1/4, 1/8, 1/16 beat
-  as you push deeper); the track keeps running underneath and comes back in time.
-- **GATE** tempo-synced chop, same divisions as ROLL, deeper push = harder chop.
+- **ROLL** loops a beat slice from the next grid line that gets shorter without
+  steps as you push deeper (1/2 beat down to 1/16); the track keeps running underneath and comes back in time.
+- **GATE** chop that starts on the beat, same lengths as ROLL, deeper push = faster and
+  harder chop.
 - **CRUSH** bit depth and sample-rate reduction.
 - **FLANGER** slow sweep over 8 beats.
 - **NOISE** a white-noise riser laid over the track. With **Track underneath**
   below 100 % the push also fades the track out; at 0 % only the noise is left at a
   full push. **Noise type** chooses its colour and **Width** spreads it from the
   centre to both sides (see Effect settings).
-- **WASH-OUT** the push fades the track out while a long reverb takes over; at
-  a full push only the cloud is left. Letting go brings the track back and the
-  cloud rings out.
 - **FREEZE** catches the first moment after the push (a quarter of a second, up
   to 0.7 s with a long Repeat time) and holds it as a steady drone while the push or the lock lasts. New sound no longer
   enters it. With SWITCH, its default, it starts at the switch point and lets
@@ -518,23 +516,22 @@ Your 1.1 skin carries over: SKY GLASS is now FRUTIGER AERO · SKY and DESKTOP
 - **SWELL** each hit swells up behind itself, like a reversed reverb, and stops
   dead on the beat, one **Length** later. It follows the deck's tempo (120 BPM
   when none is known).
-- **BURST** a dense burst of reverb after each hit, cut off hard; on drums, the
-  gated reverb of the eighties.
 - **RESPONSE** the track played through a thing: a spring, a metal plate, a pipe,
   a tin can, or a WAV file of your own.
 - **OFF** that direction does nothing.
 
-For SWELL, BURST and RESPONSE the first half of the push brings the effect in,
+For SWELL and RESPONSE the first half of the push brings the effect in,
 and the second half fades the track down to **Track underneath** (at 100 % it
 does not fade). Letting go brings the track back, and what is inside the effect
-rings out, for about a second at most. The sound of each is made in the
+rings out: SWELL for a second at most, RESPONSE for the length of its file, at
+most 4 s. The sound of each is made in the
 background: after a change of Length or Sound the old one plays until the new
 one is ready, a moment later. Just after the effect is first chosen, the track
 may pass unchanged for that moment. On linked devices, when the other device
-pushes SWELL, BURST or RESPONSE and this deck's own choice for that direction is a
+pushes SWELL or RESPONSE and this deck's own choice for that direction is a
 different effect, the sound is made at each push, so it comes in a moment late.
 
-**One of the three per deck:** SWELL, BURST and RESPONSE sound one at a time on
+**One of the two per deck:** SWELL and RESPONSE sound one at a time on
 each deck. The newest push wins; the other fades out in 30 ms, also when it is
 only ringing out. A locked one stays locked and comes back when the newest is
 released (after about a third of a second, because a released stick fades out
@@ -546,11 +543,12 @@ other. The reason is the load on the handheld.
 chooses the effect (it never goes to OFF); the rows below belong to it. Last
 is **Reset this effect** (press A). Changes are heard at once, so a held or
 locked effect can be adjusted by ear (a held stick keeps sounding on this
-page). LOW-PASS, HIGH-PASS, ECHO, ROLL, GATE, FREEZE, SWELL, BURST and RESPONSE
+page). LOW-PASS, HIGH-PASS, ECHO, ROLL, GATE, FREEZE, SWELL and RESPONSE
 have a line under the rows that explains them: with a maximum of 85 % or less
-a filter never mutes the deck, and ECHO, ROLL and GATE pick the beat division from the strength
-(1/2, then 1/4 from 35 %, 1/8 from 60 %, 1/16 from 85 %), ROLL and GATE only
-while their Beat length is FROM THE STICK. With a maximum of 50 % SWELL, BURST
+a filter never mutes the deck, and ECHO picks the beat division from the strength
+(1/2, then 1/4 from 35 %, 1/8 from 60 %, 1/16 from 85 %). ROLL and GATE go from
+1/2 beat to 1/16 without steps while their Beat length is FROM THE STICK; in
+between they are not on the beat grid. With a maximum of 50 % SWELL
 and RESPONSE never fade the track.
 
 Rows on every effect:
@@ -590,15 +588,11 @@ Rows of each effect:
 | NOISE | Track underneath | 0 %, 50 %, 100 % | 100 % |
 | NOISE | Noise type | WHITE (hiss), PURPLE (thinner, sharper hiss), BROWN (deep rumble that opens up), PERLIN (soft, wavering tone that rises) | WHITE |
 | NOISE | Width | 0 % (centre) to 100 % (each side has its own noise), steps of 25 | 0 % |
-| WASH-OUT | Length | 4 s, 8 s, 15 s | 8 s |
-| WASH-OUT | Brightness | DARK, NORMAL, BRIGHT | NORMAL |
 | FREEZE | Track underneath | 0 %, 50 %, 100 % | 0 % |
 | FREEZE | Fade-out | 0.2 s, 1 s, 4 s | 1 s |
 | FREEZE | Repeat time | 25, 50, 100, 200, 350, 500 ms | 100 ms |
 | SWELL | Length | 1/2 BEAT, 1 BEAT, 2 BEATS | 1 BEAT |
 | SWELL | Track underneath | 0 %, 50 %, 100 % | 50 % |
-| BURST | Length | 0.15 s, 0.25 s, 0.4 s | 0.25 s |
-| BURST | Track underneath | 0 %, 50 %, 100 % | 100 % |
 | RESPONSE | Sound | SPRING, METAL PLATE, PIPE, TIN CAN, then your own files | SPRING |
 | RESPONSE | Sound folder | any folder (press A) | **impulses** in the app's data folder |
 | RESPONSE | Track underneath | 0 %, 50 %, 100 % | 0 % |
@@ -633,16 +627,17 @@ again looks for it once more. **Reset this effect** does not change the folder.
 - Up to 32 files, sorted by name. They follow TIN CAN in the **Sound** row,
   shown without `.wav`.
 - A quiet start (below -60 dB of the loudest point) is skipped; it is looked
-  for in the first 10 s. From there the first second is used, and a cut end
-  fades out over 50 ms.
+  for in the first 10 s. From there the first 4 s are used, and a cut end
+  fades out over half a second. Long files load the handheld more than short ones.
 - The loudness is matched to the built-in sounds. A file with a strong ringing
-  tone may come out quieter.
+  tone, or a long one, may come out quieter.
 - The choice is saved by file name. If the file is missing or cannot be read
   (a silent file counts as that), SPRING plays, the line under the page says
   **<name> not found: SPRING plays.** or **<name> cannot be read: SPRING
   plays.**, and the choice is kept for when the file is back.
 
-With the settings untouched the nine older effects sound exactly as before.
+With the settings untouched the older effects except ROLL and GATE sound
+exactly as before.
 Echo with Repeats above 55 % can ring out longer than the usual 6 s, at most 25 s.
 
 **Stick dead zone** (below the four stick action rows) is 5 % to 30 % in steps
@@ -651,8 +646,9 @@ of 1, 14 % by default, for both sticks. Until it is changed, `OD2_DEADZONE` in
 
 With two linked devices, the curve and the maximum come from the controller
 that is pushed; the sound settings, and your own files, come from the device
-that plays. A version without WASH-OUT, FREEZE, SWELL, BURST or RESPONSE ignores
-those choices.
+that plays. A version without FREEZE, SWELL or RESPONSE ignores
+those choices. A stick direction saved with WASH-OUT or BURST, which earlier
+versions had, is RESPONSE now.
 
 ### Crossfader curves
 - **SMOOTH** equal power: constant loudness all the way across (default).

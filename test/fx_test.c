@@ -3,7 +3,7 @@
 /* Stick effects and their settings (src/fx.c): with untouched settings the
  * sound is bit for bit the one of test/fx_reference.inc (src/fx.c of 48f7b76,
  * before the settings), and every setting can be heard. No SDL is linked.
- * WASH-OUT, FREEZE, SWELL, BURST and RESPONSE are new and have tests of their
+ * FREEZE, SWELL and RESPONSE are new and have tests of their
  * own. render() plays the thread that makes the impulses (imp_serve). */
 #include "../src/od2.h"
 #include "../src/impulse.h"
@@ -139,9 +139,11 @@ static int choices(int t, int j) {
 static int own_rows(int t) { return fxparam_rows(t) - 4; }
 
 /* ---- untouched settings sound as before ----------------------------------- */
+static int half_beat;
 static void same(Run r, int frames) {
     float *in = music(frames, r.bpm), *a = buffer(frames), *b = buffer(frames);
     fxparam_defaults();
+    if (half_beat) g_fxp[r.type].p[0] = 1;
     render(fx_init, fx_process, r, in, a, frames);
     render(ref_fx_init, ref_fx_process, r, in, b, frames);
     CHECK(!memcmp(a, b, sizeof(float) * 2 * (size_t)frames),
@@ -151,7 +153,13 @@ static void same(Run r, int frames) {
 }
 
 static void same_sound(void) {
-    for (int t = FX_LPF; t <= FX_NOISE; t++) same((Run){ t, t, 1, 3, 4, 124 }, SEC(8));
+    /* ROLL and GATE follow the stick without steps now, so they differ: only
+     * their 1/2 BEAT is compared, with a push that gave that before */
+    for (int t = FX_LPF; t <= FX_NOISE; t++) {
+        half_beat = t == FX_ROLL || t == FX_GATE;
+        same((Run){ t, t, half_beat ? .3f : 1, 3, 4, 124 }, SEC(8));
+    }
+    half_beat = 0;
     /* the spill-over ends where it did, also on a slow deck */
     for (int t = FX_ECHO; t <= FX_REVERB; t++) {
         same((Run){ t, t, .2f, .5f, 3, 60 }, SEC(16));
@@ -163,6 +171,7 @@ static void each_setting_is_heard(void) {
     int frames = SEC(8);
     float *in = music(frames, 124), *def = buffer(frames), *out = buffer(frames);
     for (int t = FX_LPF; t < NFX; t++) {
+        if (!fx_exists(t)) continue;
         Run r = { t, t, 1, 3, 4, 124 };
         fxparam_defaults();
         render(fx_init, fx_process, r, in, def, frames);
@@ -193,13 +202,14 @@ static void bounds(void) {
     uint32_t rng = 0xFEEDu;
     for (int i = 0; i < 2 * frames; i++) full[i] = frand(&rng);
     for (int t = FX_LPF; t < NFX; t++) {
+        if (!fx_exists(t)) continue;
         int n0 = own_rows(t) > 0 ? choices(t, 0) : 1, n1 = own_rows(t) > 1 ? choices(t, 1) : 1;
         for (int u = 0; u < n0; u++)
             for (int v = 0; v < n1; v++) {
                 fxparam_defaults();
                 g_fxp[t].p[0] = u; g_fxp[t].p[1] = v;
                 render(fx_init, fx_process, (Run){ t, t, 1, 0, 99, 124 },
-                       t >= FX_WASH ? full : in, out, frames);
+                       t >= FX_FREEZE ? full : in, out, frames);
                 float peak = 0;
                 int finite = 1;
                 for (int i = 0; i < 2 * frames; i++) {
@@ -307,7 +317,7 @@ static void echo_tail_follows(const char *what, double bpm, int repeats,
     free(in); free(out);
 }
 
-/* ---- WASH-OUT and FREEZE -------------------------------------------------- */
+/* ---- FREEZE -------------------------------------------------- */
 /* white noise, L and R independent unless mono */
 static float *noise(int frames, float level, int mono) {
     float *p = buffer(frames);
@@ -336,111 +346,6 @@ static int differ(const float *a, const float *b, float from, float to) {
     return n;
 }
 
-static void wash_hides_the_dry(void) {
-    int frames = SEC(3), click = SEC(1);
-    float *in = buffer(frames), *out = buffer(frames);
-    in[2 * click] = in[2 * click + 1] = .5f;
-    fxparam_defaults();
-    render(fx_init, fx_process, (Run){ FX_WASH, FX_WASH, 1, 0, 99, 124 }, in, out, frames);
-    int early = 0, late = 0;
-    for (int i = 2 * click; i < 2 * (click + 2600); i++) if (out[i] != 0) early++;
-    for (int i = 2 * (click + 2600); i < 2 * frames; i++) if (out[i] != 0) late++;
-    CHECK(!early && late > 1000, "wash click: %d samples undelayed, %d in the cloud", early, late);
-    free(in); free(out);
-}
-
-static void wash_level(void) {
-    int frames = SEC(20);
-    float *in = noise(frames, .25f, 0), *out = buffer(frames);
-    for (int len = 0; len < 3; len++)
-        for (int bri = 0; bri < 3; bri++) {
-            fxparam_defaults();
-            g_fxp[FX_WASH].p[0] = len; g_fxp[FX_WASH].p[1] = bri;
-            render(fx_init, fx_process, (Run){ FX_WASH, FX_WASH, 1, 0, 99, 124 }, in, out, frames);
-            float db = db_of(rms(out, 18, 20), rms(in, 18, 20));
-            printf("wash level: length %d brightness %d: %+.1f dB\n", len, bri, db);
-            CHECK(fabsf(db) <= 6, "wash level: length %d brightness %d: %+.1f dB", len, bri, db);
-        }
-    fxparam_defaults();
-    free(in); free(out);
-}
-
-/* noise below 700 Hz, then silence: how long until the cloud is 60 dB down,
- * and after 1.3 lengths of new input the output is the input again */
-static void wash_decay(float amount) {
-    static const float LEN[3] = { 4, 8, 15 };
-    float release = 6;
-    int frames = SEC(release + 15 * 1.3f + 2);
-    float *in = noise(frames, .5f, 0), *out = buffer(frames);
-    float lp[2][4] = { { 0 } };
-    for (int i = 0; i < frames; i++)
-        for (int c = 0; c < 2; c++) {
-            float x = in[2 * i + c];
-            for (int k = 0; k < 4; k++) x = lp[c][k] += (x - lp[c][k]) * .095f;
-            in[2 * i + c] = x;
-        }
-    float *quiet = buffer(frames);
-    memcpy(quiet, in, sizeof(float) * 2 * (size_t)SEC(release));
-    for (int len = 0; len < 3; len++) {
-        fxparam_defaults();
-        g_fxp[FX_WASH].p[0] = len; g_fxp[FX_WASH].p[1] = 2;      /* BRIGHT */
-        char val[32];
-        fxparam_row_value(FX_WASH, 3, val, sizeof val);
-        assert(atoi(val) == (int)LEN[len]);
-        Run r = { FX_WASH, FX_WASH, amount, 0, release, 124 };
-        render(fx_init, fx_process, r, quiet, out, frames);
-        /* the cloud alone: at a lower amount the dry sound lies on top */
-        float ref = 0, fell = 0;
-        for (int i = SEC(release - .5f); i < SEC(release); i++)
-            for (int c = 0; c < 2; c++) {
-                float e = out[2 * i + c] - (1 - amount) * quiet[2 * i + c];
-                ref += e * e;
-            }
-        ref = sqrtf(ref / (2 * SEC(.5)));
-        for (float t = release + .1f; t + .1f < release + 1.3f * LEN[len]; t += .1f)
-            if (db_of(rms(out, t, t + .1f), ref) > -60) fell = t + .1f - release;
-        printf("wash decay: %g s at %.1f: 60 dB after %.2f s\n", LEN[len], amount, fell);
-        CHECK(fabsf(fell - LEN[len]) <= .25f * LEN[len], "wash decay: %g s at %.1f: %.2f s", LEN[len], amount, fell);
-        render(fx_init, fx_process, r, in, out, frames);
-        float end = release + 1.3f * LEN[len];
-        CHECK(!differ(out, in, end, (float)frames / RATE), "wash %g s: not the input after %g s", LEN[len], end);
-        CHECK(differ(out, in, release + .5f * LEN[len], release + .6f * LEN[len]), "wash %g s: no tail", LEN[len]);
-    }
-    fxparam_defaults();
-    free(in); free(out); free(quiet);
-}
-
-/* a click 50 ms after the release comes through as it is */
-static void wash_dry_returns(void) {
-    int frames = SEC(3), click = SEC(2.05f);
-    float *in = buffer(frames), *out = buffer(frames);
-    in[2 * click] = .5f; in[2 * click + 1] = -.5f;
-    fxparam_defaults();
-    render(fx_init, fx_process, (Run){ FX_WASH, FX_OFF, 1, 0, 2, 124 }, in, out, frames);
-    CHECK(out[2 * click] == .5f && out[2 * click + 1] == -.5f, "wash: dry after 50 ms is %g", out[2 * click]);
-    free(in); free(out);
-}
-
-/* the length raised while the cloud rings: it is not cut off early */
-static void lengthen(float t, int *type, float *a, double *bpm) {
-    (void)type; (void)a; (void)bpm;
-    g_fxp[FX_WASH].p[0] = t < 3 ? 0 : 2;
-}
-static void wash_length_raised(void) {
-    float release = 2, rang;
-    int frames = SEC(release + 21);
-    float *in = noise(frames, .25f, 0), *out = buffer(frames);
-    fxparam_defaults();
-    hook = lengthen;
-    render(fx_init, fx_process, (Run){ FX_WASH, FX_WASH, 1, 0, release, 124 }, in, out, frames);
-    hook = NULL;
-    float db = cut_level(in, out, frames, release, .2f, &rang);
-    printf("wash length raised while ringing: %.2f s after the release, cut at %.1f dB\n", rang, db);
-    CHECK(db <= -45 && rang > 12 && rang <= 18.5f, "wash raised: cut at %.1f dB after %.2f s", db, rang);
-    fxparam_defaults();
-    free(in); free(out);
-}
-
 /* pushed again after the tail, with silent input: nothing of the old is left */
 static float late_at;
 static int late_type;
@@ -453,7 +358,6 @@ static void cloud_is_gone(int cloud) {
     float *in = noise(frames, .25f, 0), *out = buffer(frames);
     silence(in, SEC(2), frames);
     fxparam_defaults();
-    g_fxp[FX_WASH].p[0] = 0;
     late_at = 8;
     late_type = cloud;
     hook = push_late;
@@ -461,21 +365,6 @@ static void cloud_is_gone(int cloud) {
     hook = NULL;
     CHECK(rms(out, 2.2f, 2.5f) > .01f, "%s: no tail", FX_NAMES[cloud]);
     CHECK(!differ(out, in, 8, 10), "%s pushed after its tail: %d old samples", FX_NAMES[cloud], differ(out, in, 8, 10));
-    fxparam_defaults();
-    free(in); free(out);
-}
-
-/* held over silence the cloud ends in exact 0, not in denormals */
-static void wash_dies_to_zero(void) {
-    int frames = SEC(60);
-    float *in = noise(frames, .25f, 0), *out = buffer(frames);
-    silence(in, SEC(1), frames);
-    fxparam_defaults();
-    g_fxp[FX_WASH].p[0] = 0;
-    render(fx_init, fx_process, (Run){ FX_WASH, FX_WASH, 1, 0, 99, 124 }, in, out, frames);
-    int left = 0;
-    for (int i = 2 * SEC(50); i < 2 * frames; i++) if (out[i] != 0) left++;
-    CHECK(rms(out, 2, 3) > .001f && !left, "wash over silence: %d samples not 0 after 50 s", left);
     fxparam_defaults();
     free(in); free(out);
 }
@@ -798,35 +687,6 @@ static void freeze_glide_again(float max) {
     free(in); free(other); free(a); free(b);
 }
 
-/* the cloud 200 ms after a gliding release, against the cloud before it. The
- * decay over 200 ms alone is 3 dB at 4 s, and the damped highs of white noise
- * go faster, so only 15 s can stay within 3 dB; at every length the glide must
- * not lose more than a release in one step does. */
-static float cloud_change(const float *in, const float *out, float max) {
-    double e = 0;
-    for (int i = 2 * SEC(5.5f); i < 2 * SEC(6); i++) { float d = out[i] - (1 - max) * in[i]; e += (double)d * d; }
-    return db_of(rms(out, 6.2f, 6.25f), (float)sqrt(e / (2 * (SEC(6) - SEC(5.5f)))));
-}
-static void wash_glide_release(float max) {
-    int frames = SEC(8);
-    float *in = noise(frames, .25f, 0), *out = buffer(frames);
-    silence(in, SEC(6.2f), frames);                   /* from here on: cloud only */
-    top = max;
-    for (int len = 0; len < 3; len++) {
-        fxparam_defaults();
-        g_fxp[FX_WASH].p[0] = len;
-        render(fx_init, fx_process, (Run){ FX_WASH, FX_WASH, max, 0, 6, 124 }, in, out, frames);
-        float step = cloud_change(in, out, max);
-        render_glide(FX_WASH, let_go_6, in, out, frames);
-        float db = cloud_change(in, out, max);
-        printf("wash release at %.1f, length %d: cloud after 200 ms %+.1f dB gliding, %+.1f dB in one step\n", max, len, db, step);
-        CHECK(db >= step - .1f, "wash gliding release at %.1f, length %d: %+.1f dB, step %+.1f dB", max, len, db, step);
-        if (len == 2) CHECK(fabsf(db) <= 3, "wash gliding release at %.1f, length %d: %+.1f dB", max, len, db);
-    }
-    fxparam_defaults();
-    free(in); free(out);
-}
-
 /* the type changed to ECHO at full stick while the cloud rings or is held.
  * The echo has run for 0.3 s before: its read position then lies in
  * the part of the buffer the network has used. */
@@ -847,26 +707,6 @@ static void cloud_then_echo(int cloud, float release) {
     hook = NULL;
     CHECK(rms(out, 2.2f, 2.5f) > .01f, "%s: nothing rings before the change", FX_NAMES[cloud]);
     CHECK(!differ(out, in, 2.52f, 8), "%s then ECHO: %d samples of old sound", FX_NAMES[cloud], differ(out, in, 2.52f, 8));
-    free(in); free(out);
-}
-
-/* length and damping flipped every block while the cloud sounds */
-static void flip(float t, int *type, float *a, double *bpm) {
-    (void)type; (void)a; (void)bpm;
-    int k = (int)(t * RATE / BLOCK);
-    g_fxp[FX_WASH].p[0] = k % 3; g_fxp[FX_WASH].p[1] = (k / 3) % 3;
-}
-static void wash_settings_move(void) {
-    int frames = SEC(6);
-    float *in = noise(frames, 1, 0), *out = buffer(frames);
-    fxparam_defaults();
-    hook = flip;
-    render(fx_init, fx_process, (Run){ FX_WASH, FX_WASH, 1, 0, 99, 124 }, in, out, frames);
-    hook = NULL;
-    float peak = 0;
-    for (int i = 0; i < 2 * frames; i++) if (!(fabsf(out[i]) <= peak)) peak = fabsf(out[i]);
-    CHECK(peak < 8, "wash, settings moving: peak %g", peak);
-    fxparam_defaults();
     free(in); free(out);
 }
 
@@ -984,6 +824,81 @@ static void noise_settings_move(void) {
     free(hush); free(out);
 }
 
+/* ---- ROLL and GATE without steps ------------------------------------------- */
+static float sway_from;                    /* the push goes up and down between this and 1, every 2 s */
+static void sway(float t, int *type, float *a, double *bpm) {
+    (void)type; (void)bpm;
+    if (t >= .5f) *a = sway_from + (1 - sway_from) * (.5f - .5f * cosf(3.14159265f * (t - .5f)));
+}
+
+static void lengths_have_no_steps(void) {
+    fxparam_defaults();
+    for (int t = FX_ROLL; t <= FX_GATE; t++) {
+        CHECK(fabsf(fx_division_of(t, 0) - .5f) < 1e-3f && fabsf(fx_division_of(t, 1) - .0625f) < 1e-3f, "%s: ends of the stick", FX_NAMES[t]);
+        for (int i = 1; i <= 200; i++) {
+            float r = fx_division_of(t, i / 200.f) / fx_division_of(t, (i - 1) / 200.f);
+            CHECK(r < 1 && r > .98f, "%s: from %.3f to %.3f the length changes %.3f times", FX_NAMES[t], (i - 1) / 200.f, i / 200.f, r);
+        }
+    }
+}
+
+/* the slice repeats in the length of the push; while the stick moves up and
+ * down the loop goes on (never the live track) and nothing clicks */
+static void roll_without_steps(void) {
+    int frames = SEC(8);
+    float *in = noise(frames, .25f, 0), *out = buffer(frames), *low = buffer(frames);
+    fxparam_defaults();
+    static const float PUSH[4] = { .2f, .5f, .73f, 1 };
+    for (int k = 0; k < 4; k++) {
+        render(fx_init, fx_process, (Run){ FX_ROLL, FX_ROLL, PUSH[k], 0, 99, 124 }, in, out, frames);
+        int len = (int)(.5 * pow(2, -3 * PUSH[k]) * 60 / 124 * RATE), best = 0;
+        double most = -1;
+        for (int d = len - 60; d <= len + 60; d++) {
+            double c = 0;
+            for (int i = SEC(3); i < SEC(4); i++) c += out[2 * i] * out[2 * (i + d)];
+            if (c > most) { most = c; best = d; }
+        }
+        CHECK(abs(best - len) <= 2, "roll at %.2f: repeats after %d frames, not %d", PUSH[k], best, len);
+    }
+    sway_from = .1f; hook = sway;
+    render(fx_init, fx_process, (Run){ FX_ROLL, FX_ROLL, 1, 0, 99, 124 }, in, out, frames);
+    int live = 0;
+    for (int i = SEC(1.5f); i + 441 < frames; i += 441)
+        if (!differ(out, in, (float)i / RATE, (float)(i + 441) / RATE)) live++;
+    CHECK(!live, "roll, stick moving: %d times 10 ms of the live track", live);
+    sine(low, 0, frames, 50, .5f);
+    render(fx_init, fx_process, (Run){ FX_ROLL, FX_ROLL, 1, 0, 99, 124 }, low, out, frames);
+    hook = NULL;
+    CHECK(step_in(out, 1.5f, 7.9f) < .03f, "roll, stick moving: a step of %.3f", step_in(out, 1.5f, 7.9f));
+    free(in); free(out); free(low);
+}
+
+/* the openings follow each other in the length of the push, at rest and moving */
+static void gate_without_steps(void) {
+    int frames = SEC(8);
+    float *in = buffer(frames), *out = buffer(frames);
+    for (int i = 0; i < 2 * frames; i++) in[i] = .5f;
+    fxparam_defaults();
+    sway_from = .4f;
+    for (int k = 0; k < 4; k++) {
+        float push = k == 3 ? 1 : .5f + .2f * k;
+        hook = k == 3 ? sway : NULL;
+        render(fx_init, fx_process, (Run){ FX_GATE, FX_GATE, push, 0, 99, 124 }, in, out, frames);
+        float beat = 60.f / 124 * RATE, least = 1e9f, most = 0;
+        int last = 0;
+        for (int i = SEC(1.5f); i < frames; i++)
+            if (out[2 * i] > .3f && out[2 * i - 2] <= .3f) {
+                if (last) { least = fminf(least, (i - last) / beat); most = fmaxf(most, (i - last) / beat); }
+                last = i;
+            }
+        float lo = .5f * powf(2, -3 * push), hi = k == 3 ? .5f * powf(2, -3 * sway_from) : lo;
+        CHECK(least > .97f * lo && most < 1.03f * hi && most > .8f * hi, "gate at %.1f%s: openings %.4f to %.4f beats apart, not %.4f to %.4f",
+              push, k == 3 ? ", moving" : "", least, most, lo, hi);
+    }
+    hook = NULL;
+    free(in); free(out);
+}
+
 static void gate_open_time(void) {
     int frames = SEC(4);
     float *in = buffer(frames), *out = buffer(frames);
@@ -1006,10 +921,9 @@ static void gate_open_time(void) {
 static void division_of(void) {
     fxparam_defaults();
     CHECK(fx_division_of(FX_ECHO, .80f) == .125f, "division_of echo");
-    CHECK(fx_division_of(FX_ROLL, .2f) == .5f && fx_division_of(FX_GATE, .9f) == .0625f, "division_of from the stick");
     g_fxp[FX_ROLL].p[0] = 4;
     CHECK(fx_division_of(FX_ROLL, .2f) == .0625f, "division_of roll 1/16");
-    CHECK(fx_division_of(FX_GATE, .2f) == .5f, "division_of: roll's row does not move gate");
+    CHECK(fx_division_of(FX_GATE, 0) == .5f, "division_of: roll's row does not move gate");
     g_fxp[FX_GATE].p[0] = 2;
     CHECK(fx_division_of(FX_GATE, .9f) == .25f, "division_of gate 1/4");
     CHECK(fx_division_of(FX_ECHO, .80f) == .125f, "division_of: echo stays on the stick");
@@ -1034,7 +948,7 @@ static void filter_cut(void) {
     free(in); free(out);
 }
 
-/* ---- SWELL, BURST and RESPONSE ---------------------------------------------- */
+/* ---- SWELL and RESPONSE ---------------------------------------------- */
 #define PART ((float)CV_PART / RATE)
 
 #define SCREEN (RATE / 60)    /* samples per screen frame of main.c */
@@ -1162,23 +1076,6 @@ static void swell_tempo_slides(int tone) {
     free(in); free(a); free(b);
 }
 
-static void burst_closes(void) {
-    int frames = SEC(3), click = SEC(1);
-    float *in = buffer(frames), *out = buffer(frames);
-    in[2 * click] = in[2 * click + 1] = .5f;
-    for (int k = 0; k < 3; k++) {
-        serve_all();
-        g_fxp[FX_BURST].p[0] = k;
-        float secs = fxparam_num(FX_BURST, 0), end = 1 + PART + secs + .005f;
-        render(fx_init, fx_process, (Run){ FX_BURST, FX_BURST, 1, 0, 99, 124 }, in, out, frames);
-        float during = rms(out, 1 + PART, 1 + PART + secs), after = rms(out, end + .01f, end + .06f);
-        printf("burst %g s: 10 ms after its end %.1f dB\n", secs, db_of(after, during));
-        CHECK(during > 1e-4f && db_of(after, during) <= -40, "burst %g s: %.1f dB after its end", secs, db_of(after, during));
-    }
-    serve_all();
-    free(in); free(out);
-}
-
 static void object_sounds_differ(void) {
     int frames = SEC(3);
     float *in = noise(frames, .25f, 0), *out[4];
@@ -1298,19 +1195,19 @@ static void type_change_mid_fade(float back) {
 }
 
 /* the other type is chosen and nobody makes its impulse: the old one is silent */
-static void to_burst(float t, int *type, float *a, double *bpm) {
+static void to_swell(float t, int *type, float *a, double *bpm) {
     (void)bpm; (void)a;
-    *type = t < 2 ? FX_OBJECT : FX_BURST;
+    *type = t < 2 ? FX_OBJECT : FX_SWELL;
 }
 static void wrong_type_never_sounds(void) {
     int frames = SEC(4);
     float *in = noise(frames, .25f, 0), *out = buffer(frames);
     serve_all();
     serve_until = 1;
-    hook = to_burst;
+    hook = to_swell;
     render(fx_init, fx_process, (Run){ FX_OBJECT, FX_OBJECT, 1, 0, 99, 124 }, in, out, frames);
     CHECK(differ(out, in, 1, 2), "wrong type: RESPONSE never sounded");
-    CHECK(!differ(out, in, 2.05f, 4), "wrong type: the old impulse sounds as BURST");
+    CHECK(!differ(out, in, 2.05f, 4), "wrong type: the old impulse sounds as SWELL");
     CHECK(!imp_live(), "wrong type: %d impulses not freed", imp_live());
     serve_all();
     free(in); free(out);
@@ -1323,7 +1220,7 @@ static void tail_ends(int type) {
     float *in = noise(frames, .25f, 0), *out = buffer(frames), *big = buffer(frames);
     silence(in, 65536, SEC(again));
     serve_all();
-    float len = type == FX_SWELL ? 60.f / 124 : type == FX_BURST ? .255f : 1;
+    float len = type == FX_SWELL ? 60.f / 124 : 1;
     float end = release + len + 3 * PART + .03f;
     Run r = { type, type, 1, 0, release, 124 };
     render(fx_init, fx_process, r, in, out, frames);
@@ -1417,15 +1314,15 @@ static void any_block_size(int type) {
     free(in); free(a); free(b);
 }
 
-/* RESPONSE to BURST while `done` is still full, and the other thread empties it
- * and hands over BURST's impulse in the middle of that call */
+/* RESPONSE to SWELL while `done` is still full, and the other thread empties it
+ * and hands over SWELL's impulse in the middle of that call */
 static int stale_block;
 static void race_at(float t, int *type, float *a, double *bpm) {
     (void)bpm; (void)a;
     int block = (int)(t * RATE / BLOCK + .5f);
     g_fxp[FX_OBJECT].p[0] = block < 86 ? 0 : 2;         /* the old one stays in `done` ... */
     serve_from = block >= 88 && block < 200 ? 1e9f : 0; /* ... as nobody empties it */
-    *type = block < stale_block ? FX_OBJECT : FX_BURST;
+    *type = block < stale_block ? FX_OBJECT : FX_SWELL;
     if (block == stale_block) race_armed = 1;
 }
 static void late_hand_over(void) {
@@ -1438,7 +1335,7 @@ static void late_hand_over(void) {
     render(fx_init, fx_process, (Run){ FX_OBJECT, FX_OBJECT, 1, 0, 99, 124 }, in, out, frames);
     CHECK(!race_armed, "late hand-over: the race was not run");
     CHECK(!alone, "late hand-over: the new impulse was taken before the old type's had left");
-    CHECK(differ(out, in, 3, 5), "late hand-over: BURST stays silent while held");
+    CHECK(differ(out, in, 3, 5), "late hand-over: SWELL stays silent while held");
     CHECK(!imp_live(), "late hand-over: %d impulses not freed", imp_live());
     serve_all();
     free(in); free(out);
@@ -1553,9 +1450,9 @@ static void impulse_effects(void) {
         }
     swell_tempo_slides(0);
     swell_tempo_slides(1);
-    burst_closes();
     object_sounds_differ();
     for (int t = FX_SWELL; t <= FX_OBJECT; t++) {
+        if (!fx_exists(t)) continue;
         stick_law(t);
         not_ready_passes(t);
         tail_ends(t);
@@ -1664,7 +1561,7 @@ static float apart(const float *a, const float *b, float from, float to) {
     for (int i = 2 * SEC(from); i < 2 * SEC(to); i++) worst = fmaxf(worst, fabsf(a[i] - b[i]));
     return worst;
 }
-static float imp_len(int type) { return type == FX_SWELL ? 60.f / 124 : type == FX_BURST ? .255f : 1; }
+static float imp_len(int type) { return type == FX_SWELL ? 60.f / 124 : 1; }
 #define CHANGE .05f           /* seconds a change may take */
 #define UP   1
 #define DOWN 2
@@ -1702,7 +1599,7 @@ static void other_deck(void) {
     int frames = SEC(3);
     float *in = noise(frames, .25f, 0), *a = buffer(frames), *b = buffer(frames), *ref = buffer(frames);
     float *both[2] = { a, b };
-    const Hand h[2][2] = { { { FX_OBJECT, .5f, 99 }, { FX_BURST, 1.5f, 2.5f } },
+    const Hand h[2][2] = { { { FX_OBJECT, .5f, 99 }, { FX_SWELL, 1.5f, 2.5f } },
                            { { FX_OBJECT, .5f, 99 }, { FX_OFF, 0, 0 } } };
     serve_all();
     play_decks(h, 2, 1, in, both, frames);
@@ -1720,23 +1617,23 @@ static void tails_close(void) {
     serve_all();
     silence(in, SEC(1.5f), frames);
     /* DOWN released, then UP: UP gets silence, so all that is left is DOWN's */
-    Hand down_then_up[2] = { { FX_BURST, 1.7f, 3 }, { FX_OBJECT, .5f, 1.5f } };
+    Hand down_then_up[2] = { { FX_SWELL, 1.7f, 3 }, { FX_OBJECT, .5f, 1.5f } };
     play(down_then_up, 1, in, out, frames);
     CHECK(rms(out, 1.6f, 1.69f) > 1e-3f, "tail before the push: none");
     CHECK(!calc(DOWN, 1.7f + CHANGE, 4) && apart(out, in, 1.7f + CHANGE, 4) == 0,
           "tail released before the other push: still %g", apart(out, in, 1.7f + CHANGE, 4));
-    Hand up_then_down[2] = { { FX_OBJECT, .5f, 1.5f }, { FX_BURST, 1.7f, 3 } };
+    Hand up_then_down[2] = { { FX_OBJECT, .5f, 1.5f }, { FX_SWELL, 1.7f, 3 } };
     play(up_then_down, 1, in, out, frames);
     CHECK(!calc(UP, 1.7f + CHANGE, 4), "tail of UP released before DOWN: still calculated");
     /* the same when its type has been changed to OFF meanwhile */
-    Hand gone_off[2] = { { FX_BURST, 1.7f, 3 }, { FX_OBJECT, .5f, 1.5f, 0, 0, FX_OFF, 1.5f } };
+    Hand gone_off[2] = { { FX_SWELL, 1.7f, 3 }, { FX_OBJECT, .5f, 1.5f, 0, 0, FX_OFF, 1.5f } };
     play(gone_off, 1, in, out, frames);
     CHECK(!calc(DOWN, 1.7f + CHANGE, 4) && apart(out, in, 1.7f + CHANGE, 4) == 0, "tail of a slot set to OFF: still there");
     /* DOWN released while UP is locked: UP has silence to come back with */
     silence(in, 0, frames);
     float *n = noise(SEC(2.5f), .25f, 0);
     memcpy(in, n, sizeof(float) * 2 * (size_t)SEC(2.5f));
-    Hand back[2] = { { FX_BURST, .5f, 99 }, { FX_OBJECT, 1.5f, 2.5f } };
+    Hand back[2] = { { FX_SWELL, .5f, 99 }, { FX_OBJECT, 1.5f, 2.5f } };
     play(back, 1, in, out, frames);
     CHECK(!calc(DOWN, 2.5f + CHANGE, 4) && apart(out, in, 2.5f + CHANGE, 4) == 0,
           "the released tail beside a locked slot: still %g", apart(out, in, 2.5f + CHANGE, 4));
@@ -1749,9 +1646,9 @@ static void tail_rings_on(void) {
     int frames = SEC(5);
     float *in = noise(frames, .25f, 0), *out = buffer(frames), *ref = buffer(frames);
     serve_all();
-    Hand h[2] = { { FX_BURST, .5f, 3 }, { FX_OBJECT, 1.5f, 3 } };
+    Hand h[2] = { { FX_SWELL, .5f, 3 }, { FX_OBJECT, 1.5f, 3 } };
     play(h, 1, in, out, frames);
-    Hand alone[2] = { { FX_BURST, 0, 0 }, { FX_OBJECT, 1.5f, 3 } };
+    Hand alone[2] = { { FX_SWELL, 0, 0 }, { FX_OBJECT, 1.5f, 3 } };
     play(alone, 1, in, ref, frames);
     CHECK(apart(ref, in, 3.1f, 3.9f) > .01f && apart(out, ref, 3, 5) < 1e-5f,
           "both released: not the newest one's tail (%g)", apart(out, ref, 3, 5));
@@ -1795,10 +1692,10 @@ static void both_at_once(void) {
     int frames = SEC(3);
     float *in = noise(frames, .25f, 0), *out = buffer(frames), *ref = buffer(frames);
     serve_all();
-    Hand h[2] = { { FX_OBJECT, 1, 99 }, { FX_BURST, 1, 99 } };
+    Hand h[2] = { { FX_OBJECT, 1, 99 }, { FX_SWELL, 1, 99 } };
     play(h, 1, in, out, frames);
     CHECK(!calc(UP, 0, 3) && calc(DOWN, 1.1f, 3) > SEC(1.8f), "both at once: not DOWN");
-    Hand alone[2] = { { FX_OBJECT, 0, 0 }, { FX_BURST, 1, 99 } };
+    Hand alone[2] = { { FX_OBJECT, 0, 0 }, { FX_SWELL, 1, 99 } };
     play(alone, 1, in, ref, frames);
     CHECK(!differ(out, ref, 0, 3), "both at once: not DOWN alone (%d samples)", differ(out, ref, 0, 3));
     serve_all();
@@ -1813,10 +1710,10 @@ static void type_switched_while_held(void) {
     serve_all();
     static const int FROM[2] = { FX_OBJECT, FX_ECHO };    /* the waiting slot, and no impulse */
     for (int k = 0; k < 2; k++) {
-        Hand h[2] = { { FROM[k], .5f, 99, 0, 0, FX_BURST, 2.5f }, { FX_OBJECT, 1.5f, 99 } };
+        Hand h[2] = { { FROM[k], .5f, 99, 0, 0, FX_SWELL, 2.5f }, { FX_OBJECT, 1.5f, 99 } };
         play(h, 1, in, out, frames);
         CHECK(!calc(DOWN, 2.5f + CHANGE, 4) && calc(UP, 2.6f, 4) > SEC(1.3f),
-              "%s switched to BURST while held: not the newest", FX_NAMES[FROM[k]]);
+              "%s switched to SWELL while held: not the newest", FX_NAMES[FROM[k]]);
     }
     Hand h[2] = { { FX_OBJECT, .5f, 99 }, { FX_OBJECT, 1.5f, 99, 0, 0, FX_ECHO, 2.5f } };
     play(h, 1, in, out, frames);
@@ -1828,8 +1725,8 @@ static void type_switched_while_held(void) {
 /* without two impulse effects on the deck not a bit changes */
 static void others_unchanged(void) {
     static const int PAIR[][2] = { { FX_OBJECT, FX_ECHO }, { FX_ECHO, FX_SWELL }, { FX_LPF, FX_GATE },
-                                   { FX_BURST, FX_OFF }, { FX_OFF, FX_OBJECT }, { FX_SWELL, FX_FREEZE },
-                                   { FX_REVERB, FX_BURST } };
+                                   { FX_SWELL, FX_OFF }, { FX_OFF, FX_OBJECT }, { FX_SWELL, FX_FREEZE },
+                                   { FX_REVERB, FX_SWELL } };
     int frames = SEC(5);
     float *in = music(frames, 124), *a = buffer(frames), *b = buffer(frames);
     serve_all();
@@ -1849,7 +1746,7 @@ static void one_impulse_any_block_size(void) {
     int frames = SEC(4);
     float *in = noise(frames, .25f, 0), *a = buffer(frames), *b = buffer(frames);
     serve_all();
-    Hand h[2] = { { FX_OBJECT, .5f, 99 }, { FX_BURST, 1.5f, 2.5f, 2.51f, 2.52f } };
+    Hand h[2] = { { FX_OBJECT, .5f, 99 }, { FX_SWELL, 1.5f, 2.5f, 2.51f, 2.52f } };
     play(h, 1, in, a, frames);
     for (int k = 0; k < 4; k++) {
         block_size = SIZE[k];
@@ -1881,7 +1778,7 @@ static void quick_second_push(int k, float tap) {
     float back = 1.5f + tap;
     Hand h[2];
     h[k] = (Hand){ FX_OBJECT, .5f, 1.5f, back, 99 };
-    h[!k] = (Hand){ FX_BURST, 1.5f, back };
+    h[!k] = (Hand){ FX_SWELL, 1.5f, back };
     int mine = k ? DOWN : UP, other = k ? UP : DOWN, changes = k ? 3 : 2;  /* the log starts at UP */
     static const int SIZE[4] = { 64, 37, 1001, 4096 };
     for (int s = 0; s < 4; s++) {
@@ -1907,11 +1804,11 @@ static void quick_second_push(int k, float tap) {
  * last push, and two amounts rising together do not pass the turn to and fro */
 static void gliding_turns(void) {
     static const struct { const char *what; Hand up, down; int changes, ends; } G[] = {
-        { "DOWN beside a locked UP", { FX_OBJECT, .5f, 99 }, { FX_BURST, 1.5f, 2.5f }, 2, UP },
-        { "UP locked, then DOWN",    { FX_OBJECT, .5f, 99 }, { FX_BURST, 1.5f, 99 }, 1, DOWN },
-        { "DOWN locked, then UP",    { FX_OBJECT, 1.5f, 99 }, { FX_BURST, .5f, 99 }, 2, UP },
-        { "both at once",            { FX_OBJECT, .5f, 99 }, { FX_BURST, .5f, 99 }, 1, DOWN },
-        { "DOWN while UP still rises", { FX_OBJECT, .5f, 99 }, { FX_BURST, .5f + 2.f / 60, 99 }, 1, DOWN },
+        { "DOWN beside a locked UP", { FX_OBJECT, .5f, 99 }, { FX_SWELL, 1.5f, 2.5f }, 2, UP },
+        { "UP locked, then DOWN",    { FX_OBJECT, .5f, 99 }, { FX_SWELL, 1.5f, 99 }, 1, DOWN },
+        { "DOWN locked, then UP",    { FX_OBJECT, 1.5f, 99 }, { FX_SWELL, .5f, 99 }, 2, UP },
+        { "both at once",            { FX_OBJECT, .5f, 99 }, { FX_SWELL, .5f, 99 }, 1, DOWN },
+        { "DOWN while UP still rises", { FX_OBJECT, .5f, 99 }, { FX_SWELL, .5f + 2.f / 60, 99 }, 1, DOWN },
     };
     int frames = SEC(4);
     float *in = noise(frames, .25f, 0), *out = buffer(frames);
@@ -1944,9 +1841,9 @@ static void closed_half_way(const char *what, float late, void (*change)(int)) {
     sine(in, 0, frames, 200, .25f);
     serve_all();
     float ready = late > 2.5f ? late : 2.5f;
-    Hand h[2] = { { FX_OBJECT, .5f, 99 }, { FX_BURST, 1.5f, 2.5f } };
-    Hand u[2] = { { FX_OBJECT, ready, 99 }, { FX_BURST, 0, 0 } };
-    Hand d[2] = { { FX_OBJECT, 0, 0 }, { FX_BURST, 1.5f, 99 } };
+    Hand h[2] = { { FX_OBJECT, .5f, 99 }, { FX_SWELL, 1.5f, 2.5f } };
+    Hand u[2] = { { FX_OBJECT, ready, 99 }, { FX_SWELL, 0, 0 } };
+    Hand d[2] = { { FX_OBJECT, 0, 0 }, { FX_SWELL, 1.5f, 99 } };
     mid_fade = 0;
     unserved[0] = late; deck_hook = change;
     play(h, 1, in, out, frames);
@@ -1969,7 +1866,7 @@ static void closed_half_way(const char *what, float late, void (*change)(int)) {
 }
 
 /* a new tempo or length while the slot waits: it comes back with the new one */
-static void longer_burst(int i) { g_fxp[FX_BURST].p[0] = i < SEC(2) ? 0 : 2; }
+static void longer_swell(int i) { g_fxp[FX_SWELL].p[0] = i < SEC(2) ? 0 : 2; }
 static void changed_while_waiting(int type) {
     int frames = SEC(5);
     float *in = noise(frames, .25f, 0), *out = buffer(frames), *ref = buffer(frames), *old = buffer(frames);
@@ -1978,7 +1875,7 @@ static void changed_while_waiting(int type) {
     Hand u[2] = { { type, 3, 99 }, { FX_OBJECT, 0, 0 } };
     play(u, 1, in, old, frames);
     if (type == FX_SWELL) { tempo_at = 2; tempo_then = 100; }
-    else deck_hook = longer_burst;
+    else deck_hook = longer_swell;
     play(h, 1, in, out, frames);
     CHECK(made == 3, "%s changed while waiting: %d impulses made", FX_NAMES[type], made);
     play(u, 1, in, ref, frames);
@@ -1990,17 +1887,16 @@ static void changed_while_waiting(int type) {
 }
 
 static void one_impulse(void) {
-    one_impulse_per_deck(FX_OBJECT, FX_BURST);
-    one_impulse_per_deck(FX_BURST, FX_SWELL);
-    one_impulse_per_deck(FX_SWELL, FX_SWELL);
+    one_impulse_per_deck(FX_OBJECT, FX_SWELL);
+    one_impulse_per_deck(FX_SWELL, FX_OBJECT);
     one_impulse_per_deck(FX_OBJECT, FX_OBJECT);
     other_deck();
     tails_close();
     tail_rings_on();
-    change_without_click(FX_OBJECT, FX_BURST, 3);
-    change_without_click(FX_BURST, FX_OBJECT, 3);
+    change_without_click(FX_OBJECT, FX_SWELL, 3);
     change_without_click(FX_SWELL, FX_OBJECT, 3);
-    change_without_click(FX_OBJECT, FX_BURST, 1.81f);
+    change_without_click(FX_SWELL, FX_OBJECT, 3);
+    change_without_click(FX_OBJECT, FX_SWELL, 1.81f);
     both_at_once();
     type_switched_while_held();
     others_unchanged();
@@ -2012,7 +1908,7 @@ static void one_impulse(void) {
     closed_half_way("first impulse made while closing", 1.51f, NULL);
     closed_half_way("first impulse made after the turn is back", 3, NULL);
     changed_while_waiting(FX_SWELL);
-    changed_while_waiting(FX_BURST);
+    changed_while_waiting(FX_SWELL);
     free(ran); ran = NULL;
 }
 
@@ -2025,13 +1921,6 @@ int main(void) {
     echo_rings_out(FX_OFF);
     echo_tail_follows("repeats raised", 60, 7, raise_repeats);
     echo_tail_follows("tempo dropped", 124, 13, drop_tempo);
-    wash_hides_the_dry();
-    wash_level();
-    wash_decay(1);
-    wash_decay(.7f);
-    wash_dry_returns();
-    wash_length_raised();
-    wash_settings_move();
     freeze_holds(1, 0);
     freeze_holds(1, 1);
     freeze_holds(.7f, 0);
@@ -2043,13 +1932,9 @@ int main(void) {
     freeze_repeat_time();
     freeze_repeat_changed(1, 5);
     freeze_repeat_changed(5, 0);
-    freeze_repeat_then(FX_WASH);
     freeze_repeat_then(FX_ECHO);
-    cloud_then_echo(FX_WASH, 2);
     cloud_then_echo(FX_FREEZE, 99);
-    cloud_is_gone(FX_WASH);
     cloud_is_gone(FX_FREEZE);
-    wash_dies_to_zero();
     for (int k = 1; k <= 2; k++) { freeze_glide_release(1, k); freeze_glide_release(.7f, k); }
     freeze_level_stays(1);
     freeze_level_stays(.7f);
@@ -2064,11 +1949,10 @@ int main(void) {
     freeze_eased_stays_off();
     freeze_later(1);
     freeze_later(.1f);
-    wash_glide_release(1);
-    wash_glide_release(.7f);
     roll_fixed_length(.2f);
     roll_fixed_length(1.0f);
     gate_open_time();
+    lengths_have_no_steps(); roll_without_steps(); gate_without_steps();
     noise_track_underneath();
     noise_types(); noise_width(); noise_settings_move();
     division_of();

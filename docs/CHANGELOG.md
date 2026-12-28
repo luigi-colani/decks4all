@@ -6,23 +6,23 @@
   page with the rows of each stick effect: a stick curve (LINEAR, SOFT, HARD,
   SWITCH), a maximum strength (10-100 %) and the effect's own rows. Stick dead
   zone (5-30 %, default 14 %) for both sticks; `OD2_DEADZONE` is the default
-  until it is changed. With the settings untouched the nine older effects
-  sound exactly as before. NOISE can fade the track with the push (Track
+  until it is changed. With the settings untouched the older effects
+  except ROLL and GATE sound exactly as before. ROLL and GATE follow the push
+  without steps, from 1/2 beat to 1/16; Beat length can fix them. NOISE can fade the track with the push (Track
   underneath, 100 % by default), has four noise types (WHITE, PURPLE, BROWN,
   PERLIN) and a Width from the centre to both sides. A push that gives no effect does not lock; a
   locked effect follows changes of its curve and maximum. A held stick keeps
   sounding on the Effect settings page. Saved
   in `settings.conf` (`src/fxparam.c`, `src/fxparam.h`).
-- **WASH-OUT and FREEZE** stick effects: WASH-OUT fades the track into a long
-  reverb cloud; FREEZE holds the first moment after the push as a
-  drone, with a Repeat time of 25 to 500 ms. Both are new, after NOISE. ECHO with Repeats above 55 % can ring out
-  up to 25 s instead of the usual 6 s. A linked version without these effects
+- **FREEZE** stick effect, after NOISE: holds the first moment after the push as a
+  drone, with a Repeat time of 25 to 500 ms. ECHO with Repeats above 55 % can ring out
+  up to 25 s instead of the usual 6 s. A linked version without the effect
   ignores the choice.
-- **SWELL, BURST and RESPONSE** stick effects, after FREEZE: a reverse-reverb-like
-  swell that lands on the beat, a hard-cut burst of reverb, and the track played
-  through a spring, a metal plate, a pipe, a tin can or a WAV file of your own
+- **SWELL and RESPONSE** stick effects, after FREEZE: a reverse-reverb-like
+  swell that lands on the beat, and the track played
+  through a spring, a metal plate, a pipe, a tin can or the first 4 s of a WAV file of your own
   (folder `impulses` in the data folder, or another one chosen with RESPONSE's
-  Sound folder row, in the folder chooser of the recorder). Of the three, one sounds per deck at a
+  Sound folder row, in the folder chooser of the recorder). Of the two, one sounds per deck at a
   time; the newest push wins. They use partitioned convolution, with the
   impulses made on a background thread (`src/convolve.c`, `src/impulse.c`,
   `src/impbank.c`). A long value in a settings row is now cut to fit. A linked

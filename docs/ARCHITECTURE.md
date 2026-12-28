@@ -37,10 +37,10 @@ working. Please use it for new internal names too.
 | `src/main.c` | `main()`, command line, pad/keyboard/gamepad input, button repeat, the frame loop and idle logic, `screen_pick()`, the offline test mode (`run_test`, `run_cmd`) |
 | `src/plat.c`, `src/plat.h` | everything per operating system: folders, safe file replace, thread priority, desktop/handheld mode, MIDI backends, the handheld FN key |
 | `src/engine.c` | the audio engine: SDL audio callback, decks, sync PLL, quantized play, key lock (WSOLA, NEON on ARM), 3-band EQ, filters, crossfader, headphone cue, output routing |
-| `src/fx.c` | the stick FX (filters, echo, roll, reverb, gate, crush, flanger, noise, wash-out, freeze, and the playing of swell, burst and object) |
+| `src/fx.c` | the stick FX (filters, echo, roll, reverb, gate, crush, flanger, noise, freeze, and the playing of swell and response) |
 | `src/fxparam.c`, `src/fxparam.h` | stick effect settings: the rows, choices and defaults of Settings > CONTROLS > Effect settings, stick curves, maximum strength, saving (no SDL, so the unit test builds without it) |
-| `src/convolve.c`, `src/convolve.h` | partitioned convolution of a mono input with a stereo impulse, NEON on ARM; parts of 512 frames (the output delay), 2048 after the first 4096 (no SDL, no threads) |
-| `src/impulse.c`, `src/impulse.h` | the impulses of SWELL, BURST and RESPONSE: calculated, or read from a WAV file, and levelled (no SDL, no threads) |
+| `src/convolve.c`, `src/convolve.h` | partitioned convolution of a mono input with a stereo impulse, NEON on ARM; parts of 512 frames (the output delay), 4096 after the first 8192 (no SDL, no threads) |
+| `src/impulse.c`, `src/impulse.h` | the impulses of SWELL and RESPONSE: calculated, or read from a WAV file, and levelled (no SDL, no threads) |
 | `src/impport.h` | the lock-free exchange between one effect slot and the thread that makes impulses |
 | `src/impbank.c`, `src/impbank.h` | the thread that makes impulses, and the user's `impulses` folder |
 | `src/decoder.c` | the decoder behind `decoder_open()` / `decoder_read()` / `decoder_seek()`: dr_mp3 (with seek tables) / dr_flac / dr_wav / M4A, from a file or from memory, cubic resampler to the output rate whose position follows the output frame exactly |
@@ -69,7 +69,7 @@ working. Please use it for new internal names too.
 | second audio device (TWO DEVICES mode) | plays the headphone cue from a lock-free ring (`cuering.c`) in 256-frame blocks; the reader resamples by a few hundred ppm to hold a constant delay | SDL audio |
 | `od2-loader` (one per load) | decodes a track into chunks, publishes `frames_ready`, analyses if not cached | low (+ nice 8 on Linux) |
 | `od2-library` | analyses library tracks that have no cache yet; pauses while a deck loads | low (+ nice 15 on Linux) |
-| `od2-impulses` | makes and frees the impulses of SWELL, BURST and RESPONSE (`impbank.c`); not started in an offline render | low |
+| `od2-impulses` | makes and frees the impulses of SWELL and RESPONSE (`impbank.c`); not started in an offline render | low |
 
 Playback starts as soon as the first chunk is decoded; the rest streams in.
 
@@ -314,8 +314,8 @@ No audio or video hardware needed; runs faster than real time.
 `xcurve=`, `skin=` (1.1 numbers), `look=`, `pal=`, `wave=`, `shot=FILE.png`, `browser=1`, `settings=1`,
 `setsel=N`, `subsel=N`, `press=BUTTON`, `release=BUTTON`, `midi=B0_14_7F`,
 `fxp_<effect>_<what>=N` (a stick effect setting: `what` is `curve`, `max`,
-`1`, `2` or `3`; the effect is `lpf`, `hpf`, `echo`, `reverb`, `roll`, `gate`,
-`crush`, `flanger`, `noise`, `wash`, `freeze`, `swell`, `burst` or `object`,
+`1` to `4`; the effect is `lpf`, `hpf`, `echo`, `reverb`, `roll`, `gate`,
+`crush`, `flanger`, `noise`, `freeze`, `swell` or `object`,
 e.g. `fxp_echo_max=80`), `fxp_object_file=NAME` (choose RESPONSE's own file),
 `fxsound` (log RESPONSE's Sound row, its sound key and the help line), `cbload`
 (log the average and highest audio callback load since the last `cbload`),

@@ -1,17 +1,16 @@
 /* decks4all -- Copyright (C) 2026 Kim Schultz (@kimschultz.jpg, kimschultz.com.br)
  * SPDX-License-Identifier: GPL-3.0-or-later -- see LICENSE */
-/* The impulses of SWELL, BURST and RESPONSE, made from noise, decaying sines and
+/* The impulses of SWELL and RESPONSE, made from noise, decaying sines and
  * all-pass chains. The random numbers start from a fixed seed, so a sound is
  * the same every time.
  *
  * SWELL   noise, filtered like a reverb, rising by 40 dB and more, closed within 2 ms,
  *         3 ms after the beat
- * BURST   the same noise, level, closed within 5 ms
  * SPRING  three echo loops full of all-passes: every echo is a longer chirp
  * PLATE   200 decaying sines, spread unevenly up to 9 kHz
  * PIPE    the harmonics of 110 Hz, the odd ones stronger: a hollow tone
  * CAN     short, broad resonances from 400 Hz to 3 kHz
- * a file  the first second of its sound, the rate converted by windowed sinc
+ * a file  the first 4 s of its sound, the rate converted by windowed sinc
  *
  * Loudness (level): from the spectrum of the finished impulse, pink noise comes
  * out as loud as it went in, unless that lifted a single tone by more than
@@ -174,7 +173,7 @@ static int finish(Impulse *m, int rate) {
     return 0;
 }
 
-/* ---- SWELL and BURST --------------------------------------------------------- */
+/* ---- SWELL ------------------------------------------------------------------- */
 static void reverb_noise(Impulse *m, int rate, uint32_t seed) {
     for (int ch = 0; ch < 2; ch++) {
         float *x = ch ? m->r : m->l;
@@ -215,16 +214,6 @@ int imp_swell(Impulse *m, int rate, int frames) {
     reverb_noise(m, rate, 0x5e19);
     rise(m, rate);
     fade_out(m, close);                                   /* 2 ms */
-    return finish(m, rate);
-}
-
-int imp_burst(Impulse *m, int rate, float secs) {
-    int close = rate / 200, n = (int)(secs * rate + .5f) + close;
-    if (n > rate) n = rate;
-    if (n < close) n = close;
-    if (!make(m, n)) return 0;
-    reverb_noise(m, rate, 0xb005f);
-    fade_out(m, close);
     return finish(m, rate);
 }
 
@@ -338,15 +327,15 @@ int imp_object(Impulse *m, int rate, int object) {
 #define ZEROS 16                          /* of the sinc, to each side */
 #define STEPS 512                         /* of its table, from one zero to the next */
 
-/* Reads the first SEARCH + 1 s (or the whole file), and takes the start of the
+/* Reads the first SEARCH + IMP_SECS s (or the whole file), and takes the start of the
  * sound from the peak of all of that: a hiss before the hit is silence too,
- * however long it lasts. Then the second behind the start is used.
- * x: room for (SEARCH + 1) * sr + CHUNK + 1 stereo frames. The number of
+ * however long it lasts. Then the IMP_SECS behind the start are used.
+ * x: room for (SEARCH + IMP_SECS) * sr + CHUNK + 1 stereo frames. The number of
  * frames used, from *start on; 0: nothing but silence. */
 static int read_start(drwav *w, int sr, float *x, float *tmp, int *start, int *goes_on) {
     int ch = w->channels, have = 0, s = 0;
     float peak = 0;
-    while (have < (SEARCH + 1) * sr + 1) {        /* one frame more: does it go on? */
+    while (have < (SEARCH + IMP_SECS) * sr + 1) {        /* one frame more: does it go on? */
         int got = (int)drwav_read_pcm_frames_f32(w, CHUNK, tmp);
         if (got <= 0) break;
         for (int i = 0; i < got; i++, have++)
@@ -360,8 +349,8 @@ static int read_start(drwav *w, int sr, float *x, float *tmp, int *start, int *g
     while (s < have && s < SEARCH * sr && !(fmaxf(fabsf(x[2 * s]), fabsf(x[2 * s + 1])) > peak * .001f)) s++;
     if (s >= have || s >= SEARCH * sr) return 0;
     *start = s;
-    *goes_on = have - s > sr;
-    return *goes_on ? sr : have - s;
+    *goes_on = have - s > IMP_SECS * sr;
+    return *goes_on ? IMP_SECS * sr : have - s;
 }
 
 /* one channel from `from` samples a second to `to`, by a sinc under a Blackman
@@ -391,13 +380,13 @@ int imp_wav(Impulse *m, int rate, const char *path) {
     int sr = (int)w.sampleRate, ch = w.channels, start = 0, goes_on = 0, n = 0, made = 0;
     float *x = NULL, *tmp = NULL, *table = NULL;
     if (sr >= 1000 && sr <= 384000 && ch >= 1 && ch <= 256) {
-        x = malloc(2 * ((size_t)(SEARCH + 1) * sr + CHUNK + 1) * sizeof *x);
+        x = malloc(2 * ((size_t)(SEARCH + IMP_SECS) * sr + CHUNK + 1) * sizeof *x);
         tmp = malloc((size_t)CHUNK * ch * sizeof *tmp);
         if (x && tmp) n = read_start(&w, sr, x, tmp, &start, &goes_on);
     }
     drwav_uninit(&w);
     int frames = n ? (int)((double)n * rate / sr + .5) : 0;
-    if (frames > rate) frames = rate;
+    if (frames > IMP_SECS * rate) frames = IMP_SECS * rate;
     if (frames && make(m, frames)) {
         const float *from = x + 2 * (size_t)start;
         if (sr == rate) {
@@ -415,7 +404,7 @@ int imp_wav(Impulse *m, int rate, const char *path) {
         }
         if (!made) imp_free(m);
         else {
-            if (goes_on) fade_out(m, rate / 20);          /* a cut end */
+            if (goes_on) fade_out(m, rate / 2);           /* a cut end */
             made = finish(m, rate);
         }
     }
@@ -439,7 +428,6 @@ static ImpItem *item(ImpKey key, int rate, const char *file, int *state) {
     Impulse m;
     int ok = 0;
     if (key.type == FX_SWELL) ok = imp_swell(&m, rate, key.frames);
-    else if (key.type == FX_BURST) ok = imp_burst(&m, rate, (float)key.frames / rate);
     else if (key.type == FX_OBJECT && key.arg < NIMPOBJ) ok = imp_object(&m, rate, key.arg);
     else if (key.type == FX_OBJECT) {
         int r = file ? imp_wav(&m, rate, file) : 0;

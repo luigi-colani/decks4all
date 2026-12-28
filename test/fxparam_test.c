@@ -147,7 +147,6 @@ static void own_files(void) {
     assert(!strcmp(fxparam_help(FX_OBJECT), never));
     fxparam_file_state(1);
     assert(!strcmp(fxparam_help(FX_OBJECT), "Glocke.wav not found: SPRING plays."));
-    assert(!strcmp(fxparam_help(FX_BURST), never));
     fxparam_file_state(2);
     assert(!strcmp(fxparam_help(FX_OBJECT), "Glocke.wav cannot be read: SPRING plays."));
     fxparam_file_state(0);
@@ -179,8 +178,14 @@ int main(void) {
     assert(g_fxp[FX_FREEZE].curve == FXC_SWITCH);
     /* saved numbers: 0 to 11 mean what they did, the new ones are appended */
     assert(FX_OFF == 0 && FX_LPF == 1 && FX_HPF == 2 && FX_ECHO == 3 && FX_REVERB == 4 && FX_ROLL == 5);
-    assert(FX_GATE == 6 && FX_CRUSH == 7 && FX_FLANGER == 8 && FX_NOISE == 9 && FX_WASH == 10 && FX_FREEZE == 11);
-    assert(NFX == 15 && FX_SWELL == 12 && FX_BURST == 13 && FX_OBJECT == 14);
+    assert(FX_GATE == 6 && FX_CRUSH == 7 && FX_FLANGER == 8 && FX_NOISE == 9 && FX_FREEZE == 11);
+    assert(NFX == 15 && FX_SWELL == 12 && FX_OBJECT == 14);
+    /* 10 and 13 were WASH-OUT and BURST: saved ones are RESPONSE, their settings are left out */
+    assert(!fx_exists(10) && !fx_exists(13) && fx_exists(FX_OFF) && !fx_exists(-1) && !fx_exists(NFX));
+    assert(fx_saved(10) == FX_OBJECT && fx_saved(13) == FX_OBJECT && fx_saved(FX_FREEZE) == FX_FREEZE && fx_saved(-1) == 0 && fx_saved(99) == 0);
+    assert(fx_step(FX_NOISE, 1) == FX_FREEZE && fx_step(FX_FREEZE, -1) == FX_NOISE && fx_step(FX_SWELL, 1) == FX_OBJECT);
+    assert(fx_step(FX_OBJECT, 1) == FX_OFF && fx_step(FX_OFF, -1) == FX_OBJECT && fx_step(FX_OBJECT, -1) == FX_SWELL);
+    assert(!fxparam_load("fxp_wash_1", 1) && !fxparam_load("fxp_burst_max", 60) && !fxparam_load("fxp__max", 60));
 
     fxparam_defaults();
     assert(near(fxparam_shape(FX_ECHO, .5f, &on), .5f));
@@ -192,7 +197,7 @@ int main(void) {
     fxparam_defaults();
 
     /* every curve starts at 0 and ends at the maximum, for every effect */
-    for (int t = 1; t < NFX; t++)
+    for (int t = 1; t < NFX; t++) if (fx_exists(t))
         for (int c = 0; c < NFXCURVE; c++) {
             int s = 0;
             g_fxp[t].curve = c;
@@ -258,15 +263,13 @@ int main(void) {
     fxparam_defaults();
     assert(!strcmp(fxparam_row_name(FX_NOISE, 4), "Track underneath"));
     assert(near(fxparam_num(FX_FREEZE, 0), 0.f) && near(fxparam_num(FX_FREEZE, 1), 1.f) && near(fxparam_num(FX_FREEZE, 2), .1f));
-    assert(fxparam_num(FX_WASH, 2) == 0 && !fxparam_load("fxp_wash_3", 1));
     assert(near(fxparam_num(FX_GATE, 0), 0.f) && near(fxparam_num(FX_GATE, 1), .5f));
     assert(near(fxparam_num(FX_FLANGER, 0), 8.f) && near(fxparam_num(FX_FLANGER, 1), 1.f));
-    assert(near(fxparam_num(FX_WASH, 0), 8.f) && near(fxparam_num(FX_WASH, 1), .25f));
     assert(near(fxparam_num(FX_LPF, 0), .66f) && near(fxparam_num(FX_HPF, 0), .66f));
     assert(near(fxparam_num(FX_CRUSH, 0), 0.f) && near(fxparam_num(FX_REVERB, 1), .32f));
     assert(near(fxparam_num(FX_ROLL, 1), 0.f));   /* ROLL has one row: no second number */
 
-    /* SWELL, BURST and RESPONSE: names, rows, defaults, every choice and its number */
+    /* SWELL and RESPONSE: names, rows, defaults, every choice and its number */
     static const struct {
         int type;
         const char *name, *key, *row, *text[4];
@@ -274,11 +277,10 @@ int main(void) {
         float num[4];
     } IMP[] = {
         { FX_SWELL,  "SWELL",  "swell",  "Length", { "1/2 BEAT", "1 BEAT", "2 BEATS" },           3, 1, 1, { .5f, 1, 2 } },
-        { FX_BURST,  "BURST",  "burst",  "Length", { "0.15 s", "0.25 s", "0.4 s" },               3, 1, 2, { .15f, .25f, .4f } },
         { FX_OBJECT, "RESPONSE", "object", "Sound",  { "SPRING", "METAL PLATE", "PIPE", "TIN CAN" }, 4, 0, 0, { 0, 1, 2, 3 } },
     };
     static const char *const TRK[] = { "0 %", "50 %", "100 %" };
-    for (int k = 0; k < 3; k++) {
+    for (int k = 0; k < 2; k++) {
         int u = IMP[k].type;
         char got[32], key[32];
         assert(!strcmp(FX_NAMES[u], IMP[k].name));
@@ -313,18 +315,18 @@ int main(void) {
     }
     fxparam_defaults();
 
-    /* row 0 walks the 14 effects both ways and never shows OFF */
+    /* row 0 walks the 12 effects both ways and never shows OFF */
     t = FX_OFF;
     fxparam_row_change(&t, 0, +1); assert(t == FX_LPF);
     fxparam_row_change(&t, 0, -1); assert(t == FX_OBJECT);
     fxparam_row_change(&t, 0, +1); assert(t == FX_LPF);
     t = FX_LPF;
-    for (int i = 0; i < 14; i++) {
+    for (int i = 0; i < 12; i++) {
         fxparam_row_change(&t, 0, +1);
-        assert(t != FX_OFF && t >= FX_LPF && t <= FX_OBJECT);
+        assert(t != FX_OFF && fx_exists(t));
     }
     assert(t == FX_LPF);
-    for (int i = 0; i < 14; i++) {
+    for (int i = 0; i < 12; i++) {
         fxparam_row_change(&t, 0, -1);
         assert(t != FX_OFF);
     }
@@ -335,6 +337,7 @@ int main(void) {
     fxparam_defaults();
     char a[32], b[32];
     for (t = 1; t < NFX; t++) {
+        if (!fx_exists(t)) continue;
         int rows = fxparam_rows(t);
         assert(rows >= 4);
         for (int r = 0; r < rows; r++) {
@@ -369,18 +372,17 @@ int main(void) {
     value(FX_FREEZE, 4, a, sizeof a); assert(!strcmp(a, "1 s"));
     value(FX_FREEZE, 5, a, sizeof a); assert(!strcmp(a, "100 ms"));
     assert(!strcmp(fxparam_row_name(FX_FREEZE, 5), "Repeat time"));
-    value(FX_WASH, 3, a, sizeof a);   assert(!strcmp(a, "8 s"));
     value(FX_GATE, 4, a, sizeof a);   assert(!strcmp(a, "50 %"));
     value(FX_ECHO, 1, a, sizeof a);   assert(!strcmp(a, "LINEAR"));
     value(FX_FREEZE, 1, a, sizeof a); assert(!strcmp(a, "SWITCH"));
     value(FX_ECHO, 0, a, sizeof a);   assert(!strcmp(a, "ECHO"));
-    value(FX_WASH, 0, a, sizeof a);   assert(!strcmp(a, "WASH-OUT"));
     value(FX_ECHO, fxparam_rows(FX_ECHO) - 1, a, sizeof a); assert(a[0]);
     fxparam_defaults();
 
     /* save to a file, change everything, load the file line by line: g_fxp is back.
      * One step each: a row with three choices would be back after three. */
     for (t = 1; t < NFX; t++) {
+        if (!fx_exists(t)) continue;
         int u = t;
         for (int r = 1; r < fxparam_rows(t) - 1; r++) {
             value(t, r, a, sizeof a);      /* at its default */
@@ -429,7 +431,8 @@ int main(void) {
         if (strcmp(key + len - 2, "_1") && strcmp(key + len - 2, "_2") && strcmp(key + len - 2, "_3") && strcmp(key + len - 2, "_4")) continue;
         const int bad[] = { -1, 99 };
         for (int k = 0; k < 2; k++) {
-            for (t = 1; t < NFX; t++) {        /* away from the defaults first */
+            for (t = 1; t < NFX; t++) {
+        if (!fx_exists(t)) continue;        /* away from the defaults first */
                 int u = t;
                 for (int r = 3; r < fxparam_rows(t) - 1; r++) fxparam_row_change(&u, r, +1);
             }
@@ -437,7 +440,7 @@ int main(void) {
             memcpy(before, g_fxp, sizeof before);
             assert(fxparam_load(key, bad[k]));
             int changed = 0;
-            for (t = 1; t < NFX; t++)
+            for (t = 1; t < NFX; t++) if (fx_exists(t))
                 for (int j = 0; j < 4; j++)
                     if (g_fxp[t].p[j] != before[t].p[j]) {
                         assert(g_fxp[t].p[j] == def[t].p[j]);
@@ -449,10 +452,11 @@ int main(void) {
         own++;
     }
     fclose(f);
-    assert(own == 27);
+    assert(own == 23);
 
     /* one list of effect names, also the text of row 0 */
     for (t = 1; t < NFX; t++) {
+        if (!fx_exists(t)) continue;
         value(t, 0, a, sizeof a);
         assert(!strcmp(a, FX_NAMES[t]));
     }
@@ -461,7 +465,7 @@ int main(void) {
     /* held LEFT / RIGHT repeats on the maximum and the longer percentage lists:
      * not on Effect, curve, choice rows, Open time / Track underneath, Reset */
     fxparam_defaults();
-    for (t = 1; t < NFX; t++)
+    for (t = 1; t < NFX; t++) if (fx_exists(t))
         for (int r = 0; r < fxparam_rows(t); r++) {
             int want = r == 2 || (t == FX_ECHO && (r == 3 || r == 4)) || (t == FX_NOISE && (r == 3 || r == 6));
             assert(fxparam_row_repeats(t, r) == want);
@@ -469,7 +473,7 @@ int main(void) {
     assert(!fxparam_row_repeats(FX_ECHO, -1) && !fxparam_row_repeats(FX_ECHO, 99));
 
     /* the last row of each effect is Reset */
-    for (t = 1; t < NFX; t++)
+    for (t = 1; t < NFX; t++) if (fx_exists(t))
         for (int r = 0; r < fxparam_rows(t); r++)
             assert(fxparam_row_is_reset(t, r) == (r == fxparam_rows(t) - 1));
 
@@ -477,8 +481,9 @@ int main(void) {
 #define HELP(type, text) assert(fxparam_help(type) && !strcmp(fxparam_help(type), text))
     const char *picks = "The strength picks the beat: 1/2, then 1/4 from 35 %, 1/8 from 60 %, 1/16 from 85 %.";
     const char *filter = "With a maximum of 85 % or less the filter never mutes the deck.";
+    const char *smooth = "The push sets the length without steps, from 1/2 beat down to 1/16.";
     fxparam_defaults();
-    HELP(FX_ECHO, picks); HELP(FX_ROLL, picks); HELP(FX_GATE, picks);
+    HELP(FX_ECHO, picks); HELP(FX_ROLL, smooth); HELP(FX_GATE, smooth);
     HELP(FX_LPF, filter); HELP(FX_HPF, filter);
     const char *caught[] = { "0.25", "0.25", "0.25", "0.3", "0.5", "0.7" };   /* by Repeat time */
     for (int i = 0; i < 6; i++) {
@@ -489,7 +494,7 @@ int main(void) {
     }
     const char *never = "A maximum of 50 % never fades the track.";
     HELP(FX_SWELL, "At most 1 s: longer lengths are halved. A maximum of 50 % never fades the track.");
-    HELP(FX_BURST, never); HELP(FX_OBJECT, never);
+    HELP(FX_OBJECT, never);
     for (int i = 1; i < 5; i++) {
         g_fxp[FX_ROLL].p[0] = g_fxp[FX_GATE].p[0] = i;
         HELP(FX_ROLL, "The beat length is fixed: the push only switches the roll on.");
@@ -497,7 +502,7 @@ int main(void) {
         HELP(FX_ECHO, picks);
     }
     assert(!fxparam_help(FX_OFF) && !fxparam_help(FX_REVERB) && !fxparam_help(FX_CRUSH) &&
-           !fxparam_help(FX_FLANGER) && !fxparam_help(FX_NOISE) && !fxparam_help(FX_WASH));
+           !fxparam_help(FX_FLANGER) && !fxparam_help(FX_NOISE));
     fxparam_defaults();
 
     own_files();

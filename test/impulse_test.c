@@ -198,33 +198,6 @@ static void swell(int rate, double bpm, float beats) {
     assert(!m.l && !m.frames);
 }
 
-static void burst(int rate, float secs) {
-    Impulse m, again;
-    double t0 = ms();
-    int ok = imp_burst(&m, rate, secs);
-    double t1 = ms();
-    int ok2 = imp_burst(&again, rate, secs);
-    assert(ok && ok2);
-    sound(&m, rate); same(&m, &again);
-    printf("  (made in %.1f ms)\n", t1 - t0);
-    loudness("burst", &m, rate);
-    int w = rate / 50, n = (int)(secs * rate);
-    double lo = 1e30, hi = 0, mean = energy(&m, 0, n) / (2. * n);
-    for (int i = 0; i + w <= n; i += w) {
-        double e = energy(&m, i, w);
-        if (e < lo) lo = e;
-        if (e > hi) hi = e;
-    }
-    double e = energy(&m, n - w, w);                      /* the very end of the set time */
-    if (e < lo) lo = e;
-    if (e > hi) hi = e;
-    assert(10 * log10(hi / lo) <= 3);
-    for (int i = n + rate / 100; i < m.frames; i++)
-        assert((double)m.l[i] * m.l[i] <= mean * 1e-4 && (double)m.r[i] * m.r[i] <= mean * 1e-4);
-    assert(m.l[m.frames - 1] == 0 && m.r[m.frames - 1] == 0 && m.frames <= n + rate / 200 + 1);
-    imp_free(&m); imp_free(&again);
-}
-
 static double corr(const float *a, int na, const float *b, int nb) {
     double ab = 0, aa = 0, bb = 0;
     for (int i = 0; i < na || i < nb; i++) {
@@ -348,7 +321,7 @@ static Impulse load(const char *name, int rate) {
     assert(r == 1);
     printf("  (%s: read in %.1f ms)\n", name, t1 - t0);
     for (int i = 0; i < m.frames; i++) assert(isfinite(m.l[i]) && isfinite(m.r[i]));
-    assert(m.frames > 0 && m.frames <= rate && m.r == m.l + m.frames);
+    assert(m.frames > 0 && m.frames <= IMP_SECS * rate && m.r == m.l + m.frames);
     return m;
 }
 
@@ -451,15 +424,15 @@ static void files(int rate) {
     imp_free(&a); imp_free(&b);
     free(x); free(two);
 
-    /* 5 s: cut to 1 s, the last 50 ms fading */
+    /* 5 s: cut to 4 s, the last half second fading */
     x = noisy(2, 5 * rate, rate, 0);
     wav("long.wav", rate, 2, 16, 1, x, 5 * rate);
     free(x);
     a = load("long.wav", rate);
-    int f = rate / 20, w = rate / 200;
-    assert(a.frames == rate && a.l[rate - 1] == 0 && a.r[rate - 1] == 0);
-    double mid = energy(&a, rate / 2, w), before = energy(&a, rate - f - w, w), half = energy(&a, rate - f / 2 - w / 2, w);
-    assert(before > .5 * mid && half > .1 * mid && half < .5 * mid && energy(&a, rate - w, w) < .02 * mid);
+    int f = rate / 2, w = rate / 200, end = IMP_SECS * rate;
+    assert(a.frames == end && a.l[end - 1] == 0 && a.r[end - 1] == 0);
+    double mid = energy(&a, rate / 2, w), before = energy(&a, end - f - w, w), half = energy(&a, end - f / 2 - w / 2, w);
+    assert(before > .5 * mid && half > .1 * mid && half < .5 * mid && energy(&a, end - w, w) < .02 * mid);
     imp_free(&a);
 
     /* 300 ms of silence first, or of noise 70 dB down: removed */
@@ -519,7 +492,7 @@ static void files(int rate) {
     for (int i = 0; i < rate / 10; i++) y[rate * 9 + i] = (float)(rnd() - .5);
     wav("after9.wav", rate, 1, 16, 1, y, rate * 10);
     a = load("after9.wav", rate);
-    assert(a.frames >= rate / 10 - 10 && a.frames <= rate && energy(&a, 0, rate / 10) > 0);
+    assert(a.frames >= rate / 10 - 10 && a.frames <= IMP_SECS * rate && energy(&a, 0, rate / 10) > 0);
     imp_free(&a);
     memset(y + rate * 9, 0, (size_t)rate * sizeof *y);
     for (int i = 0; i < rate / 10; i++) y[rate * 10 + rate / 2 + i] = (float)(rnd() - .5);
@@ -554,7 +527,7 @@ static void files(int rate) {
     truncate_to("huge.wav", 44 + (800L << 20));
     double t0 = ms();
     a = load("huge.wav", rate);
-    assert(ms() - t0 < 500 && a.frames == rate);
+    assert(ms() - t0 < 500 && a.frames == IMP_SECS * rate);
     imp_free(&a);
 
     /* a sharp resonance in a file: the tone limit wins */
@@ -610,7 +583,6 @@ int main(void) {
         swell(rate, 174, .5f);
         swell(rate, 60, 1);
         swell(rate, 119.5, 2);                            /* the longest there is */
-        burst(rate, .15f); burst(rate, .25f); burst(rate, .4f);
         objects(rate);
         tone_limit(rate);
         damaged(rate);

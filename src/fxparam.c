@@ -33,18 +33,12 @@ static const char *const T_FB[]    = { "LOW", "NORMAL", "HIGH" };
 static const float       N_FB[]    = { .4f, 1, 1.2f };
 static const char *const T_NTYPE[] = { "WHITE", "PURPLE", "BROWN", "PERLIN" };
 static const float       N_NTYPE[] = { 0, 1, 2, 3 };
-static const char *const T_WLEN[]  = { "4 s", "8 s", "15 s" };
-static const float       N_WLEN[]  = { 4, 8, 15 };
-static const char *const T_WBRI[]  = { "DARK", "NORMAL", "BRIGHT" };
-static const float       N_WBRI[]  = { .5f, .25f, .1f };
 static const char *const T_FFADE[] = { "0.2 s", "1 s", "4 s" };
 static const float       N_FFADE[] = { .2f, 1, 4 };
 static const char *const T_FREP[]  = { "25 ms", "50 ms", "100 ms", "200 ms", "350 ms", "500 ms" };
 static const float       N_FREP[]  = { .025f, .05f, .1f, .2f, .35f, .5f };
 static const char *const T_SLEN[]  = { "1/2 BEAT", "1 BEAT", "2 BEATS" };
 static const float       N_SLEN[]  = { .5f, 1, 2 };                        /* beats */
-static const char *const T_BLEN[]  = { "0.15 s", "0.25 s", "0.4 s" };
-static const float       N_BLEN[]  = { .15f, .25f, .4f };                  /* seconds */
 static const char *const T_SOUND[] = { "SPRING", "METAL PLATE", "PIPE", "TIN CAN" };
 static const float       N_SOUND[] = { 0, 1, 2, 3 };
 
@@ -61,14 +55,11 @@ static const Own R_FB    = { "Feedback",         3, 1,   0,  0, T_FB,    N_FB };
 static const Own R_NLOUD = { "Loudness",         8, 3,  25, 25, NULL,    NULL };
 static const Own R_NTYPE = { "Noise type",       4, 0,   0,  0, T_NTYPE, N_NTYPE };
 static const Own R_NWIDE = { "Width",            5, 0,   0, 25, NULL,    NULL };
-static const Own R_WLEN  = { "Length",           3, 1,   0,  0, T_WLEN,  N_WLEN };
-static const Own R_WBRI  = { "Brightness",       3, 1,   0,  0, T_WBRI,  N_WBRI };
 static const Own R_FTRK  = { "Track underneath", 3, 0,   0, 50, NULL,    NULL };
 static const Own R_FFADE = { "Fade-out",         3, 1,   0,  0, T_FFADE, N_FFADE };
 static const Own R_FREP  = { "Repeat time",      6, 2,   0,  0, T_FREP,  N_FREP };
 static const Own R_SLEN  = { "Length",           3, 1,   0,  0, T_SLEN,  N_SLEN };
 static const Own R_STRK  = { "Track underneath", 3, 1,   0, 50, NULL,    NULL };
-static const Own R_BLEN  = { "Length",           3, 1,   0,  0, T_BLEN,  N_BLEN };
 static const Own R_BTRK  = { "Track underneath", 3, 2,   0, 50, NULL,    NULL };
 static const Own R_SOUND = { "Sound",            4, 0,   0,  0, T_SOUND, N_SOUND };   /* and the files */
 
@@ -83,19 +74,17 @@ static const Own *const OWN[NFX][FXP_OWN] = {
     [FX_CRUSH]  = { &R_CRUSH },
     [FX_FLANGER] = { &R_SWEEP, &R_FB },
     [FX_NOISE]  = { &R_NLOUD, &R_BTRK, &R_NTYPE, &R_NWIDE },
-    [FX_WASH]   = { &R_WLEN, &R_WBRI },
     [FX_FREEZE] = { &R_FTRK, &R_FFADE, &R_FREP },
     [FX_SWELL]  = { &R_SLEN, &R_STRK },
-    [FX_BURST]  = { &R_BLEN, &R_BTRK },
     [FX_OBJECT] = { &R_SOUND, &R_FTRK },
 };
 
 const char *FX_NAMES[NFX] = {
     "OFF", "LOW-PASS", "HIGH-PASS", "ECHO", "REVERB", "ROLL", "GATE", "CRUSH", "FLANGER", "NOISE",
-    "WASH-OUT", "FREEZE", "SWELL", "BURST", "RESPONSE" };
+    "", "FREEZE", "SWELL", "", "RESPONSE" };
 static const char *const KEY[NFX] = {
-    "", "lpf", "hpf", "echo", "reverb", "roll", "gate", "crush", "flanger", "noise", "wash", "freeze",
-    "swell", "burst", "object" };
+    "", "lpf", "hpf", "echo", "reverb", "roll", "gate", "crush", "flanger", "noise", "", "freeze",
+    "swell", "", "object" };
 static const char *const CURVE_TXT[NFXCURVE] = { "LINEAR", "SOFT", "HARD", "SWITCH" };
 
 /* the defaults: today's sound (curve LINEAR, FREEZE SWITCH; maximum 100 %) */
@@ -110,16 +99,21 @@ static const char *const CURVE_TXT[NFXCURVE] = { "LINEAR", "SOFT", "HARD", "SWIT
     [FX_CRUSH]   = { FXC_LINEAR, 100, { 0, 0 } },                                  \
     [FX_FLANGER] = { FXC_LINEAR, 100, { 2, 1 } },                                  \
     [FX_NOISE]   = { FXC_LINEAR, 100, { 3, 2, 0, 0 } },                                  \
-    [FX_WASH]    = { FXC_LINEAR, 100, { 1, 1 } },                                  \
     [FX_FREEZE]  = { FXC_SWITCH, 100, { 0, 1, 2 } },                               \
     [FX_SWELL]   = { FXC_LINEAR, 100, { 1, 1 } },                                  \
-    [FX_BURST]   = { FXC_LINEAR, 100, { 1, 2 } },                                  \
     [FX_OBJECT]  = { FXC_LINEAR, 100, { 0, 0 } },                                  \
 }
 static const FxParam FXP_DEF[NFX] = FXP_DEFAULTS;
 FxParam g_fxp[NFX] = FXP_DEFAULTS;
 
-static int ok(int type) { return type >= 0 && type < NFX ? type : FX_OFF; }
+int fx_exists(int type) { return type >= 0 && type < NFX && FX_NAMES[type][0]; }
+int fx_saved(int v) { return v == 10 || v == 13 ? FX_OBJECT : fx_exists(v) ? v : FX_OFF; }
+int fx_step(int type, int dir) {
+    int t = fx_exists(type) ? type : FX_OFF;
+    do t = (t + (dir > 0 ? 1 : NFX - 1)) % NFX; while (!fx_exists(t));
+    return t;
+}
+static int ok(int type) { return fx_exists(type) ? type : FX_OFF; }
 
 static char g_files[FXP_FILES][FXP_NAME];
 static int g_nfiles;
@@ -249,10 +243,9 @@ void fxparam_row_change(int *type, int row, int dir) {
     int t = ok(*type);
     int own = nown(t);
     FxParam *p = &g_fxp[t];
-    const int L = NFX - 1;   /* the effects, OFF left out */
     if (row == 0) {
-        int k = t ? t - 1 : (dir > 0 ? -1 : L);
-        *type = (k + dir + L) % L + 1;
+        do t = fx_step(t, dir); while (t == FX_OFF);
+        *type = t;
     }
     else if (row == 1) p->curve = (p->curve + dir + NFXCURVE) % NFXCURVE;
     else if (row == 2) {
@@ -294,8 +287,9 @@ const char *fxparam_help(int type) {
     int fixed = (type == FX_ROLL || type == FX_GATE) && fxparam_num(type, 0) > 0;   /* Beat length */
     switch (type) {
     case FX_LPF: case FX_HPF: return "With a maximum of 85 % or less the filter never mutes the deck.";
-    case FX_ECHO: case FX_ROLL: case FX_GATE:
-        if (!fixed) return "The strength picks the beat: 1/2, then 1/4 from 35 %, 1/8 from 60 %, 1/16 from 85 %.";
+    case FX_ECHO: return "The strength picks the beat: 1/2, then 1/4 from 35 %, 1/8 from 60 %, 1/16 from 85 %.";
+    case FX_ROLL: case FX_GATE:
+        if (!fixed) return "The push sets the length without steps, from 1/2 beat down to 1/16.";
         return type == FX_ROLL ? "The beat length is fixed: the push only switches the roll on."
                                : "The beat length is fixed: the push sets how deep the gate cuts.";
     case FX_FREEZE: {     /* the time follows Repeat time: see freeze_catch in fx.c */
@@ -307,8 +301,7 @@ const char *fxparam_help(int type) {
     }
     case FX_SWELL: return "At most 1 s: longer lengths are halved. A maximum of 50 % never fades the track.";
     case FX_OBJECT: if (g_file[0] && atomic_load(&g_fstate)) return file_help(atomic_load(&g_fstate));
-    /* fall through */
-    case FX_BURST: return "A maximum of 50 % never fades the track.";
+        return "A maximum of 50 % never fades the track.";
     default: return NULL;
     }
 }
@@ -355,7 +348,7 @@ int fxparam_load(const char *key, int v) {
     if (!u) return 0;
     int t = 0;
     for (int k = 1; k < NFX && !t; k++)
-        if (strlen(KEY[k]) == (size_t)(u - s) && !strncmp(KEY[k], s, u - s)) t = k;
+        if (KEY[k][0] && strlen(KEY[k]) == (size_t)(u - s) && !strncmp(KEY[k], s, u - s)) t = k;
     if (!t) return 0;
     FxParam *p = &g_fxp[t];
     const char *what = u + 1;
@@ -380,6 +373,7 @@ int fxparam_load(const char *key, int v) {
 void fxparam_save(FILE *f) {
     if (!f) return;
     for (int t = 1; t < NFX; t++) {
+        if (!fx_exists(t)) continue;
         const FxParam *p = &g_fxp[t];
         fprintf(f, "fxp_%s_curve = %d\n", KEY[t], p->curve);
         fprintf(f, "fxp_%s_max = %d\n", KEY[t], p->max);

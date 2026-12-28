@@ -7,7 +7,7 @@
 
 #define CV_PART 512                       /* frames per part = delay of the output */
 #ifndef CV_TAIL                           /* frames per part after the first 2 * CV_TAIL; */
-#define CV_TAIL 2048                      /* a power of two, at least 2 * CV_PART */
+#define CV_TAIL 4096                      /* a power of two, at least 2 * CV_PART */
 #endif
 
 typedef struct CvKernel CvKernel;         /* spectra of one stereo impulse */

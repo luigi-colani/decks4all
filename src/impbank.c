@@ -233,7 +233,7 @@ void impbank_start_ports(ImpPort **p, int n, int rate, int offline) {
     if (offline) return;
     atomic_store(&g_bank.quit, 0);
     g_bank.thread = SDL_CreateThread(bank_main, "od2-impulses", NULL);
-    /* without it SWELL, BURST and RESPONSE leave the track as it is */
+    /* without it SWELL and RESPONSE leave the track as it is */
     if (!g_bank.thread) od2_log("impulses: no thread: %s", SDL_GetError());
 }
 

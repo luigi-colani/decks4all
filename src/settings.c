@@ -196,7 +196,7 @@ void settings_value(int i, char *b, size_t n) {
     case SET_XCURVE: snprintf(b, n, "%s", XCURVE_NAMES[g_set.xcurve]); break;
     case SET_FX_AU: case SET_FX_AD: case SET_FX_BU: case SET_FX_BD: {
         int *v = fx_setting_slot(i);
-        snprintf(b, n, "%s", v && *v >= 0 && *v < NFX ? FX_NAMES[*v] : FX_NAMES[FX_OFF]);
+        snprintf(b, n, "%s", FX_NAMES[v && fx_exists(*v) ? *v : FX_OFF]);
         break;
     }
     case SET_PLAY_QUANT: snprintf(b, n, "%s", g_set.play_quant ? "QUANTIZED (with SYNC)" : "NOT QUANTIZED"); break;
@@ -321,7 +321,7 @@ void settings_change(int i, int dir) {
     case SET_XCURVE: g_set.xcurve = (g_set.xcurve + dir + NXCURVES) % NXCURVES; break;
     case SET_FX_AU: case SET_FX_AD: case SET_FX_BU: case SET_FX_BD: {
         int *v = fx_setting_slot(i);
-        if (v) *v = (*v + dir + NFX) % NFX;
+        if (v) *v = fx_step(*v, dir);
         break;
     }
     case SET_PLAY_QUANT: g_set.play_quant = !g_set.play_quant; break;
@@ -428,7 +428,7 @@ void settings_load(const char *data_dir) {
             else if (!strcmp(k, "zoom_default")) g_set.zoom_default = step(ZOOM_V, N(ZOOM_V), v, 0);
             else if (!strcmp(k, "xcurve")) g_set.xcurve = v < 0 || v >= NXCURVES ? 0 : v;
             else if (!strncmp(k, "fx_", 3) && strlen(k) == 5 && (k[3] == 'a' || k[3] == 'b') && (k[4] == 'u' || k[4] == 'd'))
-                g_set.fx[k[3] == 'b'][k[4] == 'd'] = v < 0 || v >= NFX ? 0 : v;
+                g_set.fx[k[3] == 'b'][k[4] == 'd'] = fx_saved(v);
             else if (!strcmp(k, "play_quant")) g_set.play_quant = !!v;
             else if (!strcmp(k, "sync_lock")) g_set.sync_lock = !!v;
             else if (!strcmp(k, "hotcue_mode_a") || !strcmp(k, "hotcue_mode_b")) g_set.hc_mode[k[12] == 'b'] = !!v;

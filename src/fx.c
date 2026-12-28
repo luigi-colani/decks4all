@@ -4,10 +4,10 @@
  *
  * The effects here are cheap on purpose (a Cortex-A35 runs two decks of
  * WSOLA key lock beside them): a handful of multiply-adds per sample, no FFT,
- * no oversampling. SWELL, BURST and RESPONSE are the exception: they play an
+ * no oversampling. SWELL and RESPONSE are the exception: they play an
  * impulse response (convolve.c), which another thread makes; here it is only
  * asked for, taken over and mixed, without locks or allocation (impport.h).
- * A slot costs nothing while it is at rest; echo, reverb, wash-out, freeze and
+ * A slot costs nothing while it is at rest; echo, reverb, freeze and
  * the impulse effects keep ringing after the stick springs back (spill-over)
  * and then go quiet. Only one impulse effect per deck sounds at a time.
  *
@@ -22,7 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-const char *FX_SHORT[NFX] = { "OFF", "LPF", "HPF", "ECHO", "VERB", "ROLL", "GATE", "CRUSH", "FLANGE", "NOISE", "WASH", "FREEZE", "SWELL", "BURST", "RESP" };
+const char *FX_SHORT[NFX] = { "OFF", "LPF", "HPF", "ECHO", "VERB", "ROLL", "GATE", "CRUSH", "FLANGE", "NOISE", "", "FREEZE", "SWELL", "", "RESP" };
 
 #define ECHO_MAX (48000 * 3)
 #define ROLL_MAX (48000 * 2)
@@ -32,7 +32,7 @@ const char *FX_SHORT[NFX] = { "OFF", "LPF", "HPF", "ECHO", "VERB", "ROLL", "GATE
 static const int RV_COMB[4] = { 1116, 1188, 1277, 1356 };
 static const int RV_AP[2]   = { 556, 441 };
 #define RV_SPREAD 23
-/* the delay lines of WASH-OUT and FREEZE, in samples at 44100 Hz: 0.1 s on
+/* the delay lines of FREEZE, in samples at 44100 Hz: 0.1 s on
  * average. FREEZE stretches them to its Repeat time (0.5 s: 3.8 s in all, eb
  * holds 6 s at 48 kHz). */
 static const int CL_LEN[8] = { 2657, 3049, 3527, 3907, 4337, 4787, 5303, 5861 };
@@ -56,7 +56,7 @@ void fx_init(FxSlot *s, int rate) {
     s->c_rep = CL_REP;
     s->i_dry = s->i_gate = 1.f;
     s->i_low = 2.f;                                  /* not fallen: fx_one_impulse */
-    s->conv = conv_new(rate);                        /* 1 s, the longest impulse */
+    s->conv = conv_new(IMP_SECS * rate);             /* the longest impulse */
 }
 
 void fx_drop_impulses(FxSlot *s) {
@@ -77,13 +77,13 @@ static inline float frand(uint32_t *r) {
     *r ^= *r << 13; *r ^= *r >> 17; *r ^= *r << 5;
     return (int32_t)*r * (1.0f / 2147483648.0f);
 }
-/* stick depth -> beat division, shared by ROLL and GATE */
+/* stick depth -> beat division: ECHO, and the grid ROLL starts on */
 static float division(float a) { return a < 0.35f ? 0.5f : a < 0.6f ? 0.25f : a < 0.85f ? 0.125f : 0.0625f; }
-/* ROLL and GATE can be set to a fixed beat length (0: from the stick) */
+/* ROLL and GATE: a fixed beat length, or (0) from the stick */
 float fx_division_of(int type, float a) {
     if (type == FX_ROLL || type == FX_GATE) {
         float beats = fxparam_num(type, 0);
-        if (beats > 0) return beats;
+        return beats > 0 ? beats : 0.5f * exp2f(-3.f * clampf(a, 0, 1));   /* 1/2 .. 1/16, without steps */
     }
     return division(a);
 }
@@ -98,8 +98,8 @@ static void sweep_clear(FxSlot *s) {
     s->clear_pos = e >= total ? -1 : e;
 }
 
-static int is_cloud(int type) { return type == FX_WASH || type == FX_FREEZE; }
-static int is_impulse(int type) { return type == FX_SWELL || type == FX_BURST || type == FX_OBJECT; }
+static int is_cloud(int type) { return type == FX_FREEZE; }
+static int is_impulse(int type) { return type == FX_SWELL || type == FX_OBJECT; }
 
 /* empty the network and put it at rest, in one go: about 34000 floats at
  * 44.1 kHz, 36400 at 48 kHz (FREEZE: up to five times that) */
@@ -136,7 +136,7 @@ static void reset_state(FxSlot *s, int type) {
     s->ed = 0; s->elp[0] = s->elp[1] = 0; s->ed_old = 0; s->exf = 0; s->e_div = 0; s->e_pend = 0; s->e_cnt = 0;
     memset(s->rc_lp, 0, sizeof s->rc_lp);
     s->r_state = 0; s->r_xf = 0;
-    s->g_env = 1; s->c_ph = 0; s->fw = 0; s->n_dry = 1; s->n_type = -1; s->n_new = 0;
+    s->g_env = 1; s->g_x = -1; s->c_ph = 0; s->fw = 0; s->n_dry = 1; s->n_type = -1; s->n_new = 0;
     memset(s->n_ch, 0, sizeof s->n_ch);
     memset(s->fl, 0, sizeof s->fl);
     if (type == FX_ECHO) s->clear_pos = 0;          /* stale echo: clear lazily */
@@ -282,40 +282,48 @@ static void run_reverb(FxSlot *s, float *buf, int n) {
     s->send = send1;
 }
 
-/* ---- roll: loop a beat slice from the next grid line; deck keeps running -- */
+/* ---- roll: loop a beat slice from the next grid line; deck keeps running --
+ * Half a beat is recorded, the longest slice there is. The loop begins as soon as
+ * the length of the push is there, and that length may change at any moment: the
+ * round being played closes where it now ends, or goes on to the new end. */
 static void run_roll(FxSlot *s, float *buf, int n, double bpm, double phase0, int rate) {
+    enum { FL = 48 };                                 /* frames of the fades at both ends */
     float a = s->amt;
     double b = bpm > 0 ? bpm : 120.0;
     double bpf = b / 60.0 / rate;                     /* beats per output frame */
-    float div = fx_division_of(FX_ROLL, a);
-    int len = (int)(div * 60.0 / b * rate); if (len < 64) len = 64; if (len > ROLL_MAX) len = ROLL_MAX;
+    float fixed = fxparam_num(FX_ROLL, 0), div = fx_division_of(FX_ROLL, a), grid = fixed > 0 ? fixed : division(a);
+    int len = (int)(div * 60.0 / b * rate); if (len < 2 * FL) len = 2 * FL; if (len > ROLL_MAX) len = ROLL_MAX;
+    int full = (int)(0.5 * 60.0 / b * rate); if (full < len) full = len; if (full > ROLL_MAX) full = ROLL_MAX;
     if (a < 0.04f) { if (s->r_state == 3) s->r_xf = 1; s->r_state = 0; }
-    else if (s->r_state == 0) { s->r_state = 1; s->r_div = div; s->r_slot = -1e18; }
-    else if (div != s->r_div) {
-        if (s->r_state == 3 && len <= s->r_cap) { s->r_len = len; s->r_div = div; if (s->r_pos >= len) s->r_pos %= len; }
-        else { s->r_state = 1; s->r_div = div; s->r_slot = -1e18; }
-    }
+    else if (s->r_state == 0) { s->r_state = 1; s->r_div = grid; s->r_slot = -1e18; }
+    else if (s->r_state == 1 && grid != s->r_div) { s->r_div = grid; s->r_slot = -1e18; }
     for (int i = 0; i < n; i++) {
         float l = buf[2 * i], r = buf[2 * i + 1];
         if (s->r_state == 1) {
-            /* start capturing on the next division line of the grid */
+            /* start recording on the next line of the grid */
             int go = phase0 < -1e8;
             if (!go) {
                 double slot = floor((phase0 + i * bpf) / s->r_div);
                 if (s->r_slot > -1e17 && slot != s->r_slot) go = 1;
                 s->r_slot = slot;
             }
-            if (go) { s->r_state = 2; s->r_pos = 0; s->r_len = len; }
+            if (go) { s->r_state = 2; s->r_cap = 0; }
         }
-        if (s->r_state == 2) {
-            s->ro[2 * s->r_pos] = l; s->ro[2 * s->r_pos + 1] = r;
-            if (++s->r_pos >= s->r_len) { s->r_state = 3; s->r_cap = s->r_len; s->r_pos = 0; }
-        } else if (s->r_state == 3) {
-            int fl = 48, p = s->r_pos;
-            float e = p < fl ? (float)p / fl : p > s->r_len - fl ? (float)(s->r_len - p) / fl : 1.f;
+        int looping = s->r_state == 3;
+        if (s->r_state >= 2 && s->r_cap < full) {
+            s->ro[2 * s->r_cap] = l; s->ro[2 * s->r_cap + 1] = r;
+            s->r_cap++;
+            if (s->r_state == 2 && s->r_cap >= len) { s->r_state = 3; s->r_pos = s->r_out = 0; }
+        }
+        if (looping) {
+            int p = s->r_pos, end = len < s->r_cap ? len : s->r_cap;
+            if (!s->r_out && p >= end - FL) s->r_out = FL;
+            float e = p < FL ? (float)p / FL : 1.f;
+            if (s->r_out) e = fminf(e, (float)s->r_out / FL);
             buf[2 * i] = s->ro[2 * p] * e; buf[2 * i + 1] = s->ro[2 * p + 1] * e;
             s->r_last[0] = buf[2 * i]; s->r_last[1] = buf[2 * i + 1];
-            if (++s->r_pos >= s->r_len) s->r_pos = 0;
+            s->r_pos++;
+            if (s->r_out && !--s->r_out) s->r_pos = 0;
         }
         if (s->r_xf > 0) {                             /* back to the live deck */
             buf[2 * i] = l * (1 - s->r_xf) + s->r_last[0] * s->r_xf;
@@ -325,13 +333,16 @@ static void run_roll(FxSlot *s, float *buf, int n, double bpm, double phase0, in
     }
 }
 
-/* ---- gate: tempo-synced chop, depth grows with the stick ------------------- */
+/* ---- gate: tempo-synced chop, depth grows with the stick -------------------
+ * A fixed length lies on the beat grid. From the stick it starts on the grid and
+ * then goes its own way, since the length moves with the push. */
 static void run_gate(FxSlot *s, float *buf, int n, double bpm, double phase0, int rate) {
     float a = s->amt, div = fx_division_of(FX_GATE, a), depth = clampf(a * 1.6f, 0, 1);
     float open_time = fxparam_num(FX_GATE, 1);         /* share of each step */
     double b = bpm > 0 ? bpm : 120.0, bpf = b / 60.0 / rate;
     double ph = phase0 > -1e8 ? phase0 : s->g_ph;
-    double x = ph / div; x -= floor(x);
+    int fixed = fxparam_num(FX_GATE, 0) > 0;
+    double x = fixed ? ph / div : s->g_x >= 0 ? s->g_x : ph / 0.5; x -= floor(x);
     double inc = bpf / div;
     for (int i = 0; i < n; i++) {
         float open = x < open_time ? 1.f : 0.f;
@@ -340,7 +351,7 @@ static void run_gate(FxSlot *s, float *buf, int n, double bpm, double phase0, in
         buf[2 * i] *= gn; buf[2 * i + 1] *= gn;
         x += inc; if (x >= 1) x -= 1;
     }
-    s->g_ph = ph + n * bpf;
+    s->g_ph = ph + n * bpf; s->g_x = x;
 }
 
 /* ---- crush: bit depth and sample-rate reduction ---------------------------- */
@@ -455,67 +466,55 @@ static void run_noise(FxSlot *s, float *buf, int n, int rate) {
     if (leaves) { s->n_type = want; memset(s->n_ch, 0, sizeof s->n_ch); }
 }
 
-/* ---- wash-out and freeze: an eight-line feedback delay network ------------
+/* ---- freeze: an eight-line feedback delay network -------------------------
  * The lines lie end to end in the slot's echo buffer. They are mixed by a
- * Householder matrix, which keeps the energy exactly: WASH-OUT takes a share
- * away per pass (and damps the highs) so the cloud falls 60 dB in the set
- * length; FREEZE takes nothing away, so what it caught stays. */
-enum { CL_REST, CL_CATCH, CL_HOLD, CL_FADE };         /* FREEZE only */
+ * Householder matrix, which keeps the energy exactly, and nothing is taken away
+ * on the way round, so what was caught stays. */
+enum { CL_REST, CL_CATCH, CL_HOLD, CL_FADE };
 
 static inline float slew(float v, float to, float step) { return v + clampf(to - v, -step, step); }
 
-static void run_cloud(FxSlot *s, float *buf, int n, int rate, int freeze) {
+static void run_cloud(FxSlot *s, float *buf, int n, int rate) {
     float a = s->amt;
-    float g[8], damp = 0, in_to, dry_to, out_to, fall = 0;
-    if (!freeze) {
-        float len = fxparam_num(FX_WASH, 0);
-        damp = fxparam_num(FX_WASH, 1);
-        for (int k = 0; k < 8; k++) g[k] = powf(10.f, -3.f * s->c_len[k] / (len * rate));
-        in_to = a * sqrtf(1.f - g[4] * g[4]);          /* as loud at any length */
-        dry_to = 1.f - a;
-        s->c_out = out_to = 1.f;                       /* the cloud itself is not scaled */
-        ring_for(s, 1.2f * len);
-    } else {
-        float under = fxparam_num(FX_FREEZE, 0), fade = fxparam_num(FX_FREEZE, 1), rep = fxparam_num(FX_FREEZE, 2);
-        /* The amount glides (main.c), so a release is no step: the drone keeps
-         * the highest level of this catch until the amount is below half of
-         * it, and fades from there. After that a clear rise is a new push,
-         * during the fade and after it, so an eased stick that is still held
-         * catches nothing. Once the amount has been below 0.04, the fade over,
-         * a push from 0.04 on catches as the first one did. */
-        if (a < 0.04f) s->c_wait = 0;
-        if ((s->c_state == CL_CATCH || s->c_state == CL_HOLD) && rep != s->c_rep && a >= 0.04f) {
-            s->c_state = CL_FADE; s->c_left = rate / 200;   /* a new Repeat time: 5 ms out, then catch anew */
-            s->c_floor = a; s->c_wait = 0;
-        }
-        if (s->c_state == CL_REST || s->c_state == CL_FADE) {
-            if (a < s->c_floor) s->c_floor = a;
-            int rise = a > 0.04f && a >= s->c_floor + fminf(0.1f, 0.5f * s->c_level);
-            if (s->c_state == CL_REST && a > 0.04f && (!s->c_wait || rise)) {
-                set_cloud(s, rep);
-                s->c_state = CL_CATCH; s->c_left = (int)(freeze_catch(rep) * rate);
-            } else if (s->c_state == CL_FADE && rise && s->c_left > rate / 200)
-                s->c_left = rate / 200;                /* 5 ms out, then catch anew */
-        }
-        if (s->c_state == CL_CATCH || s->c_state == CL_HOLD) {
-            if (a > s->c_level) s->c_level = a;
-            if (a < 0.04f || a < 0.5f * s->c_level) {
-                s->c_state = CL_FADE; s->c_left = (int)(fade * rate); s->c_floor = a;
-                s->c_wait = a >= 0.04f;
-            }
-        }
-        for (int k = 0; k < 8; k++) g[k] = 1.f;
-        /* as loud at any Repeat time: the caught energy spreads over the lines */
-        in_to = s->c_state == CL_CATCH ? FREEZE_IN * sqrtf(s->c_rep / CL_REP * 0.25f / freeze_catch(s->c_rep)) : 0;
-        dry_to = s->c_state == CL_HOLD ? 1.f - s->c_level * (1.f - under) : 1.f;
-        out_to = s->c_state == CL_CATCH || s->c_state == CL_HOLD ? s->c_level : 0;
-        if (s->c_state == CL_FADE && s->c_left > 0) fall = s->c_out / s->c_left;
-        if (s->amt > 0) ring_for(s, fade + 0.1f);
+    float under = fxparam_num(FX_FREEZE, 0), fade = fxparam_num(FX_FREEZE, 1), rep = fxparam_num(FX_FREEZE, 2);
+    /* The amount glides (main.c), so a release is no step: the drone keeps
+     * the highest level of this catch until the amount is below half of
+     * it, and fades from there. After that a clear rise is a new push,
+     * during the fade and after it, so an eased stick that is still held
+     * catches nothing. Once the amount has been below 0.04, the fade over,
+     * a push from 0.04 on catches as the first one did. */
+    if (a < 0.04f) s->c_wait = 0;
+    if ((s->c_state == CL_CATCH || s->c_state == CL_HOLD) && rep != s->c_rep && a >= 0.04f) {
+        s->c_state = CL_FADE; s->c_left = rate / 200;   /* a new Repeat time: 5 ms out, then catch anew */
+        s->c_floor = a; s->c_wait = 0;
     }
+    if (s->c_state == CL_REST || s->c_state == CL_FADE) {
+        if (a < s->c_floor) s->c_floor = a;
+        int rise = a > 0.04f && a >= s->c_floor + fminf(0.1f, 0.5f * s->c_level);
+        if (s->c_state == CL_REST && a > 0.04f && (!s->c_wait || rise)) {
+            set_cloud(s, rep);
+            s->c_state = CL_CATCH; s->c_left = (int)(freeze_catch(rep) * rate);
+        } else if (s->c_state == CL_FADE && rise && s->c_left > rate / 200)
+            s->c_left = rate / 200;                /* 5 ms out, then catch anew */
+    }
+    if (s->c_state == CL_CATCH || s->c_state == CL_HOLD) {
+        if (a > s->c_level) s->c_level = a;
+        if (a < 0.04f || a < 0.5f * s->c_level) {
+            s->c_state = CL_FADE; s->c_left = (int)(fade * rate); s->c_floor = a;
+            s->c_wait = a >= 0.04f;
+        }
+    }
+    /* as loud at any Repeat time: the caught energy spreads over the lines */
+    float in_to = s->c_state == CL_CATCH ? FREEZE_IN * sqrtf(s->c_rep / CL_REP * 0.25f / freeze_catch(s->c_rep)) : 0;
+    float dry_to = s->c_state == CL_HOLD ? 1.f - s->c_level * (1.f - under) : 1.f;
+    float out_to = s->c_state == CL_CATCH || s->c_state == CL_HOLD ? s->c_level : 0;
+    float fall = 0;
+    if (s->c_state == CL_FADE && s->c_left > 0) fall = s->c_out / s->c_left;
+    if (s->amt > 0) ring_for(s, fade + 0.1f);
     float *line[8], *p = s->eb;
     for (int k = 0; k < 8; k++) { line[k] = p; p += s->c_len[k]; }
     const float step = 1.f / (0.02f * rate);           /* 20 ms for a full swing */
-    const int fading = freeze && s->c_state == CL_FADE;
+    const int fading = s->c_state == CL_FADE;
     for (int i = 0; i < n; i++) {
         float l = buf[2 * i], r = buf[2 * i + 1];
         s->c_in = slew(s->c_in, in_to, step);
@@ -525,14 +524,14 @@ static void run_cloud(FxSlot *s, float *buf, int n, int rate, int freeze) {
         float in = (l + r) * 0.5f * s->c_in, y[8], sum = 0;
         for (int k = 0; k < 8; k++) {
             y[k] = line[k][s->c_pos[k]];
-            float v = y[k] + (s->c_lp[k] - y[k]) * damp;
+            float v = y[k];
             /* -240 dB: a dying tail ends in exact 0, never in denormals */
             s->c_lp[k] = fabsf(v) > 1e-12f ? v : 0;
             sum += s->c_lp[k];
         }
         sum *= 0.25f;
         for (int k = 0; k < 8; k++) {
-            line[k][s->c_pos[k]] = in + g[k] * (s->c_lp[k] - sum);
+            line[k][s->c_pos[k]] = in + (s->c_lp[k] - sum);
             if (++s->c_pos[k] >= s->c_len[k]) s->c_pos[k] = 0;
         }
         buf[2 * i] = l * s->c_dry + (y[0] - y[2] + y[4] - y[6]) * s->c_out;
@@ -547,7 +546,7 @@ static void run_cloud(FxSlot *s, float *buf, int n, int rate, int freeze) {
     }
 }
 
-/* ---- SWELL, BURST and RESPONSE: an impulse response ------------------------- */
+/* ---- SWELL and RESPONSE: an impulse response -------------------------------- */
 
 /* what the slot wants made, as one number: written on every call, at rest too,
  * so the impulse is ready before the push */
@@ -556,7 +555,6 @@ static void imp_want(FxSlot *s, int type, double bpm, int rate) {
     if (is_impulse(type)) {
         ImpKey k = { type, 0, 0 };
         if (type == FX_OBJECT) k.arg = fxparam_sound_key();
-        else if (type == FX_BURST) k.frames = (int)(fxparam_num(FX_BURST, 0) * rate + .5f);
         else {
             k.frames = imp_swell_frames(bpm, fxparam_num(FX_SWELL, 0), rate);
             /* A tempo that wavers makes no new impulse each time: the length
@@ -708,7 +706,7 @@ void fx_process(FxSlot *s, int type, float target, float *buf, int n, double bpm
     /* ~5 ms smoothing; the cloud and the impulses ramp their own gains, sample
      * by sample */
     s->amt += (target - s->amt) * (is_cloud(type) || is_impulse(type) ? 1.f : 0.3f);
-    if (s->amt < 1e-4f && target == 0) s->amt = 0;
+    if (s->amt < 1e-4f && target == 0) { s->amt = 0; s->g_x = -1; }
     int spill = type == FX_ECHO || type == FX_REVERB;   /* ring for ECHO_TAIL */
     if (s->amt > 0) {
         s->clear_pos = -1;
@@ -738,8 +736,7 @@ void fx_process(FxSlot *s, int type, float target, float *buf, int n, double bpm
     case FX_CRUSH:   run_crush(s, buf, n); break;
     case FX_FLANGER: run_flanger(s, buf, n, bpm, rate); break;
     case FX_NOISE:   run_noise(s, buf, n, rate); break;
-    case FX_WASH:    run_cloud(s, buf, n, rate, 0); break;
-    case FX_FREEZE:  run_cloud(s, buf, n, rate, 1); break;
-    case FX_SWELL: case FX_BURST: case FX_OBJECT: run_impulse(s, type, buf, n, rate); break;
+    case FX_FREEZE:  run_cloud(s, buf, n, rate); break;
+    case FX_SWELL: case FX_OBJECT: run_impulse(s, type, buf, n, rate); break;
     }
 }

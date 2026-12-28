@@ -11,7 +11,7 @@
 #include <stdatomic.h>
 #include <stdint.h>
 
-typedef struct { int type, arg, frames; } ImpKey;    /* FX_*; object sound key; length (SWELL, BURST) */
+typedef struct { int type, arg, frames; } ImpKey;    /* FX_*; object sound key; length (SWELL) */
 typedef struct { ImpKey key; CvKernel *k; } ImpItem;
 typedef struct ImpPort {
     _Atomic uint64_t want;                /* packed ImpKey, written by the audio thread; 0: nothing */

@@ -23,8 +23,8 @@ A single- or double-deck DJ player written in C11 on SDL2.
 > FLAC or MP3, **USB sticks and a Samba share** as music folders, a limit for
 > the background analysis, the system time in the settings, and **stick
 > effect settings** (an Effect settings page, four stick curves, a maximum
-> strength, a stick dead zone) with the new WASH-OUT, FREEZE, SWELL, BURST and
-> RESPONSE effects (RESPONSE also plays your own WAV files). See
+> strength, a stick dead zone) with the new FREEZE, SWELL and
+> RESPONSE effects and a stepless ROLL and GATE (RESPONSE also plays your own WAV files). See
 > [Specific features of this fork](#specific-features-of-this-fork).
 >
 > Upstream's additions from 1.5.6 to 1.6.2 (FN layer hot cues, the shared
@@ -108,8 +108,8 @@ reported on this fork's issue tracker.
 - [Stick lights](#stick-lights): the LED rings of the R36 Ultra show what the
   decks do (proposed upstream, [#35](https://github.com/kimschultzdev/decks4all/pull/35))
 - [Stick effects](#stick-effects): settings for each stick effect, a response
-  curve and a maximum strength, and the WASH-OUT, FREEZE, SWELL, BURST and
-  RESPONSE effects
+  curve and a maximum strength, a stepless ROLL and GATE, and the FREEZE,
+  SWELL and RESPONSE effects
 - [Recording the set](#recording-the-set) to WAV, FLAC or MP3
 - [USB sticks and a Samba share](#usb-sticks-and-a-samba-share): sticks that
   can be pulled out when idle, a network folder, read-only
@@ -607,15 +607,17 @@ action rows. The rows, choices and defaults are listed in
   much of the effect; the whole travel of the stick stays in use.
 - **Dead zone:** 5 to 30 %, default 14 %, for both sticks. Until the row is
   changed, `OD2_DEADZONE` in `pad.conf` sets it.
-- **Defaults:** with the settings untouched, the nine older effects sound
-  exactly as before (compared sample for sample with the old code).
+- **Defaults:** with the settings untouched, the older effects except ROLL and
+  GATE sound exactly as before (compared sample for sample with the old code).
+- **ROLL and GATE without steps:** the push sets the length smoothly from 1/2
+  beat down to 1/16 instead of jumping between four lengths. ROLL records half a
+  beat and changes the length of the loop while it plays; GATE starts on the beat
+  and then follows the stick, so it is off the grid between the beat divisions.
+  **Beat length** still sets a fixed 1/2, 1/4, 1/8 or 1/16.
 - **NOISE** has three new rows. **Track underneath:** at 50 or 0 % the push fades
   the track while the noise comes in. **Noise type:** WHITE, PURPLE, BROWN or
   PERLIN. **Width:** from the centre (0 %) to both sides (100 %). The defaults
   (100 %, WHITE, 0 %) sound as before.
-- **WASH-OUT:** the push fades the track out while a long reverb takes over;
-  at a full push only the cloud is left. Letting go brings the track back and
-  the cloud rings out.
 - **FREEZE:** catches the first moment after the push and holds it as a drone
   while the push or the lock lasts. **Repeat time** (25 to 500 ms, default 100)
   sets how fast the caught sound comes round again; a change is heard at once,
@@ -627,20 +629,21 @@ action rows. The rows, choices and defaults are listed in
 - **SWELL:** each hit swells up behind itself, like a reversed reverb, and
   stops dead on the beat, 1/2, 1 or 2 beats later (at most 1 s; longer
   lengths are halved).
-- **BURST:** a dense burst of reverb after each hit, cut off hard after 0.15,
-  0.25 or 0.4 s.
 - **RESPONSE:** the track played through a thing: SPRING, METAL PLATE, PIPE,
   TIN CAN, or a WAV file of your own.
 - **Your own sounds:** put WAV files into the `impulses` folder in the app's
-  data folder; they follow TIN CAN in RESPONSE's **Sound** row. The first second
-  of each is used. The **Sound folder** row under it takes another folder, for
+  data folder; they follow TIN CAN in RESPONSE's **Sound** row. The first 4 s
+  of each are used. The **Sound folder** row under it takes another folder, for
   example on a USB stick, with the folder list of the recorder. [CONTROLS.md](port/decks4all/CONTROLS.md#your-own-sounds-for-response)
   has the file rules.
-- **One of the three per deck:** of SWELL, BURST and RESPONSE only one sounds on
+- **WASH-OUT and BURST are gone:** earlier versions of this fork had them. A WAV
+  file of their impulse gives the same sound with RESPONSE. A stick direction
+  saved with one of them is RESPONSE now.
+- **One of the two per deck:** of SWELL and RESPONSE only one sounds on
   a deck at a time. The newest push wins and the other fades out; a locked one
   comes back when the newest is released. All other effects combine freely, and
   the decks do not affect each other. The reason is the load on the handheld.
-- **How it works:** each of the three is an impulse response, a short recording
+- **How it works:** each of the two is an impulse response, a short recording
   of how something answers a click, applied to the track by partitioned
   convolution (`src/convolve.c`): the response is cut into parts and applied by
   Fourier transform. A background thread calculates the built-in sounds and
@@ -652,18 +655,18 @@ action rows. The rows, choices and defaults are listed in
   usual 6 s, at most 25 s.
 - **Linked devices:** the curve and the maximum come from the controller that
   is pushed, the sound settings from the device that plays. An older version
-  ignores WASH-OUT, FREEZE, SWELL, BURST and RESPONSE. The settings apply to
+  ignores FREEZE, SWELL and RESPONSE. The settings apply to
   both decks and both directions. No sound files are sent: a deck plays the
   files of the device it runs on.
 - **Measured on the R36 Ultra** (effect code alone, in a small test program):
-  WASH-OUT and FREEZE 1.6 % of one core each, the other effects 0.1 to 0.6 %.
+  FREEZE 1.6 % of one core, WASH-OUT (since removed) the same, the other effects 0.1 to 0.6 %.
   Inside the running app they cost more, see the next figures.
 - **Measured on the R36 Ultra** (whole app, headless, two decks playing with
   key lock, share of one core): 7 % without effects and 14 % with ECHO and
   REVERB locked on both decks, both the same as the version before; 24 % with
-  WASH-OUT and FREEZE locked on both decks, about 4 % per effect. No dropouts.
-- **Measured on the R36 Ultra** (SWELL, BURST and RESPONSE: whole app without
-  display, two decks with key lock, impulses of 1 s, processor held at
+  WASH-OUT (since removed) and FREEZE locked on both decks, about 4 % per effect. No dropouts.
+- **Measured on the R36 Ultra** (SWELL, RESPONSE and the former BURST: whole app
+  without display, two decks with key lock, impulses of 1 s, the longest then, processor held at
   1296 MHz; load of the audio callback, average / highest block): no impulse
   effect 3 / 5 %, two (one per deck) 30 / 62 %, four (before the
   one-per-deck rule) 55 / 90 %. With the clock left to the system, two gave
@@ -676,15 +679,16 @@ action rows. The rows, choices and defaults are listed in
   the sound card, so whether such a block can be heard is still open.
 - **Making a sound there:** SWELL 0.06 to 0.28 s, the built-in objects 0.06 to
   0.5 s, an own file about 0.3 s (0.65 s for 96 kHz / 24 bit).
-- **Still to do:** judging the effects by ear, trying them by hand on the R36
+- **Still to do:** measuring files of 4 s on the R36 Ultra (on a Raspberry Pi 5
+  they take about twice the time of 1 s), judging the effects by ear, trying them by hand on the R36
   Ultra, trying touch on the Effect settings page, trying it with linked
-  devices, Windows and macOS builds with SWELL, BURST and RESPONSE.
+  devices, Windows and macOS builds with SWELL and RESPONSE.
 - **Tests:** `test/fxparam_test.c` (the rows, choices, defaults and saving),
-  `test/fx_test.c` (the same sound as before, every setting audible, WASH-OUT,
-  FREEZE and the impulse effects), `test/stick_curve.sh` (curve, maximum and
+  `test/fx_test.c` (the same sound as before, every setting audible, ROLL and
+  GATE without steps, FREEZE and the impulse effects), `test/stick_curve.sh` (curve, maximum and
   dead zone from the stick to the effect), `test/fx_page.sh` (the Effect
   settings page, the dead zone row and the own files, read back from
-  `settings.conf`). For SWELL, BURST and RESPONSE: `make convolve-test` (against
+  `settings.conf`). For SWELL and RESPONSE: `make convolve-test` (against
   a direct calculation), `make impulse-test` (the sounds, loudness and WAV
   files), `make impbank-test` (the background thread and the folder),
   `test/impulse_render.sh` (offline renders), and `make convolve-bench` /
@@ -1138,8 +1142,8 @@ The OTG port takes a USB hub, so several devices can be connected at once.
   - low-pass and high-pass (both go all the way to silence)
   - beat-synced echo and roll
   - reverb, gate, crush, flanger, noise
-  - wash-out and freeze
-  - swell, burst and object (object also plays your own WAV files)
+  - freeze
+  - swell and response (response also plays your own WAV files)
 
   There are fourteen effects in all. Their settings are under Settings >
   CONTROLS: an Effect settings page per effect, stick curves, maximum strength

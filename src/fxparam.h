@@ -11,7 +11,12 @@
 
 /* the stick effects; OFF is no effect. New ones are appended: the numbers are saved. */
 enum { FX_OFF, FX_LPF, FX_HPF, FX_ECHO, FX_REVERB, FX_ROLL, FX_GATE, FX_CRUSH, FX_FLANGER, FX_NOISE,
-       FX_WASH, FX_FREEZE, FX_SWELL, FX_BURST, FX_OBJECT, NFX };
+       /* 10 and 13 were WASH-OUT and BURST: RESPONSE plays impulses made from them.
+        * The numbers stay free, they are saved and sent to linked devices. */
+       FX_FREEZE = 11, FX_SWELL, FX_OBJECT = 14, NFX };
+int  fx_exists(int type);                            /* also FX_OFF */
+int  fx_saved(int v);                                /* a number from settings.conf: 10 and 13 are RESPONSE, unknown ones OFF */
+int  fx_step(int type, int dir);                     /* the next one, FX_OFF among them */
 
 /* the stick curve: LINEAR x, SOFT x^2, HARD 1-(1-x)^2, SWITCH on/off */
 enum { FXC_LINEAR, FXC_SOFT, FXC_HARD, FXC_SWITCH, NFXCURVE };

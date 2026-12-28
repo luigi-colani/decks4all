@@ -10,11 +10,12 @@
 enum { IMP_SPRING, IMP_PLATE, IMP_PIPE, IMP_CAN, NIMPOBJ };
 typedef struct { float *l, *r; int frames; } Impulse;   /* from here: one block, r behind l */
 
-/* the three makers: levelled, the same on every call; 0 = no memory */
+#define IMP_SECS 4                        /* the longest impulse: a file is cut there */
+
+/* the two makers: levelled, the same on every call; 0 = no memory */
 int  imp_swell(Impulse *m, int rate, int frames);       /* peak at frames - CV_PART, ends 3 ms later */
-int  imp_burst(Impulse *m, int rate, float secs);
 int  imp_object(Impulse *m, int rate, int object);
-/* the user's own: the first second behind the leading silence, at `rate`,
+/* the user's own: the first IMP_SECS seconds behind the leading silence, at `rate`,
  * levelled. 1 made, 0 not found, -1 cannot be read or silent (or no memory) */
 int  imp_wav(Impulse *m, int rate, const char *path);
 void imp_level(Impulse *m, int rate);                   /* the two loudness rules; silenced if no memory */

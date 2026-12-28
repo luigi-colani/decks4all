@@ -385,21 +385,21 @@ typedef struct FxSlot {
     float *eb; int ew; float ed, elp[2];                 /* echo */
     float  ed_old, exf, e_div, e_pend, target; int e_cnt;
     float *rb; int rc_len[4], rc_pos[4], ra_len[2][2], ra_pos[2][2]; float rc_lp[4];   /* reverb */
-    float *ro; int r_state, r_len, r_pos, r_cap; float r_div, r_xf, r_last[2]; double r_slot;  /* roll */
-    double g_ph; float g_env;                            /* gate */
+    float *ro; int r_state, r_len, r_pos, r_cap, r_out; float r_div, r_xf, r_last[2]; double r_slot;  /* roll */
+    double g_ph, g_x; float g_env;                       /* gate; g_x: place in the step, -1 at rest */
     float  c_hold[2], c_ph;                              /* crush */
     float  fl[2][FL_MAX]; int fw; double lfo;            /* flanger */
     uint32_t rng; float n_dry;                           /* noise; the track's gain under it */
     int    n_type, n_new; float n_mid, n_side;                  /* its type now; shares of the common and the sides' noise */
     struct { float x, ic[2]; double ph[2]; float g[2][2]; } n_ch[2];  /* common, sides: colour, filter, PERLIN's two layers */
-    /* WASH-OUT and FREEZE: eight delay lines at the start of eb */
+    /* FREEZE: eight delay lines at the start of eb */
     int    c_len[8], c_pos[8], c_state, c_left; float c_lp[8], c_out, c_in, c_dry;
     float  c_level, c_floor;      /* FREEZE: highest amount caught, lowest since the release */
-    int    c_base[8];             /* c_len of WASH-OUT and of FREEZE at 100 ms */
+    int    c_base[8];             /* c_len at a Repeat time of 100 ms */
     float  c_rep;                 /* FREEZE: the Repeat time c_len is set to, seconds */
     int    c_wait;                /* FREEZE: released, the amount not yet below 0.04 */
     float  since;                 /* seconds since the stick let go */
-    /* SWELL, BURST and RESPONSE */
+    /* SWELL and RESPONSE */
     ImpPort imp;                  /* to and from the thread that makes impulses */
     ImpItem *i_cur, *i_next;      /* playing; cross-fading to */
     Conv  *conv;
