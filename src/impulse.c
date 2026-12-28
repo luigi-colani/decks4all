@@ -358,10 +358,7 @@ void imp_drop(ImpPort *p) {
     imp_item_free(atomic_exchange_explicit(&p->done, NULL, memory_order_acquire));
 }
 
-int imp_serve(ImpPort *p, int rate) {
-    imp_drop(p);
-    /* relaxed: the number is all there is to it, it publishes no memory */
-    uint64_t want = atomic_load_explicit(&p->want, memory_order_relaxed);
+int imp_make(ImpPort *p, uint64_t want, int rate) {
     if (!want || want == p->made) return 0;
     p->made = want;                       /* also on failure: no retry in a loop */
     ImpItem *it = item(imp_unpack(want), rate);
@@ -370,4 +367,10 @@ int imp_serve(ImpPort *p, int rate) {
      * taken comes back to us here (acquire), and is ours to free. */
     imp_item_free(atomic_exchange_explicit(&p->ready, it, memory_order_acq_rel));
     return 1;
+}
+
+int imp_serve(ImpPort *p, int rate) {
+    imp_drop(p);
+    /* relaxed: the number is all there is to it, it publishes no memory */
+    return imp_make(p, atomic_load_explicit(&p->want, memory_order_relaxed), rate);
 }

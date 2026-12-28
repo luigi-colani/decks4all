@@ -534,7 +534,10 @@ typedef struct Engine {
     float   master_vu;
     _Atomic int underruns;
     double  cb_load;              /* callback time / block time */
-    double  cb_peak;              /* the highest since the test command cbload */
+    /* the test command cbload: sum, count and highest since it last asked */
+    double  cb_sum, cb_peak;
+    long    cb_n;
+    atomic_int cb_reset;          /* asked: the audio thread starts them again */
     /* offline rendering */
     int     offline;
     /* settings */

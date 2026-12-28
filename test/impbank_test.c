@@ -9,17 +9,22 @@
 #include "impulse.h"
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define RATE  16000                      /* short impulses: the checkers are slow */
+#define GAP_MS  250                      /* from one swell of a slot to the next */
 #define NP    IMPBANK_PORTS
-#define BLOCK_MS 8
+#define BLOCK_MS 8                       /* wants change this often; taken every ms */
 #define HOLD  16                         /* items waiting to be given away */
 #define SWELLS 256
 
 Engine g_eng;                            /* what impbank.c takes from the app */
 void od2_log(const char *fmt, ...) { (void)fmt; }
 
+/* IMPBANK_SLOW=10 gives a slow machine or checker ten times as long wherever
+ * something must have happened by then */
+static int slow = 1;
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL: " __VA_ARGS__); printf("\n"); } } while (0)
 
@@ -81,9 +86,11 @@ static int audio(void *unused) {
                 }
             }
             atomic_store_explicit(&port[i].want, w, memory_order_relaxed);
-            audio_block(i);
         }
-        SDL_Delay(BLOCK_MS);
+        for (int ms = 0; ms < BLOCK_MS; ms++) {
+            for (int i = 0; i < NP; i++) audio_block(i);   /* close to when it came */
+            SDL_Delay(1);
+        }
     }
     return 0;
 }
@@ -104,10 +111,14 @@ static void slots_free(void) {
     }
 }
 
-/* no second holds more than 5 new swells of one slot */
+/* no second holds more than 5 new swells of one slot, and no two are closer
+ * than the throttle's time (5 ms for seeing them late) */
 static void not_too_often(const char *what) {
     for (int i = 0; i < NP; i++) {
         const Slot *s = &slot[i];
+        for (int k = 1; k < s->nswell; k++)
+            CHECK((int)(s->swell_at[k] - s->swell_at[k - 1]) >= GAP_MS - 5 * slow, "%s, slot %d: swells %u ms apart",
+                  what, i, (unsigned)(s->swell_at[k] - s->swell_at[k - 1]));
         for (int k = 5; k < s->nswell; k++)
             CHECK(s->swell_at[k] - s->swell_at[k - 5] >= 1000, "%s, slot %d: 6 swells within %u ms",
                   what, i, (unsigned)(s->swell_at[k] - s->swell_at[k - 5]));
@@ -130,18 +141,18 @@ static void all_arrived(const char *what) {
 /* a tempo that moves all the time, every slot on SWELL: a few a second each,
  * no slot goes without, and the last tempo arrives */
 static void tempo_glide(void) {
-    impbank_start_ports(ports, NP, RATE);
+    impbank_start_ports(ports, NP, RATE, 0);
     audio_start(AU_GLIDE);
     SDL_Delay(2200);
     audio_stop();
     not_too_often("glide");
     for (int i = 0; i < NP; i++) {
-        CHECK(slot[i].nswell >= 5, "glide, slot %d: only %d swells in 2.2 s", i, slot[i].nswell);
+        CHECK(slot[i].nswell >= (slow > 1 ? 1 : 5), "glide, slot %d: only %d swells in 2.2 s", i, slot[i].nswell);
         printf("glide: slot %d, %d swells in 2.2 s\n", i, slot[i].nswell);
         au_want[i] = swell(91 + 13 * i);
     }
     audio_start(AU_FIXED);
-    SDL_Delay(1000);
+    SDL_Delay(1000 * slow);
     audio_stop();
     all_arrived("after the glide");
     impbank_stop();
@@ -151,19 +162,19 @@ static void tempo_glide(void) {
 
 /* type and tempo at random every block */
 static void random_changes(void) {
-    impbank_start_ports(ports, NP, RATE);
+    impbank_start_ports(ports, NP, RATE, 0);
     audio_start(AU_RANDOM);
     SDL_Delay(5000);
     audio_stop();
     not_too_often("random");
     for (int i = 0; i < NP; i++) {
-        CHECK(slot[i].nswell >= 3, "random, slot %d: only %d swells in 5 s", i, slot[i].nswell);
+        CHECK(slot[i].nswell >= (slow > 1 ? 1 : 3), "random, slot %d: only %d swells in 5 s", i, slot[i].nswell);
         printf("random: slot %d, %d swells in 5 s\n", i, slot[i].nswell);
     }
     au_want[0] = swell(128); au_want[1] = key(FX_BURST, 0, RATE / 4);
     au_want[2] = key(FX_OBJECT, IMP_PIPE, 0); au_want[3] = swell(174);
     audio_start(AU_FIXED);
-    SDL_Delay(1000);
+    SDL_Delay(1000 * slow);
     audio_stop();
     all_arrived("after random changes");
     impbank_stop();
@@ -174,13 +185,13 @@ static void random_changes(void) {
 /* Here this thread is the audio thread. Right after a swell: the next swell
  * waits, other types and `done` do not. */
 static ImpItem *wait_ready(int i, int ms) {
-    Uint32 end = SDL_GetTicks() + (Uint32)ms;
+    Uint32 end = SDL_GetTicks() + (Uint32)(ms * slow);
     ImpItem *it;
     while (!(it = atomic_exchange(&port[i].ready, NULL)) && !SDL_TICKS_PASSED(SDL_GetTicks(), end)) SDL_Delay(1);
     return it;
 }
 static void what_is_throttled(void) {
-    impbank_start_ports(ports, NP, RATE);
+    impbank_start_ports(ports, NP, RATE, 0);
     atomic_store(&port[1].want, swell(120));
     ImpItem *a = wait_ready(1, 500);
     Uint32 t0 = SDL_GetTicks();
@@ -188,11 +199,12 @@ static void what_is_throttled(void) {
     atomic_store(&port[1].want, swell(140));
     atomic_store(&port[1].done, a);
     SDL_Delay(100);
+    CHECK(slow > 1 || !atomic_load(&port[1].ready), "throttle: the next swell did not wait");
     CHECK(!atomic_load(&port[1].done), "throttle: `done` waits with the swell");
     ImpItem *b = wait_ready(1, 1000);
     Uint32 gap = SDL_GetTicks() - t0;
     CHECK(b && b->key.frames == imp_swell_frames(140, 1.f, RATE), "throttle: the second swell did not arrive");
-    CHECK(gap >= 200, "throttle: the next swell after %u ms", (unsigned)gap);
+    CHECK((int)gap >= GAP_MS - 5 * slow, "throttle: the next swell after %u ms", (unsigned)gap);
     imp_item_free(b);
 
     /* another type, straight after a swell: at once; and again */
@@ -201,7 +213,7 @@ static void what_is_throttled(void) {
         atomic_store(&port[1].want, key(FX_OBJECT, n, 0));
         b = wait_ready(1, 1000);
         gap = SDL_GetTicks() - t0;
-        CHECK(b && b->key.type == FX_OBJECT && b->key.arg == n && gap < 150, "throttle: object %d after %u ms", n, (unsigned)gap);
+        CHECK(b && b->key.type == FX_OBJECT && b->key.arg == n && gap < 150u * (unsigned)slow, "throttle: object %d after %u ms", n, (unsigned)gap);
         imp_item_free(b);
     }
 
@@ -212,18 +224,18 @@ static void what_is_throttled(void) {
     atomic_store(&port[1].want, 0);
     SDL_Delay(100);
     atomic_store(&port[1].done, c);
-    SDL_Delay(400);
+    SDL_Delay(400 * slow);
     CHECK(!atomic_load(&port[1].done), "idle: `done` is not emptied");
 
     /* stop does not sit out the long wait, and takes what waits in both places */
     atomic_store(&port[2].want, key(FX_OBJECT, 0, 0));
-    SDL_Delay(400);                      /* made, not taken */
+    SDL_Delay(400 * slow);               /* made, not taken */
     atomic_store(&port[2].want, 0);
     SDL_Delay(400);                      /* asleep for the long wait */
     t0 = SDL_GetTicks();
     impbank_stop();
     gap = SDL_GetTicks() - t0;
-    CHECK(gap < 120, "stop took %u ms", (unsigned)gap);
+    CHECK(gap < 120u * (unsigned)slow, "stop took %u ms", (unsigned)gap);
     CHECK(!atomic_load(&port[2].ready), "stop: `ready` not freed");
     CHECK(!imp_live(), "throttle: %d impulses left", imp_live());
 }
@@ -233,8 +245,8 @@ static void start_and_stop(void) {
     impbank_stop();                      /* without a start */
     unsigned r = 99;
     for (int n = 0; n < 50; n++) {
-        impbank_start_ports(ports, NP, RATE);
-        if (n % 10 == 9) impbank_start_ports(ports, NP, RATE);       /* twice */
+        impbank_start_ports(ports, NP, RATE, 0);
+        if (n % 10 == 9) impbank_start_ports(ports, NP, RATE, 0);       /* twice */
         for (int i = 0; i < NP; i++)
             atomic_store(&port[i].want, i & 1 ? swell(100 + n) : key(FX_OBJECT, n % NIMPOBJ, 0));
         SDL_Delay(rnd(&r) % 40);
@@ -244,7 +256,7 @@ static void start_and_stop(void) {
             CHECK(!atomic_load(&port[i].ready) && !atomic_load(&port[i].done), "start %d: port %d not empty", n, i);
     }
     /* the same want after a stop is made again */
-    impbank_start_ports(ports, NP, RATE);
+    impbank_start_ports(ports, NP, RATE, 0);
     ImpItem *it = wait_ready(0, 1000);
     CHECK(it, "start after stop: nothing made");
     imp_item_free(it);
@@ -256,9 +268,9 @@ static void start_and_stop(void) {
 
 /* the app's start serves the four slots of the engine */
 static void the_apps_slots(void) {
-    impbank_start(RATE);
+    impbank_start(RATE, 0);
     for (int i = 0; i < 4; i++) atomic_store(&g_eng.deck[i / 2].fx[i % 2].imp.want, key(FX_OBJECT, i, 0));
-    SDL_Delay(1000);
+    SDL_Delay(1000 * slow);
     for (int i = 0; i < 4; i++) {
         ImpItem *it = atomic_exchange(&g_eng.deck[i / 2].fx[i % 2].imp.ready, NULL);
         CHECK(it && it->key.arg == i, "slot %d of the engine: nothing made", i);
@@ -268,13 +280,44 @@ static void the_apps_slots(void) {
     CHECK(!imp_live(), "engine's slots: %d impulses left", imp_live());
 }
 
+/* offline: no thread, the render serves before each block, and the throttle
+ * counts rendered time, however fast or slowly that runs */
+static void offline_render(void) {
+    impbank_start_ports(ports, NP, RATE, 1);
+    atomic_store(&port[0].want, swell(120));
+    SDL_Delay(100);
+    CHECK(!atomic_load(&port[0].ready), "offline: a thread is running");
+    impbank_render(160);                                   /* 10 ms */
+    ImpItem *a = atomic_exchange(&port[0].ready, NULL);
+    CHECK(a, "offline: not made before the block");
+    atomic_store(&port[0].want, swell(140));
+    atomic_store(&port[0].done, a);
+    int ms = 10;
+    ImpItem *b = NULL;
+    while (!b && ms < 1000) {
+        impbank_render(160);
+        CHECK(!atomic_load(&port[0].done), "offline: `done` not emptied");
+        if (!(b = atomic_exchange(&port[0].ready, NULL))) ms += 10;
+    }
+    CHECK(b && ms == GAP_MS, "offline: the next swell at %d ms", ms);
+    imp_item_free(b);
+    atomic_store(&port[0].want, key(FX_OBJECT, 0, 0));
+    impbank_render(160);                                   /* made, not taken */
+    impbank_stop();
+    CHECK(!atomic_load(&port[0].ready) && !imp_live(), "offline: %d impulses left", imp_live());
+    atomic_store(&port[0].want, 0);
+}
+
 int main(void) {
+    const char *e = getenv("IMPBANK_SLOW");
+    if (e && atoi(e) > 1) slow = atoi(e);
     for (int i = 0; i < NP; i++) ports[i] = &port[i];
     what_is_throttled();
     tempo_glide();
     random_changes();
     start_and_stop();
     the_apps_slots();
+    offline_render();
     if (fails) printf("impbank_test: %d failed\n", fails);
     else printf("impbank_test: passed\n");
     return fails != 0;

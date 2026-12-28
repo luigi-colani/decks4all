@@ -2388,8 +2388,9 @@ static void run_cmd(const char *c) {
     }
     else if (IS("vols")) od2_log("vols: A %.3f B %.3f xfade %.3f midi_fx %.2f %.2f", g_eng.deck[0].volume, g_eng.deck[1].volume, g_eng.xfade, g_midi_fx[0], g_midi_fx[1]);
     else if (IS("cbload")) {                          /* for measurements on the handheld */
-        od2_log("cbload: avg %.1f %% max %.1f %%", g_eng.cb_load * 100, g_eng.cb_peak * 100);
-        g_eng.cb_peak = 0;
+        long n = atomic_load(&g_eng.cb_reset) ? 0 : g_eng.cb_n;     /* 0: no block since */
+        od2_log("cbload: avg %.1f %% max %.1f %%", n ? g_eng.cb_sum * 100 / n : 0, n ? g_eng.cb_peak * 100 : 0);
+        atomic_store(&g_eng.cb_reset, 1);
     }
     else if (IS("fxstate")) od2_log("fxstate: A up %.2f dn %.2f lock %d/%d | B up %.2f dn %.2f lock %d/%d",
         g_eng.deck[0].fx_amt[0], g_eng.deck[0].fx_amt[1], g_ui.fx_lock[0][0], g_ui.fx_lock[0][1],

@@ -960,6 +960,9 @@ static int preview_route(void) {
 }
 
 void engine_render(float *out, int frames) {
+    /* offline this thread makes the impulses, here: not the audio callback, and
+     * not part of the block's time */
+    if (g_eng.offline) impbank_render(frames);
     Uint64 t0 = SDL_GetPerformanceCounter();
     static int remote_sync_seen;
     const int split=split_decks(g_eng.out_mode);
@@ -1170,6 +1173,10 @@ void engine_render(float *out, int frames) {
     double dt = (double)(SDL_GetPerformanceCounter() - t0) / SDL_GetPerformanceFrequency();
     double blk = (double)frames / g_eng.rate;
     g_eng.cb_load = g_eng.cb_load * 0.95 + 0.05 * (dt / blk);
+    /* for cbload: only this thread writes them, also to start again */
+    if (atomic_exchange_explicit(&g_eng.cb_reset, 0, memory_order_relaxed))
+        g_eng.cb_sum = g_eng.cb_peak = g_eng.cb_n = 0;
+    g_eng.cb_sum += dt / blk; g_eng.cb_n++;
     if (dt / blk > g_eng.cb_peak) g_eng.cb_peak = dt / blk;
 
     /* publish positions for the display, seqlock style */
@@ -1519,7 +1526,7 @@ static void fx_setup(void) {
         for (int s = 0; s < 2; s++) fx_init(&g_eng.deck[k].fx[s], g_eng.rate);
     g_eng.fx_type[0][0] = g_eng.fx_type[1][0] = FX_HPF;
     g_eng.fx_type[0][1] = g_eng.fx_type[1][1] = FX_LPF;
-    impbank_start(g_eng.rate);               /* makes what the slots ask for */
+    impbank_start(g_eng.rate, g_eng.offline);   /* makes what the slots ask for */
 }
 
 int engine_open(int want_rate, int block, int offline) {
