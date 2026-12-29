@@ -611,7 +611,8 @@ Changed while FREEZE sounds, it catches the track anew with the new time.
 
 #### Your own sounds for RESPONSE
 RESPONSE plays WAV files only. Spring, Metal Plate, Pipe, Tin Can, Large Church,
-three Burst and four Wash-Out files come with the app, in the folder **impulses** beside the program. They are copied to the data
+three Burst and four Wash-Out files and four recorded rooms (Air Raid Shelter,
+HMS Ocelot, House Cellar, Ropery; Sonic Palimpsest team, CC BY 4.0) come with the app, in the folder **impulses** beside the program. They are copied to the data
 folder once, when its own **impulses** folder is first made. Delete there what
 you do not need; it does not come back. With no file at all the row says
 **NONE** and the track plays unchanged.

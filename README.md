@@ -631,10 +631,14 @@ action rows. The rows, choices and defaults are listed in
 - **SWELL:** each hit swells up behind itself, like a reversed reverb, and
   stops dead on the beat, 1/2, 1 or 2 beats later (at most 1 s; longer
   lengths are halved).
-- **RESPONSE:** the track played through a room or a thing, from a WAV file. Twelve
+- **RESPONSE:** the track played through a room or a thing, from a WAV file. Sixteen
   files come with the app (`assets/impulses`): Spring, Metal Plate, Pipe, Tin Can,
-  Large Church, three of Burst and four of Wash-Out. All are calculated, none is a recording; the church is
-  made by `tools/make_church.py`.
+  Large Church, three of Burst and four of Wash-Out are calculated (the church
+  by `tools/make_church.py`). Air Raid Shelter, HMS Ocelot, House Cellar and Ropery
+  are recordings from Chatham Historic Dockyard, from the
+  [Sonic Palimpsest Impulse Response library](https://research.kent.ac.uk/sonic-palimpsest/impulse-responses/),
+  © 2022 by Sonic Palimpsest team, University of Kent, licensed under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); renamed here.
 - **Your own sounds:** put WAV files into the `impulses` folder in the app's
   data folder; RESPONSE's **Sound** row lists them all. The first 4 s
   of each are used. Files you do not need can be deleted, those of the app

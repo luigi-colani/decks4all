@@ -65,6 +65,6 @@ for f in assets/impulses/*.wav; do cmp "$f" "$base/new/impulses/$(basename "$f")
 [ ! -e "$base/new/impulses/notes.txt" ]
 rm "$base/new/impulses/Spring.wav" "$base/new/impulses/Pipe.wav"
 printf 'fx_au = 14\n' >"$base/new/settings.conf"
-pkg second; want second 1 'fxsound: Burst 0.15 s '; [ "$(ls "$base/new/impulses" | wc -l)" = $((all - 2)) ]
-rm "$base/new/impulses/"*; pkg third; want third 1 'Burst 0.15 s.wav not found: '; [ -z "$(ls "$base/new/impulses")" ]
+pkg second; want second 1 'fxsound: Air Raid Shelter '; [ "$(ls "$base/new/impulses" | wc -l)" = $((all - 2)) ]
+rm "$base/new/impulses/"*; pkg third; want third 1 'Air Raid Shelter.wav not found: '; [ -z "$(ls "$base/new/impulses")" ]
 ok impulse_dir

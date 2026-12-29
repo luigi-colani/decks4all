@@ -228,9 +228,10 @@ static void shipped(int rate) {
             assert(fabs(corr(m[a].r, m[a].frames, m[b].r, m[b].frames)) < .5);
         }
     for (int o = 0; o < 5; o++) imp_free(&m[o]);
-    static const char *const MORE[7] = { "Burst 0.15 s", "Burst 0.25 s", "Burst 0.4 s", "Wash-Out 4 s",
-                                         "Wash-Out 4 s Dark", "Wash-Out 4 s Bright", "Wash-Out Long" };
-    for (int o = 0; o < 7; o++) {
+    static const char *const MORE[11] = { "Burst 0.15 s", "Burst 0.25 s", "Burst 0.4 s", "Wash-Out 4 s",
+                                         "Wash-Out 4 s Dark", "Wash-Out 4 s Bright", "Wash-Out Long",
+                                          "Air Raid Shelter", "HMS Ocelot", "House Cellar", "Ropery" };
+    for (int o = 0; o < 11; o++) {
         char p[80];
         snprintf(p, sizeof p, "assets/impulses/%s.wav", MORE[o]);
         int ok = imp_wav(&m[0], rate, p);
