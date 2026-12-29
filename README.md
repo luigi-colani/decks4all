@@ -39,9 +39,11 @@ A single- or double-deck DJ player written in C11 on SDL2.
 > The 1.6.3-based build has passed the checks on a Raspberry Pi 5, except
 > `test/features.sh`, which fails upstream as well
 > ([For developers](#for-developers)). `test/client_deck.sh` failed once, in two
-> of its four setups after a reconnect, and passed when repeated. This build has
-> not run on the R36 Ultra yet; the 1.6.2-based one had a 15 s headless run
-> there with one track.
+> of its four setups after a reconnect, and passed when repeated. On the
+> R36 Ultra this build has been used for about six minutes so far: two mixes of
+> about two hours, loaded one after the other on one deck, with the headphone
+> cue over Bluetooth. Its log shows a steady 61 fps during playback and no
+> out-of-memory kill. Two decks at once and the new effects are not covered by that.
 > The 1.6.1-based build had a 40 s headless run (a short track and a 2:08 h mix with a
 > jump, no out-of-memory kill), and playback through two USB audio interfaces
 > and over Bluetooth, all on one
