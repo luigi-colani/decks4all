@@ -343,7 +343,7 @@ static const char *const HELP[NFX][FXP_HELP] = {
     },
     [FX_OBJECT] = {
         "Makes the track sound as if it were played inside a room or through an object, using an impulse response or any other recording in mono/stereo WAV format of up to 4s in length.",
-        "Every moment of the track sets off that answer, so the track takes on its echoes, its ringing and its tone.",
+        "Every moment of the track sets off that recording, so the track takes on its echoes, its ringing and its tone.",
         "A stairwell adds bright echoes, a tin can sounds thin and hollow, a spring twangs. Short recordings colour, long ones blur.",
         "Sound folder: where your WAV files are. Press A to choose a folder.",
         "The first half of the push brings the effect in, the second half fades the track down to Track underneath.",
