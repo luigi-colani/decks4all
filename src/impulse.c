@@ -1,16 +1,11 @@
 /* decks4all -- Copyright (C) 2026 Kim Schultz (@kimschultz.jpg, kimschultz.com.br)
  * SPDX-License-Identifier: GPL-3.0-or-later -- see LICENSE */
-/* The impulses of SWELL and RESPONSE, made from noise, decaying sines and
- * all-pass chains. The random numbers start from a fixed seed, so a sound is
- * the same every time.
+/* The impulses of SWELL and RESPONSE.
  *
  * SWELL   noise, filtered like a reverb, rising by 40 dB and more, closed within 2 ms,
- *         3 ms after the beat
- * SPRING  three echo loops full of all-passes: every echo is a longer chirp
- * PLATE   200 decaying sines, spread unevenly up to 9 kHz
- * PIPE    the harmonics of 110 Hz, the odd ones stronger: a hollow tone
- * CAN     short, broad resonances from 400 Hz to 3 kHz
- * a file  the first 4 s of its sound, the rate converted by windowed sinc
+ *         3 ms after the beat. The random numbers start from a fixed seed, so
+ *         it is the same every time.
+ * RESPONSE  the first 4 s of a WAV file's sound, the rate converted by windowed sinc
  *
  * Loudness (level): from the spectrum of the finished impulse, pink noise comes
  * out as loud as it went in, unless that lifted a single tone by more than

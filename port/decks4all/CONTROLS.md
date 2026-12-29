@@ -517,7 +517,7 @@ Your 1.1 skin carries over: SKY GLASS is now FRUTIGER AERO · SKY and DESKTOP
   dead on the beat, one **Length** later. It follows the deck's tempo (120 BPM
   when none is known).
 - **RESPONSE** the track played through a room or a thing, from a WAV file: a spring,
-  a metal plate, a pipe and a tin can come with the app, others you add.
+  a metal plate, a pipe, a tin can and a large church come with the app, others you add.
 - **OFF** that direction does nothing.
 
 For SWELL and RESPONSE the first half of the push brings the effect in,
@@ -594,7 +594,7 @@ Rows of each effect:
 | FREEZE | Repeat time | 25, 50, 100, 200, 350, 500 ms | 100 ms |
 | SWELL | Length | 1/2 BEAT, 1 BEAT, 2 BEATS | 1 BEAT |
 | SWELL | Track underneath | 0 %, 50 %, 100 % | 50 % |
-| RESPONSE | Sound | the WAV files in the Sound folder | SPRING, or the first file |
+| RESPONSE | Sound | the WAV files in the Sound folder | Spring, or the first file |
 | RESPONSE | Sound folder | any folder (press A) | **impulses** in the app's data folder |
 | RESPONSE | Track underneath | 0 %, 50 %, 100 % | 0 % |
 
@@ -610,8 +610,8 @@ drone into a buzzing tone, long ones let you hear the caught sound come back.
 Changed while FREEZE sounds, it catches the track anew with the new time.
 
 #### Your own sounds for RESPONSE
-RESPONSE plays WAV files only. SPRING, METAL PLATE, PIPE and TIN CAN come with the
-app, in the folder **impulses** beside the program. They are copied to the data
+RESPONSE plays WAV files only. Spring, Metal Plate, Pipe, Tin Can and Large Church
+come with the app, in the folder **impulses** beside the program. They are copied to the data
 folder once, when its own **impulses** folder is first made. Delete there what
 you do not need; it does not come back. With no file at all the row says
 **NONE** and the track plays unchanged.

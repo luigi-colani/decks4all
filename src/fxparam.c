@@ -144,7 +144,7 @@ static void new_key(void) {
 
 /* what plays when nothing is chosen */
 static const char *standard(void) {
-    for (int i = 0; i < g_nfiles; i++) if (!strcmp(g_files[i], "SPRING.wav")) return g_files[i];
+    for (int i = 0; i < g_nfiles; i++) if (!strcmp(g_files[i], "Spring.wav")) return g_files[i];
     return g_nfiles ? g_files[0] : "";
 }
 

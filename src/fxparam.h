@@ -45,7 +45,7 @@ void  fxparam_save(FILE *f);
 
 /* RESPONSE's "Sound" row: the WAV files of its folder. impbank.c lists them and
  * reads the chosen one; the choice is saved by name. With nothing chosen the
- * standard one is taken as soon as files are listed: SPRING.wav, else the
+ * standard one is taken as soon as files are listed: Spring.wav, else the
  * first. All of this is the interface thread's, but for the key and the ok. */
 #define FXP_FILES     32                             /* listed at most */
 #define FXP_NAME     256                             /* bytes of a name, with its end */

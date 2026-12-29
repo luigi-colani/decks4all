@@ -207,12 +207,12 @@ static double corr(const float *a, int na, const float *b, int nb) {
     return ab / sqrt(aa * bb);
 }
 
-/* the four files that come with the app (run from the project's folder) */
+/* the files that come with the app (run from the project's folder) */
 static void shipped(int rate) {
-    static const char *const NAME[4] = { "SPRING", "METAL PLATE", "PIPE", "TIN CAN" };
-    static const float SECS[4] = { 1, 1, .6f, .2f };
-    Impulse m[4];
-    for (int o = 0; o < 4; o++) {
+    static const char *const NAME[5] = { "Spring", "Metal Plate", "Pipe", "Tin Can", "Large Church" };
+    static const float SECS[5] = { 1, 1, .6f, .2f, 4 };
+    Impulse m[5];
+    for (int o = 0; o < 5; o++) {
         char p[80];
         snprintf(p, sizeof p, "assets/impulses/%s.wav", NAME[o]);
         int ok = imp_wav(&m[o], rate, p);
@@ -222,12 +222,12 @@ static void shipped(int rate) {
         assert(fabs(corr(m[o].l, m[o].frames, m[o].r, m[o].frames)) < .9);
         assert(fabsf(m[o].l[m[o].frames - 1]) < 1e-4f && fabsf(m[o].r[m[o].frames - 1]) < 1e-4f);
     }
-    for (int a = 0; a < 4; a++)
-        for (int b = a + 1; b < 4; b++) {
+    for (int a = 0; a < 5; a++)
+        for (int b = a + 1; b < 5; b++) {
             assert(fabs(corr(m[a].l, m[a].frames, m[b].l, m[b].frames)) < .5);
             assert(fabs(corr(m[a].r, m[a].frames, m[b].r, m[b].frames)) < .5);
         }
-    for (int o = 0; o < 4; o++) imp_free(&m[o]);
+    for (int o = 0; o < 5; o++) imp_free(&m[o]);
 }
 
 /* samples no sound has (a damaged float file): whatever comes in, what leaves

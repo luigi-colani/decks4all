@@ -60,11 +60,11 @@ echo text >"$base/pkg/impulses/notes.txt"
 pkg() { OD2_DATA="$base/new" OD2_SCRIPT="0:settings=1,0:settab=6,0:setsel=5,0.1:press=A,0.2:fxsound,0.3:press=B" OD2_SECONDS=1 \
   "$base/pkg/decks4all.host" >"$base/$1.log" 2>&1 || { echo "FAIL $1: exit"; exit 1; }; }
 rm -rf "$base/new"; mkdir "$base/new"; printf 'fx_au = 14\n' >"$base/new/settings.conf"
-pkg first; want first 1 'fxsound: SPRING '
-for f in SPRING "METAL PLATE" PIPE "TIN CAN"; do cmp "assets/impulses/$f.wav" "$base/new/impulses/$f.wav"; done
+pkg first; want first 1 'fxsound: Spring '
+for f in Spring "Metal Plate" Pipe "Tin Can" "Large Church"; do cmp "assets/impulses/$f.wav" "$base/new/impulses/$f.wav"; done
 [ ! -e "$base/new/impulses/notes.txt" ]
-rm "$base/new/impulses/SPRING.wav" "$base/new/impulses/PIPE.wav"
+rm "$base/new/impulses/Spring.wav" "$base/new/impulses/Pipe.wav"
 printf 'fx_au = 14\n' >"$base/new/settings.conf"
-pkg second; want second 1 'fxsound: METAL PLATE '; [ "$(ls "$base/new/impulses" | wc -l)" = 2 ]
-rm "$base/new/impulses/"*; pkg third; want third 1 'METAL PLATE.wav not found: '; [ -z "$(ls "$base/new/impulses")" ]
+pkg second; want second 1 'fxsound: Large Church '; [ "$(ls "$base/new/impulses" | wc -l)" = 3 ]
+rm "$base/new/impulses/"*; pkg third; want third 1 'Large Church.wav not found: '; [ -z "$(ls "$base/new/impulses")" ]
 ok impulse_dir

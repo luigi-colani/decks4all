@@ -57,7 +57,7 @@ static int block_size = BLOCK;
 
 /* RESPONSE's sounds: the files that come with the app (run from the project's
  * folder), chosen by number */
-static const char *const SOUND[4] = { "SPRING.wav", "METAL PLATE.wav", "PIPE.wav", "TIN CAN.wav" };
+static const char *const SOUND[4] = { "Spring.wav", "Metal Plate.wav", "Pipe.wav", "Tin Can.wav" };
 static void sound(int k) { fxparam_choose(SOUND[k]); }
 /* one look of that thread; as in impbank.c a key that is not the chosen file's is passed over */
 static int serve(ImpPort *p) {
@@ -1979,7 +1979,7 @@ static void one_impulse(void) {
 }
 
 int main(void) {
-    fxparam_files(SOUND, 4);              /* SPRING unless a test chooses another */
+    fxparam_files(SOUND, 4);              /* Spring unless a test chooses another */
     same_sound();
     each_setting_is_heard();
     bounds();

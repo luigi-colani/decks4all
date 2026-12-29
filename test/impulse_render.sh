@@ -21,8 +21,8 @@ cmp "$base/one.wav" "$base/two.wav" || { echo "FAIL impulse_render: two renders 
 if cmp -s "$base/one.wav" "$base/dry.wav"; then echo "FAIL impulse_render: SWELL is not heard"; exit 1; fi
 
 # RESPONSE playing a file of its own: the same bytes twice, and another sound than
-# SPRING; when the file is not there the track is left alone
-mkdir -p "$base/data/impulses"; cp assets/impulses/SPRING.wav "$base/data/impulses/"
+# Spring; when the file is not there the track is left alone
+mkdir -p "$base/data/impulses"; cp assets/impulses/Spring.wav "$base/data/impulses/"
 ffmpeg -loglevel error -f lavfi -i "aevalsrc=(random(1)-0.5)*exp(-8*t):d=0.6:s=48000" -ac 2 "$base/data/impulses/room.wav"
 object() {   # object <name> <file name in the settings> [<stick from 2 to 6 s>]
   printf 'fx_au = 14\nfxp_object_file = %s\n' "$2" >"$base/data/settings.conf"
@@ -30,7 +30,7 @@ object() {   # object <name> <file name in the settings> [<stick from 2 to 6 s>]
 }
 object own1 room.wav
 object own2 room.wav
-object spring SPRING.wav
+object spring Spring.wav
 object gone nowhere.wav
 object plain nowhere.wav 0
 cmp "$base/own1.wav" "$base/own2.wav" || { echo "FAIL impulse_render: two renders with an own file differ"; exit 1; }

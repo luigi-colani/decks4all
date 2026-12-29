@@ -75,14 +75,14 @@ static void own_files(void) {
     value(t, 3, b, sizeof b);
     assert(!strcmp(b, "NONE") && !strcmp(fxparam_file(), "") && fxparam_sound_key() == 0);
 
-    /* the standard sound is SPRING.wav where there is one */
-    const char *with[] = { "METAL PLATE.wav", "SPRING.wav", "TIN CAN.wav" };
+    /* the standard sound is Spring.wav where there is one */
+    const char *with[] = { "Metal Plate.wav", "Spring.wav", "Tin Can.wav" };
     fxparam_files(with, 3);
-    assert(!strcmp(fxparam_file(), "SPRING.wav"));
+    assert(!strcmp(fxparam_file(), "Spring.wav"));
     fxparam_row_change(&t, 3, +1);
     key = fxparam_sound_key();
     fxparam_reset(FX_OBJECT);
-    assert(!strcmp(fxparam_file(), "SPRING.wav") && fxparam_sound_key() == key + 1);
+    assert(!strcmp(fxparam_file(), "Spring.wav") && fxparam_sound_key() == key + 1);
     fxparam_reset(FX_OBJECT);
     assert(fxparam_sound_key() == key + 1);             /* the same one: not read again */
     fxparam_files(NULL, 0);
@@ -104,7 +104,7 @@ static void own_files(void) {
     fxparam_defaults();
     assert(!strcmp(fxparam_file(), three[0]));
     fxparam_choose("Kuh Stall.WAV");
-    fxparam_load("fxp_object_1", 3);                    /* older versions: TIN CAN */
+    fxparam_load("fxp_object_1", 3);                    /* older versions: Tin Can */
     assert(!strcmp(fxparam_file(), "Kuh Stall.WAV") && g_fxp[FX_OBJECT].p[0] == 0);
 
     /* another effect's reset leaves the choice alone; without files a reset drops it */

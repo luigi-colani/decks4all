@@ -146,12 +146,12 @@ saved fxp_object_file bell.wav
 long="Zz long name of a recording in a very big empty stairwell, take 14 (stereo)"
 prekeys longname 'fx_au = 14\n' s5 A DOWN DOWN DOWN LEFT =fxsound B
 saved fxp_object_file "$long.wav"; is row "$(row 1)" "$long"
-# Reset goes back to the first file, or to SPRING.wav where there is one
+# Reset goes back to the first file, or to Spring.wav where there is one
 prekeys reset "fx_au = 14\nfxp_object_file = $long.wav\n" s5 A DOWN DOWN DOWN DOWN DOWN DOWN A =fxsound B
 saved fxp_object_file bell.wav; is row "$(row 1)" bell
-mkdir -p "$base/spring/impulses"; wavfile "$base/spring/impulses/SPRING.wav" 0.3 500
+mkdir -p "$base/spring/impulses"; wavfile "$base/spring/impulses/Spring.wav" 0.3 500
 prekeys spring 'fx_au = 14\n' s5 A =fxsound B
-saved fxp_object_file SPRING.wav; is row "$(row 1)" SPRING
+saved fxp_object_file Spring.wav; is row "$(row 1)" Spring
 # no file at all: the page says what to do
 name=empty; mkdir -p "$base/$name/impulses"; conf="$base/$name/settings.conf"; printf 'fx_au = 14\n' >"$conf"
 keys s5 A DOWN DOWN DOWN RIGHT =fxsound B
