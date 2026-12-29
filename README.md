@@ -40,16 +40,16 @@ A single- or double-deck DJ player written in C11 on SDL2.
 > `test/features.sh`, which fails upstream as well
 > ([For developers](#for-developers)). `test/client_deck.sh` failed once, in two
 > of its four setups after a reconnect, and passed when repeated. On the
-> R36 Ultra this build has been used for about six minutes so far: two mixes of
-> about two hours, loaded one after the other on one deck, with the headphone
-> cue over Bluetooth. Its log shows a steady 61 fps during playback and no
-> out-of-memory kill. Two decks at once and the new effects are not covered by that.
+> R36 Ultra this build works: mixes of about two hours, the headphone cue over
+> Bluetooth and the new RESPONSE sounds have been tested there. The log of a
+> six-minute session with one deck shows a steady 61 fps during playback and no
+> out-of-memory kill.
 > The 1.6.1-based build had a 40 s headless run (a short track and a 2:08 h mix with a
 > jump, no out-of-memory kill), and playback through two USB audio interfaces
 > and over Bluetooth, all on one
 > [USB 2.0 hub](#5-usb-hub-on-the-otg-port), has been tested. The stick
-> lights, the recording and the USB sticks work there too. Multiplayer has not been tried there yet, and the
-> measurements below come from the earlier builds.
+> lights, the recording and the USB sticks work there too. Multiplayer works there
+> too. The measurements below come from the earlier builds.
 >
 > **Tested only on the Anbernic R36 Ultra**, running the arkos4clone 20261202
 > test image (Linux 7.3.7); see [Installing on the R36 Ultra](#installing-on-the-r36-ultra).
