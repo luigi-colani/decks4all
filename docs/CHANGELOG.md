@@ -22,7 +22,7 @@
 - **SWELL and RESPONSE** stick effects, after FREEZE: a reverse-reverb-like
   swell that lands on the beat, and the track played
   through a room or a thing: the first 4 s of a WAV file. Spring, Metal Plate, Pipe,
-  Tin Can and Large Church come with the app and can be deleted (folder `impulses` in the data folder, or another one chosen with RESPONSE's
+  Tin Can, Large Church, Burst and Wash-Out files come with the app and can be deleted (folder `impulses` in the data folder, or another one chosen with RESPONSE's
   Sound folder row, in the folder chooser of the recorder). Of the two, one sounds per deck at a
   time; the newest push wins. They use partitioned convolution, with the
   impulses made on a background thread (`src/convolve.c`, `src/impulse.c`,

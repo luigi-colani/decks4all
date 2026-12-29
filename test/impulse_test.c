@@ -121,7 +121,7 @@ static double energy(const Impulse *m, int from, int n) {
 }
 
 static void sound(const Impulse *m, int rate) {
-    assert(m->l && m->r && m->frames > 0 && m->frames <= rate);
+    assert(m->l && m->r && m->frames > 0 && m->frames <= IMP_SECS * rate);
     for (int i = 0; i < m->frames; i++) assert(isfinite(m->l[i]) && isfinite(m->r[i]));
     assert(memcmp(m->l, m->r, (size_t)m->frames * sizeof *m->l));
 }
@@ -228,6 +228,18 @@ static void shipped(int rate) {
             assert(fabs(corr(m[a].r, m[a].frames, m[b].r, m[b].frames)) < .5);
         }
     for (int o = 0; o < 5; o++) imp_free(&m[o]);
+    static const char *const MORE[7] = { "Burst 0.15 s", "Burst 0.25 s", "Burst 0.4 s", "Wash-Out 4 s",
+                                         "Wash-Out 4 s Dark", "Wash-Out 4 s Bright", "Wash-Out Long" };
+    for (int o = 0; o < 7; o++) {
+        char p[80];
+        snprintf(p, sizeof p, "assets/impulses/%s.wav", MORE[o]);
+        int ok = imp_wav(&m[0], rate, p);
+        assert(ok == 1);
+        sound(&m[0], rate);
+        printf("  %s: %.2f s, highest %+.2f dB\n", MORE[o], (double)m[0].frames / rate, highest(&m[0]));
+        assert(highest(&m[0]) <= LIMIT);
+        imp_free(&m[0]);
+    }
 }
 
 /* samples no sound has (a damaged float file): whatever comes in, what leaves

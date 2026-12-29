@@ -631,18 +631,18 @@ action rows. The rows, choices and defaults are listed in
 - **SWELL:** each hit swells up behind itself, like a reversed reverb, and
   stops dead on the beat, 1/2, 1 or 2 beats later (at most 1 s; longer
   lengths are halved).
-- **RESPONSE:** the track played through a room or a thing, from a WAV file. Five
-  files come with the app: Spring, Metal Plate, Pipe, Tin Can and Large Church
-  (`assets/impulses`). All five are calculated, none is a recording; the church is
+- **RESPONSE:** the track played through a room or a thing, from a WAV file. Twelve
+  files come with the app (`assets/impulses`): Spring, Metal Plate, Pipe, Tin Can,
+  Large Church, three of Burst and four of Wash-Out. All are calculated, none is a recording; the church is
   made by `tools/make_church.py`.
 - **Your own sounds:** put WAV files into the `impulses` folder in the app's
   data folder; RESPONSE's **Sound** row lists them all. The first 4 s
-  of each are used. Files you do not need can be deleted, the five of the app
+  of each are used. Files you do not need can be deleted, those of the app
   too: they are copied there only once, when the folder is first made. The **Sound folder** row under it takes another folder, for
   example on a USB stick, with the folder list of the recorder. [CONTROLS.md](port/decks4all/CONTROLS.md#your-own-sounds-for-response)
   has the file rules.
-- **WASH-OUT and BURST are gone:** earlier versions of this fork had them. A WAV
-  file of their impulse gives the same sound with RESPONSE. A stick direction
+- **WASH-OUT and BURST are gone:** earlier versions of this fork had them. The
+  Burst and Wash-Out files give their sound with RESPONSE (Wash-Out quieter). A stick direction
   saved with one of them is RESPONSE now.
 - **One of the two per deck:** of SWELL and RESPONSE only one sounds on
   a deck at a time. The newest push wins and the other fades out; a locked one

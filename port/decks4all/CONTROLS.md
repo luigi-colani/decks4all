@@ -610,8 +610,8 @@ drone into a buzzing tone, long ones let you hear the caught sound come back.
 Changed while FREEZE sounds, it catches the track anew with the new time.
 
 #### Your own sounds for RESPONSE
-RESPONSE plays WAV files only. Spring, Metal Plate, Pipe, Tin Can and Large Church
-come with the app, in the folder **impulses** beside the program. They are copied to the data
+RESPONSE plays WAV files only. Spring, Metal Plate, Pipe, Tin Can, Large Church,
+three Burst and four Wash-Out files come with the app, in the folder **impulses** beside the program. They are copied to the data
 folder once, when its own **impulses** folder is first made. Delete there what
 you do not need; it does not come back. With no file at all the row says
 **NONE** and the track plays unchanged.
