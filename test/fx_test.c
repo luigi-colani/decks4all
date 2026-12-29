@@ -55,6 +55,19 @@ static float serve_from, serve_until = 1e9f;
 static int serve_lag, made;
 static int block_size = BLOCK;
 
+/* RESPONSE's sounds: the files that come with the app (run from the project's
+ * folder), chosen by number */
+static const char *const SOUND[4] = { "SPRING.wav", "METAL PLATE.wav", "PIPE.wav", "TIN CAN.wav" };
+static void sound(int k) { fxparam_choose(SOUND[k]); }
+/* one look of that thread; as in impbank.c a key that is not the chosen file's is passed over */
+static int serve(ImpPort *p) {
+    char path[300];
+    ImpKey k = imp_unpack(atomic_load(&p->want));
+    if (k.type == FX_OBJECT && k.arg != fxparam_sound_key()) { imp_drop(p); return 0; }
+    snprintf(path, sizeof path, "assets/impulses/%s", fxparam_file());
+    return imp_serve(p, RATE, path, NULL);
+}
+
 /* called inside fx_process, after it has given away what it could (Makefile:
  * IMP_AFTER_GIVE): the other thread runs just then, once, if the slot still
  * holds an impulse of another type */
@@ -64,7 +77,7 @@ void fx_test_race(FxSlot *s) {
     if (s->i_next && !s->i_cur) alone = 1;
     if (!race_armed || !s->i_cur || s->i_cur->key.type == s->type) return;
     race_armed = 0;
-    made += imp_serve(&s->imp, RATE, NULL, NULL);
+    made += serve(&s->imp);
 }
 
 static void free_slot(FxSlot *s) {
@@ -99,7 +112,7 @@ static void render(Init init, Process process, Run r, const float *in, float *ou
             wait = serve_lag < 0 ? 1 + (int)(lag % 5) : serve_lag;
         }
         if (wait > 0) wait--;
-        else if (t >= serve_from && t < serve_until) made += imp_serve(&s.imp, RATE, NULL, NULL);
+        else if (t >= serve_from && t < serve_until) made += serve(&s.imp);
         process(&s, type, a, out + 2 * i, n, bpm, i * bpm / 60.0 / RATE, RATE);
         if (process == fx_process) {                    /* c_state 1: catching */
             if (s.c_state == 1 && was != 1) catches++;
@@ -1082,7 +1095,7 @@ static void object_sounds_differ(void) {
     for (int k = 0; k < 4; k++) {
         out[k] = buffer(frames);
         serve_all();
-        g_fxp[FX_OBJECT].p[0] = k;
+        sound(k);
         render(fx_init, fx_process, (Run){ FX_OBJECT, FX_OBJECT, 1, 0, 99, 124 }, in, out[k], frames);
         CHECK(rms(out[k], 1.5f, 3) > .02f, "object %d: silent", k);
         for (int j = 0; j < k; j++) {
@@ -1177,7 +1190,7 @@ static float back_at;                     /* when RESPONSE is chosen again */
 static void leave_mid_fade(float t, int *type, float *a, double *bpm) {
     (void)bpm; (void)a;
     int block = (int)(t * RATE / BLOCK + .5f);
-    g_fxp[FX_OBJECT].p[0] = block < 86 ? 0 : 2;         /* served and taken in 87 */
+    sound(block < 86 ? 0 : 2);         /* served and taken in 87 */
     *type = block < 88 || t >= back_at ? FX_OBJECT : FX_ECHO;
     serve_from = block >= 88 && t < 2 ? 1e9f : 0;
 }
@@ -1271,7 +1284,7 @@ static void tail_goes_on(void) {
 /* another sound while held: a cross-fade, then exactly the new one */
 static void to_pipe(float t, int *type, float *a, double *bpm) {
     (void)type; (void)bpm; (void)a;
-    g_fxp[FX_OBJECT].p[0] = t < 2 ? 0 : 2;
+    sound(t < 2 ? 0 : 2);
 }
 static void sound_changes_while_held(void) {
     int frames = SEC(5);
@@ -1283,7 +1296,7 @@ static void sound_changes_while_held(void) {
     render(fx_init, fx_process, r, in, a, frames);
     CHECK(made == 2, "sound changed: %d impulses", made);
     hook = NULL;
-    g_fxp[FX_OBJECT].p[0] = 2;
+    sound(2);
     render(fx_init, fx_process, r, in, b, frames);
     float before = step_in(a, 1.5f, 1.99f), after = step_in(a, 3.5f, 4.5f), at = step_in(a, 1.99f, 2.5f);
     float worst = 0;
@@ -1291,6 +1304,43 @@ static void sound_changes_while_held(void) {
     printf("sound changed while held: largest step %.4f, before %.4f, after %.4f\n", at, before, after);
     CHECK(at <= 1.5f * fmaxf(before, after), "sound changed: click %.4f", at);
     CHECK(worst < 1e-4f, "sound changed: not the new sound (%g)", worst);
+    serve_all();
+    free(in); free(a); free(b);
+}
+
+/* the file cannot be played: the effect closes and the track passes unchanged,
+ * and the next good file does not begin with the old one's sound */
+static void lose_the_file(float t, int *type, float *a, double *bpm) {
+    (void)type; (void)bpm; (void)a;
+    sound(t < 1 ? 0 : t < 3 ? 1 : 2);
+    fxparam_file_state(t >= 1 && t < 3);
+}
+static void only_late(float t, int *type, float *a, double *bpm) {
+    lose_the_file(t < 1 ? 1 : t, type, a, bpm);
+}
+static void no_sound(void) {
+    int frames = SEC(5);
+    float *in = buffer(frames), *a = buffer(frames), *b = buffer(frames);
+    sine(in, 0, frames, 220, .25f);
+    serve_all();
+    Run r = { FX_OBJECT, FX_OBJECT, 1, 0, 99, 124 };
+    hook = lose_the_file;
+    render(fx_init, fx_process, r, in, a, frames);
+    CHECK(differ(a, in, .5f, 1), "no sound: the first file was not heard");
+    CHECK(!differ(a, in, 2.3f, 3), "no sound: the track is changed (%d samples)", differ(a, in, 2.3f, 3));
+    float most = 1.5f * fmaxf(step_in(in, 0, 1), step_in(a, .5f, .99f)), at = step_in(a, .99f, 2.3f);
+    CHECK(at <= most, "no sound: click %.4f, at most %.4f", at, most);
+    CHECK(differ(a, in, 3.2f, 4), "no sound: the next good file is not heard");
+    hook = only_late;
+    render(fx_init, fx_process, r, in, b, frames);
+    CHECK(!differ(b, in, 0, 3) && !differ(a, b, 3, 5), "no sound: the old file is heard again (%d samples)", differ(a, b, 3, 5));
+    CHECK(!imp_live(), "no sound: %d impulses not freed", imp_live());
+    /* nothing chosen at all */
+    hook = NULL;
+    fxparam_files(NULL, 0); fxparam_choose("");
+    render(fx_init, fx_process, r, in, b, frames);
+    CHECK(!differ(b, in, 0, 5) && !made, "no sound: without files the track is changed");
+    fxparam_files(SOUND, 4);
     serve_all();
     free(in); free(a); free(b);
 }
@@ -1320,7 +1370,7 @@ static int stale_block;
 static void race_at(float t, int *type, float *a, double *bpm) {
     (void)bpm; (void)a;
     int block = (int)(t * RATE / BLOCK + .5f);
-    g_fxp[FX_OBJECT].p[0] = block < 86 ? 0 : 2;         /* the old one stays in `done` ... */
+    sound(block < 86 ? 0 : 2);         /* the old one stays in `done` ... */
     serve_from = block >= 88 && block < 200 ? 1e9f : 0; /* ... as nobody empties it */
     *type = block < stale_block ? FX_OBJECT : FX_SWELL;
     if (block == stale_block) race_armed = 1;
@@ -1352,8 +1402,8 @@ static void next_without_current(int mid_fade) {
     sine(in, 0, blocks * BLOCK, 220, .25f);
     memcpy(out, in, sizeof(float) * 2 * (size_t)(blocks * BLOCK));
     for (int b = 0; b < blocks; b++) {
-        if (mid_fade && b == 86) g_fxp[FX_OBJECT].p[0] = 2;
-        imp_serve(&s.imp, RATE, NULL, NULL);
+        if (mid_fade && b == 86) sound(2);
+        serve(&s.imp);
         if (b == leave) {
             if (mid_fade) {
                 CHECK(s.i_cur && s.i_next, "next without current: no cross-fade at block %d", b);
@@ -1381,7 +1431,7 @@ static float off_at, on_at, swap_at;
 static int sound0, sound1;
 static void gesture(float t, int *type, float *a, double *bpm) {
     (void)bpm; (void)type;
-    g_fxp[FX_OBJECT].p[0] = t < swap_at ? sound0 : sound1;
+    sound(t < swap_at ? sound0 : sound1);
     *a = t < off_at || t >= on_at ? .5f : 0;           /* the track stays full */
 }
 static void render_gesture(int from, int to, const float *in, float *out, int frames) {
@@ -1464,6 +1514,7 @@ static void impulse_effects(void) {
     wrong_type_never_sounds();
     tail_goes_on();
     sound_changes_while_held();
+    no_sound();
     late_hand_over();
     next_without_current(0);
     next_without_current(1);
@@ -1535,7 +1586,7 @@ static void play_decks(const Hand h[][2], int ndecks, int rule, const float *in,
                 amt[k] = g[d][k];
             }
             for (int k = 0; k < 2; k++)
-                if (d || i >= SEC(unserved[k])) made += imp_serve(&decks[d][k].imp, RATE, NULL, NULL);
+                if (d || i >= SEC(unserved[k])) made += serve(&decks[d][k].imp);
             if (rule) fx_one_impulse(decks[d], type, amt);
             ran_now = 0;
             for (int k = 0; k < 2; k++)
@@ -1828,7 +1879,7 @@ static void gliding_turns(void) {
 /* UP's sound changes, and DOWN is pushed while UP cross-fades to it */
 static int mid_fade;
 static void swap_under(int i) {
-    g_fxp[FX_OBJECT].p[0] = i < SEC(1.5f) - 2048 ? 0 : 2;
+    sound(i < SEC(1.5f) - 2048 ? 0 : 2);
     if (i == SEC(1.5f)) mid_fade = decks[0][0].i_next != NULL;
 }
 
@@ -1886,7 +1937,22 @@ static void changed_while_waiting(int type) {
     free(in); free(out); free(ref); free(old);
 }
 
+/* RESPONSE without a sound does not silence the deck's other effect */
+static void no_sound_takes_no_turn(void) {
+    int frames = SEC(3);
+    float *in = noise(frames, .25f, 0), *out = buffer(frames);
+    serve_all();
+    fxparam_file_state(1);
+    Hand h[2] = { { FX_SWELL, .5f, 99 }, { FX_OBJECT, 1.5f, 99 } };
+    play(h, 1, in, out, frames);
+    CHECK(calc(UP, 1.6f, 3) > SEC(1.3f) && !calc(DOWN, 0, 3), "no sound: RESPONSE takes the turn");
+    fxparam_file_state(0);
+    serve_all();
+    free(in); free(out);
+}
+
 static void one_impulse(void) {
+    no_sound_takes_no_turn();
     one_impulse_per_deck(FX_OBJECT, FX_SWELL);
     one_impulse_per_deck(FX_SWELL, FX_OBJECT);
     one_impulse_per_deck(FX_OBJECT, FX_OBJECT);
@@ -1913,6 +1979,7 @@ static void one_impulse(void) {
 }
 
 int main(void) {
+    fxparam_files(SOUND, 4);              /* SPRING unless a test chooses another */
     same_sound();
     each_setting_is_heard();
     bounds();

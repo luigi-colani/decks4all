@@ -34,7 +34,6 @@ static float noise(uint32_t *s) {         /* -1 .. 1 */
     *s ^= *s << 13; *s ^= *s >> 17; *s ^= *s << 5;
     return (float)*s / 2147483648.f - 1.f;
 }
-static float unit(uint32_t *s) { return .5f * noise(s) + .5f; }
 
 /* two-pole Butterworth low-pass or high-pass, over a whole buffer */
 static void filter(float *x, int n, double hz, int rate, int high) {
@@ -217,111 +216,7 @@ int imp_swell(Impulse *m, int rate, int frames) {
     return finish(m, rate);
 }
 
-/* ---- RESPONSE ------------------------------------------------------------------ */
-/* a decaying sine added to both ears, each with its own level and phase */
-static void mode(Impulse *m, int rate, double hz, double t60, double al, double pl, double ar, double pr) {
-    double w = 2 * PI * hz / rate, d = pow(10, -3 / (t60 * rate));
-    float c = (float)(d * cos(w)), s = (float)(d * sin(w)), x = 1, y = 0;
-    float ls = (float)(al * cos(pl)), lc = (float)(al * sin(pl)), rs = (float)(ar * cos(pr)), rc = (float)(ar * sin(pr));
-    for (int i = 0; i < m->frames; i++) {
-        m->l[i] += ls * y + lc * x;
-        m->r[i] += rs * y + rc * x;
-        float t = c * x - s * y;
-        y = s * x + c * y; x = t;
-        if (x * x + y * y < 1e-12f) break;                /* -120 dB: no denormals */
-    }
-}
-
-#define STAGES 60                         /* all-passes in one spring loop */
-#define STRETCH 5                         /* z^-5: the chirp lies below rate / 10 */
-
-/* One spring: an echo loop with a chain of all-passes in it, which lets the
- * low frequencies through sooner than the high ones. One echo time at a go,
- * so each stage runs over a whole stretch of samples. */
-static int spring(float *out, int n, int rate, double secs, float a, int start) {
-    int len = (int)(secs * rate);
-    float *x = malloc((size_t)len * sizeof *x);
-    if (!x) return 0;
-    float st[STAGES][STRETCH] = { { 0 } };
-    float fb = (float)pow(10, -3 * secs / .8);           /* rings for 0.8 s */
-    for (int t = 0; t < n; t += len) {
-        int m = n - t < len ? n - t : len;
-        for (int i = 0; i < m; i++) x[i] = (t + i == start) + (t ? fb * out[t - len + i] : 0);
-        for (int s = 0; s < STAGES; s++)
-            for (int i = 0, k = t % STRETCH; i < m; i++) {
-                float in = x[i], o = a * in + st[s][k];
-                st[s][k] = in - a * o;
-                x[i] = o;
-                k = k + 1 < STRETCH ? k + 1 : 0;
-            }
-        memcpy(out + t, x, (size_t)m * sizeof *x);
-    }
-    free(x);
-    filter(out, n, 4800, rate, 0);
-    filter(out, n, 100, rate, 1);
-    return 1;
-}
-
-static int springs(Impulse *m, int rate) {
-    static const double SECS[3] = { .047, .057, .037 };
-    static const float  A[3] = { .62f, .56f, .68f };
-    static const float  L[3] = { 1, .7f, .25f }, R[3] = { .25f, -.7f, 1 };
-    float *s = malloc((size_t)m->frames * sizeof *s);
-    if (!s) return 0;
-    for (int j = 0; j < 3; j++) {
-        if (!spring(s, m->frames, rate, SECS[j], A[j], rate * j / 500)) { free(s); return 0; }
-        for (int i = 0; i < m->frames; i++) { m->l[i] += L[j] * s[i]; m->r[i] += R[j] * s[i]; }
-    }
-    free(s);
-    return 1;
-}
-
-static void plate(Impulse *m, int rate) {
-    uint32_t seed = 0x97a7e;
-    for (int k = 0; k < 200; k++) {
-        double u = (k + unit(&seed)) / 200, hz = 140 * pow(9000 / 140.0, u);
-        double a = pow(hz / 1000, .3) * (.6 + .4 * unit(&seed)), t60 = 1.3 - .7 * u;
-        double pl = 2 * PI * unit(&seed), pr = 2 * PI * unit(&seed);
-        mode(m, rate, hz, t60, a, pl, a, pr);
-    }
-}
-
-static void tube(Impulse *m, int rate) {
-    uint32_t seed = 0x919e;
-    for (int k = 1; k <= 40; k++) {
-        /* equal height at every resonance: what decays sooner starts louder */
-        double t60 = .25 / (1 + k / 30.0), a = (k & 1 ? 1 : .35) * (1 + k / 30.0);
-        double p = .5 * noise(&seed), q = p + 2 * noise(&seed);
-        mode(m, rate, 110 * k, t60, a, p, a, q);
-        mode(m, rate, 110.6 * k, t60, .25 * a, 0, -.25 * a, 0);   /* a little width */
-    }
-}
-
-static void can(Impulse *m, int rate) {
-    static const double HZ[] = { 430, 610, 790, 1020, 1180, 1390, 1710, 1960, 2350, 2720 };
-    uint32_t seed = 0xca9;
-    for (int k = 0; k < 10; k++) {
-        double a = (k & 1 ? .7 : 1) * (.8 + .2 * unit(&seed));
-        double pl = .6 * noise(&seed), pr = pl + 1.5 * noise(&seed);
-        mode(m, rate, HZ[k], .07 - .003 * k, a, pl, a, pr);
-    }
-}
-
-int imp_object(Impulse *m, int rate, int object) {
-    static const float SECS[NIMPOBJ] = { 1, 1, .6f, .2f };
-    if (object < 0 || object >= NIMPOBJ) object = IMP_SPRING;
-    if (!make(m, (int)(SECS[object] * rate))) return 0;
-    switch (object) {
-    case IMP_SPRING: if (!springs(m, rate)) { imp_free(m); return 0; } break;
-    case IMP_PLATE:  plate(m, rate); break;
-    case IMP_PIPE:   tube(m, rate); break;
-    default:         can(m, rate); break;
-    }
-    fade_out(m, m->frames / 8);
-    return finish(m, rate);
-}
-
-/* ---- the user's own files ------------------------------------------------------ */
+/* ---- RESPONSE: WAV files ------------------------------------------------------- */
 #define SEARCH 10                         /* s: a sound that starts later is not looked for */
 #define CHUNK 1024                        /* frames read at a time */
 #define ZEROS 16                          /* of the sinc, to each side */
@@ -428,11 +323,10 @@ static ImpItem *item(ImpKey key, int rate, const char *file, int *state) {
     Impulse m;
     int ok = 0;
     if (key.type == FX_SWELL) ok = imp_swell(&m, rate, key.frames);
-    else if (key.type == FX_OBJECT && key.arg < NIMPOBJ) ok = imp_object(&m, rate, key.arg);
     else if (key.type == FX_OBJECT) {
         int r = file ? imp_wav(&m, rate, file) : 0;
         if (state) *state = r > 0 ? 0 : r ? 2 : 1;
-        ok = r > 0 || imp_object(&m, rate, IMP_SPRING);
+        ok = r > 0;
     }
     if (!ok) return NULL;
     ImpItem *it = malloc(sizeof *it);

@@ -516,8 +516,8 @@ Your 1.1 skin carries over: SKY GLASS is now FRUTIGER AERO · SKY and DESKTOP
 - **SWELL** each hit swells up behind itself, like a reversed reverb, and stops
   dead on the beat, one **Length** later. It follows the deck's tempo (120 BPM
   when none is known).
-- **RESPONSE** the track played through a thing: a spring, a metal plate, a pipe,
-  a tin can, or a WAV file of your own.
+- **RESPONSE** the track played through a room or a thing, from a WAV file: a spring,
+  a metal plate, a pipe and a tin can come with the app, others you add.
 - **OFF** that direction does nothing.
 
 For SWELL and RESPONSE the first half of the push brings the effect in,
@@ -594,7 +594,7 @@ Rows of each effect:
 | FREEZE | Repeat time | 25, 50, 100, 200, 350, 500 ms | 100 ms |
 | SWELL | Length | 1/2 BEAT, 1 BEAT, 2 BEATS | 1 BEAT |
 | SWELL | Track underneath | 0 %, 50 %, 100 % | 50 % |
-| RESPONSE | Sound | SPRING, METAL PLATE, PIPE, TIN CAN, then your own files | SPRING |
+| RESPONSE | Sound | the WAV files in the Sound folder | SPRING, or the first file |
 | RESPONSE | Sound folder | any folder (press A) | **impulses** in the app's data folder |
 | RESPONSE | Track underneath | 0 %, 50 %, 100 % | 0 % |
 
@@ -610,7 +610,13 @@ drone into a buzzing tone, long ones let you hear the caught sound come back.
 Changed while FREEZE sounds, it catches the track anew with the new time.
 
 #### Your own sounds for RESPONSE
-Put WAV files into the folder **impulses** in the app's data folder, next to
+RESPONSE plays WAV files only. SPRING, METAL PLATE, PIPE and TIN CAN come with the
+app, in the folder **impulses** beside the program. They are copied to the data
+folder once, when its own **impulses** folder is first made. Delete there what
+you do not need; it does not come back. With no file at all the row says
+**NONE** and the track plays unchanged.
+
+Put your WAV files into the folder **impulses** in the app's data folder, next to
 `settings.conf` (on the handheld `data/impulses`). The app makes the folder if
 it is missing, and reads it at start and each time Effect settings is opened.
 
@@ -625,17 +631,17 @@ again looks for it once more. **Reset this effect** does not change the folder.
 
 - WAV at any sample rate, 16, 24 or 32 bit, mono or stereo; of a file with more
   channels the first two are used.
-- Up to 32 files, sorted by name. They follow TIN CAN in the **Sound** row,
+- Up to 32 files, sorted by name, in the **Sound** row
   shown without `.wav`.
 - A quiet start (below -60 dB of the loudest point) is skipped; it is looked
   for in the first 10 s. From there the first 4 s are used, and a cut end
   fades out over half a second. Long files load the handheld more than short ones.
-- The loudness is matched to the built-in sounds. A file with a strong ringing
+- All files are brought to the same loudness. A file with a strong ringing
   tone, or a long one, may come out quieter.
 - The choice is saved by file name. If the file is missing or cannot be read
-  (a silent file counts as that), SPRING plays, the line under the page says
-  **<name> not found: SPRING plays.** or **<name> cannot be read: SPRING
-  plays.**, and the choice is kept for when the file is back.
+  (a silent file counts as that), the track plays unchanged, the line under the
+  page says **<name> not found: the track plays unchanged.** or **<name> cannot
+  be read: the track plays unchanged.**, and the choice is kept for when the file is back.
 
 With the settings untouched the older effects except ROLL and GATE sound
 exactly as before.

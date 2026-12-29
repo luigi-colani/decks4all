@@ -14,6 +14,9 @@
 #include "acache.h"
 #include "btout.h"
 #include "impbank.h"
+#include "plat.h"
+#include <dirent.h>
+#include <sys/stat.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,7 +31,7 @@ Settings g_set = { 0, 60, 600, 0, 1, 16, 1, 0, 6, 0, { { FX_HPF, FX_LPF }, { FX_
                    BACKDROP_PILLS, 0, 0, 4, 0, 1,                     /* FRUTIGER AERO background, client cue output */
                    .rec_start = REC_START_BUTTON, .rec_rate = 44100, .rec_base = "REC-", .ana_limit = 500 };
 const char *STEM_FADE_NAMES[NSTEMFADE] = { "QUICK (15 ms)", "1/4 BEAT", "1/2 BEAT", "1 BEAT", "2 BEATS" };
-static char g_path[1100], g_impulses[1100];          /* the latter: the standard folder of the user's own WAV files */
+static char g_path[1100], g_impulses[1100];          /* the latter: the standard folder of RESPONSE's WAV files */
 static int g_imp_there;                              /* the folder in use could be opened */
 
 /* Every former submenu is represented by rows in one of these tabs.  The
@@ -228,11 +231,39 @@ static int step(const int *v, int nv, int cur, int dir) {
     return v[k];
 }
 
-/* The folder with RESPONSE's own WAV files. Only the standard one is made when it
+/* The first start: the standard folder is made, with the WAV files that come in
+ * a folder `impulses` beside the program (in a Mac app: Resources). Never again
+ * after that, so what the user deletes stays deleted. */
+static void impulses_first(void) {
+    struct stat st;
+    if (!stat(g_impulses, &st) || plat_mkdir(g_impulses)) return;
+    char *base = SDL_GetBasePath(), from[1100], a[1400], b[1400];
+    snprintf(from, sizeof from, "%simpulses", base ? base : "");
+    DIR *d = base ? opendir(from) : NULL;
+    SDL_free(base);
+    struct dirent *de;
+    while (d && (de = readdir(d))) {
+        if (!fxparam_file_name(de->d_name)) continue;
+        snprintf(a, sizeof a, "%s/%s", from, de->d_name);
+        snprintf(b, sizeof b, "%s/%s", g_impulses, de->d_name);
+        size_t n = 0;
+        void *p = SDL_LoadFile(a, &n);
+        FILE *f = p ? fopen(b, "wb") : NULL;
+        int ok = f && fwrite(p, 1, n, f) == n;
+        if (f && fclose(f)) ok = 0;
+        if (f && !ok) remove(b);                     /* a full card: not half a file */
+        if (!ok) od2_log("impulses: %s not copied", de->d_name);
+        SDL_free(p);
+    }
+    if (d) closedir(d);
+}
+
+/* The folder with RESPONSE's WAV files. Only the standard one is made when it
  * is missing: another one may be on a stick that is not in. */
 void impulse_dir(char *b, size_t n, int standard) { snprintf(b, n, "%s", standard || !g_set.imp_dir[0] ? g_impulses : g_set.imp_dir); }
 static int impulse_dir_scan(void) {
     char d[1100]; impulse_dir(d, sizeof d, 0);
+    if (!g_set.imp_dir[0]) impulses_first();
     int n = impbank_scan(d, !g_set.imp_dir[0]);
     g_imp_there = n >= 0;
     return n;
@@ -566,7 +597,7 @@ void settings_save(void) {
     fprintf(f, "# Sticks: deadzone in %% (0 = OD2_DEADZONE, else 14); fxp_<effect>_curve 0 linear 1 soft 2 hard 3 switch, _max %% of full, _1 _2 _3 the effect's own rows, fxp_object_file a file name\n"
                "deadzone = %d\n", g_set.deadzone);
     fxparam_save(f);
-    fprintf(f, "# fxp_object_dir: the folder with RESPONSE's own WAV files, empty = impulses next to this file\nfxp_object_dir = %s\n", g_set.imp_dir);
+    fprintf(f, "# fxp_object_dir: the folder with RESPONSE's WAV files, empty = impulses next to this file\nfxp_object_dir = %s\n", g_set.imp_dir);
     fclose(f);
     od2_log("settings: saved");
 }

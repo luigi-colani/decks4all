@@ -16,7 +16,7 @@
  * A tempo that moves asks SWELL for a new length with nearly every block; a
  * slot gets a new one at most every 250 ms, always for what it wants then.
  *
- * The user's own file: the audio thread knows only its sound key. Which file
+ * RESPONSE's file: the audio thread knows only its sound key. Which file
  * that is, the interface thread puts here under a mutex, which nobody holds
  * while reading or calculating and the audio thread never takes. A slot that
  * asks for another file's key is passed over: it asks again, or for the new
@@ -85,7 +85,6 @@ static void own_lock(void) {
 
 void impbank_file_sync(void) {
     int key = fxparam_sound_key();
-    if (key < NIMPOBJ) key = 0;
     if (key == g_own.key) return;        /* only this thread writes it */
     char path[PATH_LEN] = "";
     snprintf(g_own.name, sizeof g_own.name, "%s", key ? fxparam_file() : "");
@@ -184,7 +183,7 @@ static int serve(int i, Uint32 now) {
     ImpKey k = imp_unpack(want);
     char path[PATH_LEN];
     const char *file = NULL;
-    if (k.type == FX_OBJECT && k.arg >= NIMPOBJ) {
+    if (k.type == FX_OBJECT) {
         SDL_LockMutex(g_own.lock);
         int current = k.arg == g_own.key;
         if (current) memcpy(path, g_own.path, sizeof path);

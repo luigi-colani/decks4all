@@ -112,6 +112,7 @@ SDCARD ?= /Volumes/STORAGE/games-internal/roms/ports
 sd: build/decks4all.aarch64
 	@test -d "$(SDCARD)/decks4all" || (echo "SD card not found at $(SDCARD)"; exit 1)
 	cp build/decks4all.aarch64 port/decks4all/CONTROLS.md port/decks4all/port.json "$(SDCARD)/decks4all/"
+	cp -r assets/impulses "$(SDCARD)/decks4all/"
 	cp port/decks4all.sh "$(SDCARD)/"
 	@echo "installed on the SD card: $(SDCARD)/decks4all"
 
@@ -119,6 +120,7 @@ port: build/decks4all.aarch64 fetch-bt-debs
 	rm -rf build/port && mkdir -p build/port dist
 	cp -r port/. build/port/
 	cp LICENSE THIRD_PARTY.md assets/decks4all-splash.png build/port/decks4all/
+	cp -r assets/impulses build/port/decks4all/
 	cp build/decks4all.aarch64 build/port/decks4all/
 	mkdir -p build/port/decks4all/bluetooth/debs && cp $(BT_DEBS:%=cross/bt-debs/%) build/port/decks4all/bluetooth/debs/
 	chmod 755 "build/port/decks4all.sh" "build/port/decks4all Bluetooth Setup.sh" "build/port/decks4all Drives Setup.sh" build/port/decks4all/decks4all.aarch64 \
@@ -165,6 +167,7 @@ linux: build/linux/decks4all.x86_64
 	cp platform/linux/decks4all.sh platform/linux/install-desktop-entry.sh platform/linux/README-Linux.txt \
 	   platform/icons/decks4all.png port/decks4all/CONTROLS.md LICENSE THIRD_PARTY.md assets/decks4all-splash.png "build/linux/pkg/decks4all/"
 	cp port/decks4all/LICENSE.font-barlow.txt cross/LICENSE-SDL2.txt "build/linux/pkg/decks4all/"
+	cp -r assets/impulses "build/linux/pkg/decks4all/"
 	chmod 755 "build/linux/pkg/decks4all/decks4all" "build/linux/pkg/decks4all/"*.sh
 	cd build/linux/pkg && tar --owner=0 --group=0 -czf ../../../dist/$(NAME)-Linux-x86_64.tar.gz decks4all
 	@echo "dist/$(NAME)-Linux-x86_64.tar.gz"
@@ -189,6 +192,7 @@ windows: build/win/decks4all.exe
 	cp build/win/decks4all.exe "build/win/pkg/decks4all/decks4all.exe"
 	cp platform/windows/README-Windows.txt port/decks4all/CONTROLS.md LICENSE THIRD_PARTY.md assets/decks4all-splash.png \
 	   port/decks4all/LICENSE.font-barlow.txt cross/LICENSE-SDL2.txt "build/win/pkg/decks4all/"
+	cp -r assets/impulses "build/win/pkg/decks4all/"
 	cd build/win/pkg && rm -f ../../../dist/$(NAME)-Windows.zip && zip -qrX ../../../dist/$(NAME)-Windows.zip "decks4all"
 	@echo "dist/$(NAME)-Windows.zip"
 

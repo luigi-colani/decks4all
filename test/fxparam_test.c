@@ -13,37 +13,39 @@ static int near(float a, float b) { return fabsf(a - b) < 1e-5f; }
 
 static void value(int type, int row, char *b, size_t n) { fxparam_row_value(type, row, b, n); }
 
-/* the Sound row of RESPONSE: the four built-in sounds and the user's own files */
+/* the Sound row of RESPONSE: the WAV files of the folder, and nothing else */
 static void own_files(void) {
     char b[300], want[96];
     int t = FX_OBJECT;
     FILE *f;
-    fxparam_defaults();
+    /* no files: no sound, the page says so, and the row stays where it is */
     fxparam_files(NULL, 0);
-    assert(!strcmp(fxparam_file(), "") && fxparam_sound_key() == 0);
+    fxparam_defaults();
+    assert(!strcmp(fxparam_file(), "") && fxparam_sound_key() == 0 && !fxparam_sound_ok());
+    fxparam_row_change(&t, 3, +1); fxparam_row_change(&t, 3, -1);
+    value(t, 3, b, sizeof b);
+    assert(!strcmp(b, "NONE") && !strcmp(fxparam_file(), ""));
+    assert(!strcmp(fxparam_help(t, 0), "No sound: put WAV files into the Sound folder and open this page again."));
+    assert(!strncmp(fxparam_help(t, 1), "Makes the track sound as if", 27));
 
+    /* files appear and nothing was chosen: the first one is */
     const char *three[] = { "Glocke.wav", "Kuh Stall.WAV", "\xC3\x9C" "ber.wav" };
+    static const char *const SHOWN[] = { "Glocke", "Kuh Stall", "\xC3\x9C" "ber" };
     fxparam_files(three, 3);
-    static const char *const SHOWN[] = { "SPRING", "METAL PLATE", "PIPE", "TIN CAN", "Glocke", "Kuh Stall", "\xC3\x9C" "ber" };
-    int key = 0;
-    for (int i = 1; i <= 14; i++) {                     /* RIGHT, twice round */
+    int key = fxparam_sound_key();
+    assert(!strcmp(fxparam_file(), three[0]) && key > 0 && fxparam_sound_ok());
+    assert(!strncmp(fxparam_help(t, 0), "Makes the track sound as if", 27));
+    for (int i = 1; i <= 6; i++) {                      /* RIGHT, twice round */
         fxparam_row_change(&t, 3, +1);
         value(t, 3, b, sizeof b);
-        assert(!strcmp(b, SHOWN[i % 7]));
-        if (i % 7 < 4) assert(!strcmp(fxparam_file(), "") && fxparam_sound_key() == i % 7);
-        else {
-            assert(!strcmp(fxparam_file(), three[i % 7 - 4]));
-            assert(fxparam_sound_key() >= 4 && fxparam_sound_key() != key);   /* every choice anew */
-            key = fxparam_sound_key();
-        }
+        assert(!strcmp(b, SHOWN[i % 3]) && !strcmp(fxparam_file(), three[i % 3]));
+        assert(fxparam_sound_key() > key);              /* every choice anew */
+        key = fxparam_sound_key();
     }
-    fxparam_row_change(&t, 3, -1);                      /* LEFT from SPRING: the last file */
+    fxparam_row_change(&t, 3, -1);                      /* LEFT from the first: the last */
     assert(!strcmp(fxparam_file(), three[2]));
-    fxparam_row_change(&t, 3, +1);
-    assert(!strcmp(fxparam_file(), "") && fxparam_sound_key() == 0);
 
     /* a scan that finds the file changed */
-    fxparam_row_change(&t, 3, -1);
     key = fxparam_sound_key();
     fxparam_file_touch();
     assert(fxparam_sound_key() > key && !strcmp(fxparam_file(), three[2]));
@@ -57,21 +59,34 @@ static void own_files(void) {
     fxparam_row_change(&t, 3, +1);
     assert(!strcmp(fxparam_file(), "z.wav"));
 
-    /* a chosen file that is gone is still shown; LEFT and RIGHT go on from SPRING */
+    /* a chosen file that is gone is still shown; RIGHT goes to the first file, LEFT to the last */
     fxparam_files(three, 3);
     value(t, 3, b, sizeof b);
     assert(!strcmp(b, "z") && !strcmp(fxparam_file(), "z.wav"));
     fxparam_row_change(&t, 3, +1);
-    value(t, 3, b, sizeof b);
-    assert(!strcmp(b, "METAL PLATE"));
+    assert(!strcmp(fxparam_file(), three[0]));
     fxparam_choose("z.wav");
     fxparam_row_change(&t, 3, -1);
     assert(!strcmp(fxparam_file(), three[2]));
     fxparam_choose("z.wav");
     fxparam_files(NULL, 0);
+    assert(!strcmp(fxparam_file(), "z.wav"));           /* perhaps the stick is not in */
     fxparam_row_change(&t, 3, -1);
     value(t, 3, b, sizeof b);
-    assert(!strcmp(b, "TIN CAN") && !strcmp(fxparam_file(), ""));
+    assert(!strcmp(b, "NONE") && !strcmp(fxparam_file(), "") && fxparam_sound_key() == 0);
+
+    /* the standard sound is SPRING.wav where there is one */
+    const char *with[] = { "METAL PLATE.wav", "SPRING.wav", "TIN CAN.wav" };
+    fxparam_files(with, 3);
+    assert(!strcmp(fxparam_file(), "SPRING.wav"));
+    fxparam_row_change(&t, 3, +1);
+    key = fxparam_sound_key();
+    fxparam_reset(FX_OBJECT);
+    assert(!strcmp(fxparam_file(), "SPRING.wav") && fxparam_sound_key() == key + 1);
+    fxparam_reset(FX_OBJECT);
+    assert(fxparam_sound_key() == key + 1);             /* the same one: not read again */
+    fxparam_files(NULL, 0);
+    fxparam_row_change(&t, 3, +1);
 
     /* saved by name, after the row's number; loaded in either order */
     fxparam_files(three, 3);
@@ -87,14 +102,15 @@ static void own_files(void) {
     fclose(f);
     assert(found == 1);
     fxparam_defaults();
-    assert(!strcmp(fxparam_file(), "") && fxparam_sound_key() == 0);
+    assert(!strcmp(fxparam_file(), three[0]));
     fxparam_choose("Kuh Stall.WAV");
-    fxparam_load("fxp_object_1", 0);
-    assert(!strcmp(fxparam_file(), "Kuh Stall.WAV") && fxparam_sound_key() >= 4);
+    fxparam_load("fxp_object_1", 3);                    /* older versions: TIN CAN */
+    assert(!strcmp(fxparam_file(), "Kuh Stall.WAV") && g_fxp[FX_OBJECT].p[0] == 0);
 
-    /* "Reset this effect" and a built-in sound drop the name; another effect's reset does not */
+    /* another effect's reset leaves the choice alone; without files a reset drops it */
     fxparam_reset(FX_SWELL);
     assert(!strcmp(fxparam_file(), "Kuh Stall.WAV"));
+    fxparam_files(NULL, 0);
     fxparam_reset(FX_OBJECT);
     assert(!strcmp(fxparam_file(), "") && fxparam_sound_key() == 0);
     f = tmpfile();
@@ -115,7 +131,7 @@ static void own_files(void) {
     }
     fxparam_files(BAD, 7);
     fxparam_row_change(&t, 3, -1);
-    assert(!strcmp(fxparam_file(), ""));               /* TIN CAN: none of them is listed */
+    assert(!strcmp(fxparam_file(), ""));               /* none of them is listed */
     fxparam_defaults();
 
     /* the same rule the scan of the folder goes by */
@@ -130,7 +146,7 @@ static void own_files(void) {
     fxparam_row_change(&t, 3, -1);
     assert(!strcmp(fxparam_file(), "f31.wav"));
     fxparam_row_change(&t, 3, +1);
-    assert(!strcmp(fxparam_file(), "") && fxparam_sound_key() == 0);
+    assert(!strcmp(fxparam_file(), "f00.wav"));
 
     /* a name of 255 bytes, the longest there is */
     char longest[256];
@@ -142,21 +158,22 @@ static void own_files(void) {
     assert(strlen(b) == 251);
 
     /* the help line under the page says what is wrong with the file */
-    const char *never = fxparam_help(FX_OBJECT, 0);     /* what it says with no message */
-    assert(!strncmp(never, "Makes the track sound as if", 27));
     fxparam_choose("Glocke.wav");
+    const char *never = fxparam_help(FX_OBJECT, 0);     /* what it says with no message */
+    assert(!strncmp(never, "Makes the track sound as if", 27) && fxparam_sound_ok());
     assert(!strcmp(fxparam_help(FX_OBJECT, 0), never));
     fxparam_file_state(1);
-    assert(!strcmp(fxparam_help(FX_OBJECT, 0), "Glocke.wav not found: SPRING plays."));
+    assert(!fxparam_sound_ok() && fxparam_sound_key() > 0);     /* still asked for */
+    assert(!strcmp(fxparam_help(FX_OBJECT, 0), "Glocke.wav not found: the track plays unchanged."));
     fxparam_file_state(2);
-    assert(!strcmp(fxparam_help(FX_OBJECT, 0), "Glocke.wav cannot be read: SPRING plays."));
+    assert(!strcmp(fxparam_help(FX_OBJECT, 0), "Glocke.wav cannot be read: the track plays unchanged."));
     fxparam_file_state(0);
     assert(!strcmp(fxparam_help(FX_OBJECT, 0), never));
     fxparam_file_state(2);
     fxparam_choose("z.wav");                            /* the state was the old file's */
     assert(!strcmp(fxparam_help(FX_OBJECT, 0), never));
     fxparam_file_state(2);
-    fxparam_defaults();                                 /* a built-in sound has none */
+    fxparam_defaults();                                 /* the first file has none */
     assert(!strcmp(fxparam_help(FX_OBJECT, 0), never));
     /* a long name is cut, not the message behind it; between two letters' bytes */
     memset(longest, 0, sizeof longest);
@@ -164,7 +181,7 @@ static void own_files(void) {
     strcat(longest, ".wav");
     fxparam_choose(longest);
     fxparam_file_state(1);
-    snprintf(want, sizeof want, "%.38s\xE2\x80\xA6 not found: SPRING plays.", longest);
+    snprintf(want, sizeof want, "%.38s\xE2\x80\xA6 not found: the track plays unchanged.", longest);
     assert(!strcmp(fxparam_help(FX_OBJECT, 0), want));
     fxparam_defaults();
     fxparam_files(NULL, 0);
@@ -278,7 +295,7 @@ int main(void) {
         float num[4];
     } IMP[] = {
         { FX_SWELL,  "SWELL",  "swell",  "Length", { "1/2 BEAT", "1 BEAT", "2 BEATS" },           3, 1, 1, { .5f, 1, 2 } },
-        { FX_OBJECT, "RESPONSE", "object", "Sound",  { "SPRING", "METAL PLATE", "PIPE", "TIN CAN" }, 4, 0, 0, { 0, 1, 2, 3 } },
+        { FX_OBJECT, "RESPONSE", "object", "Sound",  { "NONE" }, 1, 0, 0, { 0 } },
     };
     static const char *const TRK[] = { "0 %", "50 %", "100 %" };
     for (int k = 0; k < 2; k++) {
@@ -390,7 +407,7 @@ int main(void) {
             if (r == 2) g_fxp[t].max = 45;
             else fxparam_row_change(&u, r, +1);
             value(t, r, b, sizeof b);
-            assert(strcmp(a, b));
+            assert(strcmp(a, b) || !strcmp(fxparam_row_name(t, r), "Sound"));     /* one file */
         }
     }
     FxParam snap[NFX];
@@ -447,7 +464,7 @@ int main(void) {
                         assert(g_fxp[t].p[j] == def[t].p[j]);
                         changed++;
                     }
-            assert(changed == 1);
+            assert(changed == (strcmp(key, "fxp_object_1") != 0));     /* the Sound row has one number */
             fxparam_defaults();
         }
         own++;
@@ -478,6 +495,8 @@ int main(void) {
         for (int r = 0; r < fxparam_rows(t); r++)
             assert(fxparam_row_is_reset(t, r) == (r == fxparam_rows(t) - 1));
 
+    const char *some[] = { "bell.wav" };
+    fxparam_files(some, 1);                             /* with none RESPONSE has a message first */
     /* the lines under the page: at least one for each effect, none behind the last;
      * some follow the settings */
     fxparam_defaults();
@@ -505,7 +524,7 @@ int main(void) {
     /* a message about the file comes first, the others move down */
     const char *first = fxparam_help(FX_OBJECT, 0);
     fxparam_choose("bell.wav"); fxparam_file_state(1);
-    HELP(FX_OBJECT, 0, "bell.wav not found: SPRING plays.");
+    HELP(FX_OBJECT, 0, "bell.wav not found: the track plays unchanged.");
     HELP(FX_OBJECT, 1, first);
     fxparam_defaults();
 

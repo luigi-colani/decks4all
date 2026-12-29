@@ -548,11 +548,15 @@ static void run_cloud(FxSlot *s, float *buf, int n, int rate) {
 
 /* ---- SWELL and RESPONSE: an impulse response -------------------------------- */
 
+/* RESPONSE without a file, or with one that cannot be played, is as if the
+ * stick were released: it rings out and the track passes */
+static int no_sound(int type) { return type == FX_OBJECT && !fxparam_sound_ok(); }
+
 /* what the slot wants made, as one number: written on every call, at rest too,
  * so the impulse is ready before the push */
 static void imp_want(FxSlot *s, int type, double bpm, int rate) {
     uint64_t w = 0;
-    if (is_impulse(type)) {
+    if (is_impulse(type) && !(type == FX_OBJECT && !fxparam_sound_key())) {
         ImpKey k = { type, 0, 0 };
         if (type == FX_OBJECT) k.arg = fxparam_sound_key();
         else {
@@ -671,7 +675,7 @@ static void run_impulse(FxSlot *s, int type, float *buf, int n, int rate) {
 void fx_one_impulse(FxSlot fx[2], const int type[2], float amount[2]) {
     int held[2], push[2];                          /* the effect held, 0: none */
     for (int k = 0; k < 2; k++) {
-        held[k] = is_impulse(type[k]) && amount[k] > 0 ? type[k] : 0;
+        held[k] = is_impulse(type[k]) && !no_sound(type[k]) && amount[k] > 0 ? type[k] : 0;
         push[k] = held[k] && (held[k] != fx[k].i_held || (fx[k].i_wait && amount[k] > fx[k].i_low + 0.05f));
         fx[k].i_held = held[k];
     }
@@ -698,7 +702,11 @@ void fx_process(FxSlot *s, int type, float target, float *buf, int n, double bpm
     /* before every return below: also a slot at rest, or no longer an impulse
      * effect, asks and gives away */
     imp_want(s, type, bpm, rate);
-    imp_exchange(s, type, s->amt <= 0 && target <= 0 && s->tail <= 0);
+    if (no_sound(type)) target = 0;
+    int rest = s->amt <= 0 && target <= 0 && s->tail <= 0;
+    /* no sound and rung out: the last file's impulse goes, so that the next
+     * one does not begin with it */
+    imp_exchange(s, rest && no_sound(type) ? FX_OFF : type, rest);
     if (s->clear_pos >= 0 && type == FX_ECHO && s->amt <= 0 && target <= 0 && s->tail <= 0) { sweep_clear(s); return; }
     if (type == FX_OFF) return;
     if (target < 0) target = 0; if (target > 1) target = 1;

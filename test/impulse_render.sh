@@ -21,21 +21,22 @@ cmp "$base/one.wav" "$base/two.wav" || { echo "FAIL impulse_render: two renders 
 if cmp -s "$base/one.wav" "$base/dry.wav"; then echo "FAIL impulse_render: SWELL is not heard"; exit 1; fi
 
 # RESPONSE playing a file of its own: the same bytes twice, and another sound than
-# SPRING (which also plays when the file is not there)
-mkdir -p "$base/data/impulses"
+# SPRING; when the file is not there the track is left alone
+mkdir -p "$base/data/impulses"; cp assets/impulses/SPRING.wav "$base/data/impulses/"
 ffmpeg -loglevel error -f lavfi -i "aevalsrc=(random(1)-0.5)*exp(-8*t):d=0.6:s=48000" -ac 2 "$base/data/impulses/room.wav"
-object() {   # object <name> <file name in the settings>
+object() {   # object <name> <file name in the settings> [<stick from 2 to 6 s>]
   printf 'fx_au = 14\nfxp_object_file = %s\n' "$2" >"$base/data/settings.conf"
-  OD2_WAV="$base/$1.wav" app "$1" "0:browser=0,0:stickAy=0,0:A.play,2:stickAy=-1,6:stickAy=0" 8
+  OD2_WAV="$base/$1.wav" app "$1" "0:browser=0,0:stickAy=0,0:A.play,2:stickAy=${3:--1},6:stickAy=0" 8
 }
 object own1 room.wav
 object own2 room.wav
-object spring ''
+object spring SPRING.wav
 object gone nowhere.wav
+object plain nowhere.wav 0
 cmp "$base/own1.wav" "$base/own2.wav" || { echo "FAIL impulse_render: two renders with an own file differ"; exit 1; }
 if cmp -s "$base/own1.wav" "$base/spring.wav"; then echo "FAIL impulse_render: the own file is not heard"; exit 1; fi
-cmp "$base/gone.wav" "$base/spring.wav" || { echo "FAIL impulse_render: a missing file does not play as SPRING"; exit 1; }
-if cmp -s "$base/spring.wav" "$base/dry.wav"; then echo "FAIL impulse_render: RESPONSE is not heard"; exit 1; fi
+cmp "$base/gone.wav" "$base/plain.wav" || { echo "FAIL impulse_render: with a missing file the track is changed"; exit 1; }
+if cmp -s "$base/spring.wav" "$base/plain.wav"; then echo "FAIL impulse_render: RESPONSE is not heard"; exit 1; fi
 
 # two impulse effects on a deck: the engine silences the waiting one in a copy of
 # the amounts, so the locked UP keeps its amount while DOWN is held

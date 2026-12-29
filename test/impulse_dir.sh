@@ -18,7 +18,7 @@ page="0:settings=1,0:settab=6,0:setsel=5,0.1:press=A,0.1:press=DOWN,0.1:press=DO
 
 # choose a stick's folder: saved, listed at once, back on the page on the same row
 start ''
-app dir "$page,0.2:press=A,0.3:dirgo=$sweet,0.4:press=A,0.5:press=UP,0.5:press=RIGHT,0.5:press=RIGHT,0.5:press=RIGHT,0.5:press=RIGHT,0.5:press=RIGHT,0.6:fxsound,0.7:press=B" 1
+app dir "$page,0.2:press=A,0.3:dirgo=$sweet,0.4:press=A,0.5:press=UP,0.5:press=RIGHT,0.6:fxsound,0.7:press=B" 1
 conf "fxp_object_dir = $sweet"; conf 'fxp_object_file = hall.wav'; want dir 1 'fxsound: hall '
 conf 'rec_dir = '                                        # the recordings stay where they were
 # read again at the next start
@@ -28,7 +28,7 @@ app cancel "$page,0.2:press=A,0.3:dirgo=$base/music/Empty,0.4:press=B,0.5:press=
 conf "fxp_object_dir = $sweet"; want cancel 1 'fxsound: stairs '
 # Reset takes back the sound, not the folder
 app reset "$page,0.2:press=DOWN,0.2:press=DOWN,0.3:press=A,0.4:fxsound,0.5:press=B" 1
-conf "fxp_object_dir = $sweet"; conf 'fxp_object_file = '; want reset 1 'fxsound: SPRING '
+conf "fxp_object_dir = $sweet"; conf 'fxp_object_file = bell.wav'; want reset 1 'fxsound: bell '
 # the default folder again (its own line in the chooser, under UP and MUSIC FOLDER) is saved as "default"
 app def "$page,0.2:press=A,0.3:dirgo=$sweet,0.4:press=DOWN,0.4:press=DOWN,0.4:press=DOWN,0.4:press=DOWN,0.5:press=A,0.6:press=A,0.7:press=B" 1
 conf 'fxp_object_dir = '
@@ -40,11 +40,11 @@ conf "fxp_object_dir = $base/music/Fixed"; [ "$(ls "$base/music/Fixed")" = tin.w
 start 'fxp_object_file = bell.wav\n'
 app same "$page,0.2:fxsound,0.3:press=A,0.4:dirgo=$sweet,0.5:press=A,0.6:fxsound" 1
 want same 2 'fxsound: bell '; [ "$(key same 2)" -gt "$(key same 1)" ] || { echo "FAIL same: key $(key same 1), then $(key same 2)"; exit 1; }
-# a stick that is not there: said, SPRING plays, and no folder is made in its place
+# a stick that is not there: said, the track plays unchanged, and no folder is made in its place
 gone="$base/media/OTHER/Sounds"
 start "fxp_object_dir = $gone\nfxp_object_file = hall.wav\n"
 app gone "$page,0.2:fxsound,0.3:fxdir,0.4:press=B" 1
-want gone 1 'hall.wav not found: SPRING plays.'; has gone 'fxdir: NOT FOUND: '; [ ! -e "$base/media/OTHER" ]
+want gone 1 'hall.wav not found: the track plays unchanged.'; has gone 'fxdir: NOT FOUND: '; [ ! -e "$base/media/OTHER" ]
 conf "fxp_object_dir = $gone"; conf 'fxp_object_file = hall.wav'
 # ... the chooser then starts in the nearest folder there is
 app near "$page,0.2:press=A,0.3:press=A,0.4:press=B" 1; conf "fxp_object_dir = $base/media"
@@ -52,4 +52,19 @@ app near "$page,0.2:press=A,0.3:press=A,0.4:press=B" 1; conf "fxp_object_dir = $
 start ''; app rec "0:settings=1,0:settab=1,0:setsel=8,0.1:press=A,0.2:dirgo=$base/music/Empty,0.3:press=A" 1
 conf "rec_dir = $base/music/Empty"; conf 'fxp_object_dir = '
 chmod 755 "$base/music/Fixed"
+
+# a package carries sounds in a folder "impulses" beside the program. They are
+# copied once, when the standard folder is made: what is deleted stays deleted
+mkdir -p "$base/pkg/impulses"; cp build/decks4all.host "$base/pkg/"; cp assets/impulses/*.wav "$base/pkg/impulses/"
+echo text >"$base/pkg/impulses/notes.txt"
+pkg() { OD2_DATA="$base/new" OD2_SCRIPT="0:settings=1,0:settab=6,0:setsel=5,0.1:press=A,0.2:fxsound,0.3:press=B" OD2_SECONDS=1 \
+  "$base/pkg/decks4all.host" >"$base/$1.log" 2>&1 || { echo "FAIL $1: exit"; exit 1; }; }
+rm -rf "$base/new"; mkdir "$base/new"; printf 'fx_au = 14\n' >"$base/new/settings.conf"
+pkg first; want first 1 'fxsound: SPRING '
+for f in SPRING "METAL PLATE" PIPE "TIN CAN"; do cmp "assets/impulses/$f.wav" "$base/new/impulses/$f.wav"; done
+[ ! -e "$base/new/impulses/notes.txt" ]
+rm "$base/new/impulses/SPRING.wav" "$base/new/impulses/PIPE.wav"
+printf 'fx_au = 14\n' >"$base/new/settings.conf"
+pkg second; want second 1 'fxsound: METAL PLATE '; [ "$(ls "$base/new/impulses" | wc -l)" = 2 ]
+rm "$base/new/impulses/"*; pkg third; want third 1 'METAL PLATE.wav not found: '; [ -z "$(ls "$base/new/impulses")" ]
 ok impulse_dir

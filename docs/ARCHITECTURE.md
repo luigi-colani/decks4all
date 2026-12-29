@@ -40,9 +40,9 @@ working. Please use it for new internal names too.
 | `src/fx.c` | the stick FX (filters, echo, roll, reverb, gate, crush, flanger, noise, freeze, and the playing of swell and response) |
 | `src/fxparam.c`, `src/fxparam.h` | stick effect settings: the rows, choices and defaults of Settings > CONTROLS > Effect settings, stick curves, maximum strength, saving (no SDL, so the unit test builds without it) |
 | `src/convolve.c`, `src/convolve.h` | partitioned convolution of a mono input with a stereo impulse, NEON on ARM; parts of 512 frames (the output delay), 4096 after the first 8192 (no SDL, no threads) |
-| `src/impulse.c`, `src/impulse.h` | the impulses of SWELL and RESPONSE: calculated, or read from a WAV file, and levelled (no SDL, no threads) |
+| `src/impulse.c`, `src/impulse.h` | the impulses of SWELL (calculated) and RESPONSE (read from a WAV file), levelled (no SDL, no threads) |
 | `src/impport.h` | the lock-free exchange between one effect slot and the thread that makes impulses |
-| `src/impbank.c`, `src/impbank.h` | the thread that makes impulses, and the user's `impulses` folder |
+| `src/impbank.c`, `src/impbank.h` | the thread that makes impulses, and RESPONSE's folder of WAV files |
 | `src/decoder.c` | the decoder behind `decoder_open()` / `decoder_read()` / `decoder_seek()`: dr_mp3 (with seek tables) / dr_flac / dr_wav / M4A, from a file or from memory, cubic resampler to the output rate whose position follows the output frame exactly |
 | `src/acache.c`, `src/pcmcache.c`, `src/lowres.c`, `src/sdtest.c` | long tracks: memory planning (`acache_*`), the per-track cache manager that keeps the playhead window and the jump points decoded (`pcmcache_*`; the engine's late join in `jump_to()` / `deck_render()`), low-res backup audio (11 kHz IMA-ADPCM; made by the library in the background or on a deck's first load, `src/library.c`, which also cleans up old copies and seek tables), the SD card speed test |
 | `src/record.c`, `src/recfile.c`, `src/recui.c` | set recording: the audio callback only copies the limited master into a ring (22 s at 48 kHz), a writer thread does the rest (start / stop, limits, 4 GB parts, falling back to another folder: `record.c`); file formats, names and the resampler (`recfile.c`, no SDL, no `od2.h`); settings rows, folder chooser, button (`recui.c`) |
@@ -285,8 +285,8 @@ per-user folder on desktops):
 
 | File | Content |
 |--|--|
-| `settings.conf` | `key=value` settings; per stick effect `fxp_<effect>_curve`, `_max` and `_1` .. `_4` (its own rows), and `fxp_object_file` (the name of RESPONSE's own WAV file, empty for a built-in sound) and `fxp_object_dir` (its folder, empty for `impulses/`) |
-| `impulses/` | made empty if missing, unless `fxp_object_dir` names another folder: the user's own WAV files for RESPONSE, only read |
+| `settings.conf` | `key=value` settings; per stick effect `fxp_<effect>_curve`, `_max` and `_1` .. `_4` (its own rows), and `fxp_object_file` (the name of RESPONSE's WAV file, empty if there is none) and `fxp_object_dir` (its folder, empty for `impulses/`) |
+| `impulses/` | WAV files for RESPONSE, only read. Made if missing, unless `fxp_object_dir` names another folder, and filled that one time from `impulses/` beside the program (`assets/impulses` in the source; in the PortMaster, Linux, Windows and Mac packages) |
 | `mapping.conf` | `pad plain|select|start BUTTON ACTION`, `fn BUTTON ACTION` (the FN layer: a line of its own, so versions before it skip it) and `midi note|cc CHANNEL NUMBER ACTION` lines |
 | `cache/*.od2` | analysis per track (BPM, grid, waveform bands), keyed by path + size + mtime |
 | `cache/*.grid` | hand-edited beat grids |

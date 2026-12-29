@@ -207,28 +207,27 @@ static double corr(const float *a, int na, const float *b, int nb) {
     return ab / sqrt(aa * bb);
 }
 
-static void objects(int rate) {
-    static const char *const NAME[NIMPOBJ] = { "spring", "plate", "pipe", "can" };
-    Impulse m[NIMPOBJ], again;
-    for (int o = 0; o < NIMPOBJ; o++) {
-        double t0 = ms();
-        int ok = imp_object(&m[o], rate, o);
-        double t1 = ms();
-        int ok2 = imp_object(&again, rate, o);
-        assert(ok && ok2);
-        sound(&m[o], rate); same(&m[o], &again);
-        printf("  (made in %.1f ms)\n", t1 - t0);
+/* the four files that come with the app (run from the project's folder) */
+static void shipped(int rate) {
+    static const char *const NAME[4] = { "SPRING", "METAL PLATE", "PIPE", "TIN CAN" };
+    static const float SECS[4] = { 1, 1, .6f, .2f };
+    Impulse m[4];
+    for (int o = 0; o < 4; o++) {
+        char p[80];
+        snprintf(p, sizeof p, "assets/impulses/%s.wav", NAME[o]);
+        int ok = imp_wav(&m[o], rate, p);
+        assert(ok == 1 && fabsf((float)m[o].frames / rate - SECS[o]) < .002f);
+        sound(&m[o], rate);
         loudness(NAME[o], &m[o], rate);
         assert(fabs(corr(m[o].l, m[o].frames, m[o].r, m[o].frames)) < .9);
-        assert(m[o].l[m[o].frames - 1] == 0 && m[o].r[m[o].frames - 1] == 0);
-        imp_free(&again);
+        assert(fabsf(m[o].l[m[o].frames - 1]) < 1e-4f && fabsf(m[o].r[m[o].frames - 1]) < 1e-4f);
     }
-    for (int a = 0; a < NIMPOBJ; a++)
-        for (int b = a + 1; b < NIMPOBJ; b++) {
+    for (int a = 0; a < 4; a++)
+        for (int b = a + 1; b < 4; b++) {
             assert(fabs(corr(m[a].l, m[a].frames, m[b].l, m[b].frames)) < .5);
             assert(fabs(corr(m[a].r, m[a].frames, m[b].r, m[b].frames)) < .5);
         }
-    for (int o = 0; o < NIMPOBJ; o++) imp_free(&m[o]);
+    for (int o = 0; o < 4; o++) imp_free(&m[o]);
 }
 
 /* samples no sound has (a damaged float file): whatever comes in, what leaves
@@ -547,22 +546,22 @@ static void files(int rate) {
     imp_free(&a);
     free(x);
 
-    /* through a slot's port: the file under its key, else SPRING under the same */
+    /* through a slot's port: the file under its key, or nothing but its state */
     static const struct { const char *name; int state; } WANT[] = {
         { "s16.wav", 0 }, { "missing.wav", 1 }, { "silent.wav", 2 }, { NULL, 1 } };
     ImpPort port = { 0 };
     for (int k = 0; k < 4; k++) {
         ImpKey key = { FX_OBJECT, 7 + k, 0 };
-        int state = -1, made = imp_make(&port, imp_pack(key, 0), rate, WANT[k].name ? in_dir(WANT[k].name) : NULL, &state);
-        assert(made && state == WANT[k].state);
+        uint64_t want = imp_pack(key, 0);
+        const char *file = WANT[k].name ? in_dir(WANT[k].name) : NULL;
+        int state = -1, made = imp_make(&port, want, rate, file, &state);
+        assert(made == !WANT[k].state && state == WANT[k].state);
         ImpItem *it = atomic_exchange(&port.ready, NULL);
-        assert(it && it->key.type == FX_OBJECT && it->key.arg == 7 + k);
-        assert((cv_kernel_frames(it->k) == rate) == (state != 0));       /* SPRING is 1 s long */
+        assert(!it == !made && (!it || (it->key.type == FX_OBJECT && it->key.arg == 7 + k)));
         imp_item_free(it);
+        state = -1;
+        assert(!imp_make(&port, want, rate, file, &state) && state == -1);      /* not tried again */
     }
-    int state = -1, made = imp_make(&port, imp_pack((ImpKey){ FX_OBJECT, IMP_CAN, 0 }, 0), rate, NULL, &state);
-    assert(made && state == -1);                                          /* a built-in sound has none */
-    imp_item_free(atomic_exchange(&port.ready, NULL));
     assert(!imp_live());
 
     for (int i = 0; i < (int)(sizeof MADE / sizeof *MADE); i++) unlink(in_dir(MADE[i]));
@@ -583,7 +582,7 @@ int main(void) {
         swell(rate, 174, .5f);
         swell(rate, 60, 1);
         swell(rate, 119.5, 2);                            /* the longest there is */
-        objects(rate);
+        shipped(rate);
         tone_limit(rate);
         damaged(rate);
         files(rate);

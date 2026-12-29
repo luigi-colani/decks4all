@@ -39,8 +39,8 @@ static const char *const T_FREP[]  = { "25 ms", "50 ms", "100 ms", "200 ms", "35
 static const float       N_FREP[]  = { .025f, .05f, .1f, .2f, .35f, .5f };
 static const char *const T_SLEN[]  = { "1/2 BEAT", "1 BEAT", "2 BEATS" };
 static const float       N_SLEN[]  = { .5f, 1, 2 };                        /* beats */
-static const char *const T_SOUND[] = { "SPRING", "METAL PLATE", "PIPE", "TIN CAN" };
-static const float       N_SOUND[] = { 0, 1, 2, 3 };
+static const char *const T_SOUND[] = { "NONE" };      /* the row shows the file's name */
+static const float       N_SOUND[] = { 0 };
 
 static const Own R_RES   = { "Resonance",        3, 1,   0,  0, T_RES,   N_RES };
 static const Own R_REP   = { "Repeats",         14, 7,  20,  5, NULL,    NULL };
@@ -61,7 +61,7 @@ static const Own R_FREP  = { "Repeat time",      6, 2,   0,  0, T_FREP,  N_FREP 
 static const Own R_SLEN  = { "Length",           3, 1,   0,  0, T_SLEN,  N_SLEN };
 static const Own R_STRK  = { "Track underneath", 3, 1,   0, 50, NULL,    NULL };
 static const Own R_BTRK  = { "Track underneath", 3, 2,   0, 50, NULL,    NULL };
-static const Own R_SOUND = { "Sound",            4, 0,   0,  0, T_SOUND, N_SOUND };   /* and the files */
+static const Own R_SOUND = { "Sound",            1, 0,   0,  0, T_SOUND, N_SOUND };
 
 /* the own rows of each effect, in page order (contiguous, then NULL) */
 static const Own *const OWN[NFX][FXP_OWN] = {
@@ -117,10 +117,10 @@ static int ok(int type) { return fx_exists(type) ? type : FX_OFF; }
 
 static char g_files[FXP_FILES][FXP_NAME];
 static int g_nfiles;
-static char g_file[FXP_NAME];                        /* chosen; "": a built-in sound */
-static atomic_int g_filekey;                         /* its sound key, 0: a built-in sound */
+static char g_file[FXP_NAME];                        /* chosen; "": none */
+static atomic_int g_filekey;                         /* its sound key, 0: none */
 static atomic_int g_fstate;
-static int g_keys = 3;                               /* the last file key given */
+static int g_keys;                                   /* the last file key given */
 
 /* a WAV file in the folder itself: no path, not hidden, no line break (it is
  * saved as a line) */
@@ -137,16 +137,22 @@ int fxparam_file_name(const char *s) {
 
 /* a new key for the chosen file; the 24 bits of an impulse key's arg */
 static void new_key(void) {
-    g_keys = g_keys < 0xffffff ? g_keys + 1 : 4;
+    g_keys = g_keys < 0xffffff ? g_keys + 1 : 1;
     atomic_store(&g_fstate, 0);
     atomic_store(&g_filekey, g_keys);
 }
 
+/* what plays when nothing is chosen */
+static const char *standard(void) {
+    for (int i = 0; i < g_nfiles; i++) if (!strcmp(g_files[i], "SPRING.wav")) return g_files[i];
+    return g_nfiles ? g_files[0] : "";
+}
+
 void fxparam_choose(const char *name) {
-    if (!name || !fxparam_file_name(name)) name = "";
+    if (!name || !fxparam_file_name(name)) name = standard();
     if (!strcmp(name, g_file)) return;
     snprintf(g_file, sizeof g_file, "%s", name);
-    if (g_file[0]) { new_key(); g_fxp[FX_OBJECT].p[0] = 0; }   /* older versions: SPRING */
+    if (g_file[0]) new_key();
     else { atomic_store(&g_filekey, 0); atomic_store(&g_fstate, 0); }
 }
 
@@ -158,6 +164,7 @@ void fxparam_files(const char *const *names, int n) {
     g_nfiles = 0;
     for (int i = 0; i < n && g_nfiles < FXP_FILES; i++)
         if (fxparam_file_name(names[i])) snprintf(g_files[g_nfiles++], FXP_NAME, "%s", names[i]);
+    if (!g_file[0]) fxparam_choose("");
 }
 
 static int nown(int type) {
@@ -178,20 +185,14 @@ static float choice_num(const Own *r, int i) {
     return r->pct_step ? (r->pct_base + i * r->pct_step) / 100.f : r->num[i];
 }
 
-int fxparam_sound_key(void) {
-    int k = atomic_load(&g_filekey);
-    return k ? k : pidx(&R_SOUND, g_fxp[FX_OBJECT].p[0]);
-}
+int fxparam_sound_key(void) { return atomic_load(&g_filekey); }
+int fxparam_sound_ok(void) { return atomic_load(&g_filekey) && !atomic_load(&g_fstate); }
 
-/* LEFT / RIGHT on the Sound row, through the built-in sounds and then the
- * files; from a file that is gone as from SPRING */
+/* LEFT / RIGHT on the Sound row; from a file that is gone to the last or the first */
 static void sound_step(int dir) {
-    int *p = &g_fxp[FX_OBJECT].p[0];
-    int n = R_SOUND.n + g_nfiles, cur = g_file[0] ? 0 : pidx(&R_SOUND, *p);
-    for (int i = 0; g_file[0] && i < g_nfiles; i++) if (!strcmp(g_file, g_files[i])) cur = R_SOUND.n + i;
-    int next = (cur + dir + n) % n;
-    if (next < R_SOUND.n) { *p = next; fxparam_choose(""); }
-    else fxparam_choose(g_files[next - R_SOUND.n]);
+    int cur = dir > 0 ? -1 : g_nfiles;
+    for (int i = 0; i < g_nfiles; i++) if (!strcmp(g_file, g_files[i])) cur = i;
+    fxparam_choose(g_nfiles ? g_files[(cur + dir + g_nfiles) % g_nfiles] : "");
 }
 
 void fxparam_defaults(void) {
@@ -277,7 +278,7 @@ static const char *file_help(int state) {
     static char b[96];
     int n = (int)strlen(g_file), cut = n > 40;
     if (cut) for (n = 38; n && (g_file[n] & 0xc0) == 0x80; n--) { }   /* not inside a letter */
-    snprintf(b, sizeof b, "%.*s%s %s: SPRING plays.", n, g_file, cut ? "\xE2\x80\xA6" : "",
+    snprintf(b, sizeof b, "%.*s%s %s: the track plays unchanged.", n, g_file, cut ? "\xE2\x80\xA6" : "",
              state == 1 ? "not found" : "cannot be read");
     return b;
 }
@@ -352,8 +353,9 @@ static const char *const HELP[NFX][FXP_HELP] = {
 
 const char *fxparam_help(int type, int i) {
     type = ok(type);
-    if (type == FX_OBJECT && g_file[0] && atomic_load(&g_fstate)) {   /* what is wrong with the file comes first */
-        if (!i) return file_help(atomic_load(&g_fstate));
+    if (type == FX_OBJECT && !fxparam_sound_ok()) {   /* why nothing is heard comes first */
+        if (!i) return g_file[0] ? file_help(atomic_load(&g_fstate))
+                                 : "No sound: put WAV files into the Sound folder and open this page again.";
         i--;
     }
     if (i < 0 || i >= FXP_HELP) return NULL;

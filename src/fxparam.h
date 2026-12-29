@@ -43,19 +43,21 @@ int   fxparam_load(const char *key, int v);          /* 1: the key was an effect
 void  fxparam_save(FILE *f);
 
 
-/* RESPONSE's "Sound" row: after the built-in sounds come the user's own WAV
- * files. impbank.c lists them and reads the chosen one; the choice is saved by
- * name. All of this is the interface thread's, but for the sound key. */
+/* RESPONSE's "Sound" row: the WAV files of its folder. impbank.c lists them and
+ * reads the chosen one; the choice is saved by name. With nothing chosen the
+ * standard one is taken as soon as files are listed: SPRING.wav, else the
+ * first. All of this is the interface thread's, but for the key and the ok. */
 #define FXP_FILES     32                             /* listed at most */
 #define FXP_NAME     256                             /* bytes of a name, with its end */
 int   fxparam_file_name(const char *name);           /* 1: a name the row can take */
 void  fxparam_files(const char *const *names, int n);   /* the folder's, in row order */
-const char *fxparam_file(void);                      /* the chosen file's name, or "" */
-void  fxparam_choose(const char *name);              /* "" or no file name: a built-in sound */
+const char *fxparam_file(void);                      /* the chosen file's name, or "": there is none */
+void  fxparam_choose(const char *name);              /* "" or no file name: the standard one */
 void  fxparam_file_touch(void);                      /* the chosen file is another one now */
-/* 0 to 3 a built-in sound, 4 and up a file: a new number for every choice and
- * every touch. It is the `arg` of a RESPONSE key; also the audio thread calls it. */
+/* 0 no file, else a new number for every choice and every touch. It is the
+ * `arg` of a RESPONSE key; also the audio thread calls these two. */
 int   fxparam_sound_key(void);
+int   fxparam_sound_ok(void);                        /* a file is chosen and, as far as known, can be played */
 void  fxparam_file_state(int state);                 /* 0 fine, 1 not found, 2 cannot be read */
 
 #endif

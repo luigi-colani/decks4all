@@ -87,7 +87,7 @@ static int audio(void *unused) {
                 case 0:  w = 0; break;
                 case 1:  w = swell(t); break;
                 case 2:  w = swell(t / 2); break;
-                default: w = key(FX_OBJECT, (int)(rnd(&r) % NIMPOBJ), 0); break;
+                default: w = key(FX_OBJECT, fxparam_sound_key(), 0); break;
                 }
             }
             atomic_store_explicit(&port[i].want, w, memory_order_relaxed);
@@ -198,7 +198,7 @@ static void random_changes(void) {
         printf("random: slot %d, %d swells in %u ms\n", i, slot[i].nswell, (unsigned)ms);
     }
     au_want[0] = swell(128); au_want[1] = swell(100);
-    au_want[2] = key(FX_OBJECT, IMP_PIPE, 0); au_want[3] = swell(174);
+    au_want[2] = key(FX_OBJECT, fxparam_sound_key(), 0); au_want[3] = swell(174);
     all_arrived("after random changes");
     impbank_stop();
     slots_free();
@@ -259,9 +259,10 @@ static void what_is_throttled(void) {
 
     /* other types arrive too (that they do not wait: offline_render) */
     for (int n = 0; n < 2; n++) {
-        atomic_store(&port[1].want, key(FX_OBJECT, n, 0));
+        fxparam_file_touch(); impbank_file_sync();
+        atomic_store(&port[1].want, key(FX_OBJECT, fxparam_sound_key(), 0));
         b = wait_ready(1, 1000);
-        CHECK(b && b->key.type == FX_OBJECT && b->key.arg == n, "throttle: no object %d", n);
+        CHECK(b && b->key.type == FX_OBJECT && b->key.arg == fxparam_sound_key(), "throttle: no object %d", n);
         imp_item_free(b);
     }
 
@@ -275,7 +276,7 @@ static void what_is_throttled(void) {
     CHECK(emptied(1), "idle: `done` is not emptied");
 
     /* stop takes what waits in both places */
-    atomic_store(&port[2].want, key(FX_OBJECT, 0, 0));
+    atomic_store(&port[2].want, key(FX_OBJECT, fxparam_sound_key(), 0));
     Uint32 end = SDL_GetTicks() + 10000u * (unsigned)slow;
     while (!atomic_load(&port[2].ready) && !SDL_TICKS_PASSED(SDL_GetTicks(), end)) SDL_Delay(1);
     CHECK(atomic_load(&port[2].ready), "stop: nothing made");                 /* made, not taken */
@@ -293,7 +294,7 @@ static void start_and_stop(void) {
         impbank_start_ports(ports, NP, RATE, 0);
         if (n % 10 == 9) impbank_start_ports(ports, NP, RATE, 0);       /* twice */
         for (int i = 0; i < NP; i++)
-            atomic_store(&port[i].want, i & 1 ? swell(100 + n) : key(FX_OBJECT, n % NIMPOBJ, 0));
+            atomic_store(&port[i].want, i & 1 ? swell(100 + n) : key(FX_OBJECT, fxparam_sound_key(), 0));
         SDL_Delay(rnd(&r) % 40);
         impbank_stop();
         CHECK(!imp_live(), "start %d: %d impulses left", n, imp_live());
@@ -314,13 +315,13 @@ static void start_and_stop(void) {
 /* the app's start serves the four slots of the engine */
 static void the_apps_slots(void) {
     impbank_start(RATE, 0);
-    for (int i = 0; i < 4; i++) atomic_store(&g_eng.deck[i / 2].fx[i % 2].imp.want, key(FX_OBJECT, i, 0));
+    for (int i = 0; i < 4; i++) atomic_store(&g_eng.deck[i / 2].fx[i % 2].imp.want, swell(100 + 10 * i));
     Uint32 end = SDL_GetTicks() + 20000u * (unsigned)slow;
     for (int i = 0; i < 4; i++) {
         ImpItem *it;
         while (!(it = atomic_exchange(&g_eng.deck[i / 2].fx[i % 2].imp.ready, NULL)) &&
                !SDL_TICKS_PASSED(SDL_GetTicks(), end)) SDL_Delay(1);
-        CHECK(it && it->key.arg == i, "slot %d of the engine: nothing made", i);
+        CHECK(it && it->key.frames == imp_swell_frames(100 + 10 * i, 1.f, RATE), "slot %d of the engine: nothing made", i);
         imp_item_free(it);
     }
     impbank_stop();
@@ -348,7 +349,7 @@ static void offline_render(void) {
     }
     CHECK(b && ms == GAP_MS, "offline: the next swell at %d ms", ms);
     imp_item_free(b);
-    atomic_store(&port[0].want, key(FX_OBJECT, 0, 0));
+    atomic_store(&port[0].want, key(FX_OBJECT, fxparam_sound_key(), 0));
     impbank_render(160);                                   /* made, not taken */
     CHECK(atomic_load(&port[0].ready), "offline: another type waits after a swell");
     impbank_stop();
@@ -396,7 +397,19 @@ static int says(const char *what) {
     return 0;
 }
 
+/* a file for RESPONSE in all the other tests */
+static void a_sound(void) {
+    strcpy(dir, "/tmp/impbank-test-XXXXXX");
+    char *made = mkdtemp(dir);
+    assert(made);
+    file("sound.wav", 3000);
+    CHECK(impbank_scan(dir, 0) == 1 && !strcmp(fxparam_file(), "sound.wav") && fxparam_sound_ok(), "a sound: not chosen");
+}
+
 static void own_files(void) {
+    gone("sound.wav");
+    rmdir(dir);
+    fxparam_files(NULL, 0);
     strcpy(dir, "/tmp/impbank-test-XXXXXX");
     char *made = mkdtemp(dir);
     assert(made);
@@ -415,8 +428,7 @@ static void own_files(void) {
     CHECK(!mkdir(p, 0755), "scan: mkdir");
     CHECK(impbank_scan(dir, 0) == 3, "scan: %d files", impbank_scan(dir, 0));
     int t = FX_OBJECT;
-    static const char *const ORDER[] = { "Alpha.WAV", "beta.wav", "gamma.Wav", "" };
-    fxparam_row_change(&t, 3, -1); fxparam_row_change(&t, 3, -1); fxparam_row_change(&t, 3, -1);   /* the first file */
+    static const char *const ORDER[] = { "Alpha.WAV", "beta.wav", "gamma.Wav", "Alpha.WAV" };        /* the first is chosen */
     for (int i = 0; i < 4; i++) {
         CHECK(!strcmp(fxparam_file(), ORDER[i]), "scan: place %d is \"%s\"", i, fxparam_file());
         fxparam_row_change(&t, 3, +1);
@@ -426,7 +438,7 @@ static void own_files(void) {
     /* 40 files: the first 32 by name */
     for (int i = 0; i < 40; i++) { snprintf(p, sizeof p, "n%02d.wav", 39 - i); file(p, 10); }
     CHECK(impbank_scan(dir, 0) == 32, "scan: not 32");
-    fxparam_defaults();                  /* from SPRING */
+    fxparam_defaults();                  /* from the first */
     fxparam_row_change(&t, 3, -1);
     CHECK(!strcmp(fxparam_file(), "n28.wav"), "scan: the last of 32 is %s", fxparam_file());
     for (int i = 0; i < 40; i++) { snprintf(p, sizeof p, "n%02d.wav", i); gone(p); }
@@ -462,13 +474,13 @@ static void own_files(void) {
     impbank_scan(dir, 0);
     CHECK(fxparam_sound_key() > k, "replace: the changed time is not seen");
 
-    /* gone: a new key, SPRING under it, and the help line says so; back again */
+    /* gone: a new key, nothing under it, and the help line says so; back again */
     k = fxparam_sound_key();
     gone("Alpha.WAV");
     impbank_scan(dir, 0);
     CHECK(fxparam_sound_key() > k && says("Alpha.WAV not found"), "gone: %s", fxparam_help(FX_OBJECT, 0));
-    n = ask(fxparam_sound_key(), 2000);
-    CHECK(n == RATE, "gone: %d frames, not SPRING", n);
+    n = ask(fxparam_sound_key(), 20);
+    CHECK(n == -1 && !fxparam_sound_ok(), "gone: %d frames", n);
     CHECK(says("Alpha.WAV not found"), "gone: %s", fxparam_help(FX_OBJECT, 0));
     k = fxparam_sound_key();
     file("Alpha.WAV", 400);
@@ -480,8 +492,8 @@ static void own_files(void) {
     file("broken.wav", 0);
     impbank_scan(dir, 0);
     choose("broken.wav");
-    n = ask(fxparam_sound_key(), 2000);
-    CHECK(n == RATE && says("broken.wav cannot be read"), "broken: %d frames, %s", n, fxparam_help(FX_OBJECT, 0));
+    n = ask(fxparam_sound_key(), 20);
+    CHECK(n == -1 && says("broken.wav cannot be read"), "broken: %d frames, %s", n, fxparam_help(FX_OBJECT, 0));
     choose("beta.wav");
     CHECK(strstr(fxparam_help(FX_OBJECT, 0), "Makes the track"), "broken: the old state stayed");
     n = ask(fxparam_sound_key(), 1000);
@@ -556,6 +568,7 @@ static void own_files(void) {
     fxparam_defaults();
     impbank_file_sync();
     /* no data folder that can be written: nothing happens */
+    fxparam_files(NULL, 0); fxparam_choose(""); impbank_file_sync();
     CHECK(impbank_scan("/proc/no/impulses", 1) == -1 && !*fxparam_file(), "scan: no folder");
     gone("beta.wav"); gone("gamma.Wav"); gone("broken.wav"); gone("Alpha.WAV"); gone(".hidden.wav"); gone("notes.txt");
     gone("a\001b.wav");
@@ -568,6 +581,7 @@ int main(void) {
     const char *e = getenv("IMPBANK_SLOW");
     if (e && atoi(e) > 1) slow = atoi(e);
     for (int i = 0; i < NP; i++) ports[i] = &port[i];
+    a_sound();
     what_is_throttled();
     tempo_glide();
     random_changes();

@@ -631,11 +631,13 @@ action rows. The rows, choices and defaults are listed in
 - **SWELL:** each hit swells up behind itself, like a reversed reverb, and
   stops dead on the beat, 1/2, 1 or 2 beats later (at most 1 s; longer
   lengths are halved).
-- **RESPONSE:** the track played through a thing: SPRING, METAL PLATE, PIPE,
-  TIN CAN, or a WAV file of your own.
+- **RESPONSE:** the track played through a room or a thing, from a WAV file. Four
+  files come with the app: SPRING, METAL PLATE, PIPE and TIN CAN
+  (`assets/impulses`).
 - **Your own sounds:** put WAV files into the `impulses` folder in the app's
-  data folder; they follow TIN CAN in RESPONSE's **Sound** row. The first 4 s
-  of each are used. The **Sound folder** row under it takes another folder, for
+  data folder; RESPONSE's **Sound** row lists them all. The first 4 s
+  of each are used. Files you do not need can be deleted, the four of the app
+  too: they are copied there only once, when the folder is first made. The **Sound folder** row under it takes another folder, for
   example on a USB stick, with the folder list of the recorder. [CONTROLS.md](port/decks4all/CONTROLS.md#your-own-sounds-for-response)
   has the file rules.
 - **WASH-OUT and BURST are gone:** earlier versions of this fork had them. A WAV
@@ -648,8 +650,8 @@ action rows. The rows, choices and defaults are listed in
 - **How it works:** each of the two is an impulse response, a short recording
   of how something answers a click, applied to the track by partitioned
   convolution (`src/convolve.c`): the response is cut into parts and applied by
-  Fourier transform. A background thread calculates the built-in sounds and
-  reads your files, so the audio never waits; until a slot's first sound is
+  Fourier transform. A background thread calculates SWELL's sound and
+  reads the files, so the audio never waits; until a slot's first sound is
   ready the track passes unchanged.
 - **FX lock:** a locked effect follows changes of its curve and maximum.
 - **Tuning by ear:** on the Effect settings page a held stick keeps sounding.
