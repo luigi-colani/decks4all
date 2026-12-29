@@ -1,4 +1,4 @@
-# decks4all 1.6.3 enhanced features fork (R36 ULTRA tested)
+# Decks4all 1.6.3 enhanced features fork (R36 ULTRA tested)
 
 Use 1.6.3 on the host and controllers for client headphone cue and local
 grid preview in library sharing. See the [multiplayer setup](platform/ios/README.md#connect-to-a-mac-host).
