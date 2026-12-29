@@ -2786,6 +2786,9 @@ int main(int argc, char **argv) {
     }
     od2_log("decks4all %s (%s)", OD2_VERSION, g_desktop ? "desktop" : "handheld");
     g_start = now_seconds();
+#ifdef __SWITCH__
+    plat_start();
+#endif
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     SDL_SetHint(SDL_HINT_RENDER_BATCHING, "1");
     SDL_SetHint(SDL_HINT_VIDEO_DOUBLE_BUFFER, "1");
@@ -2816,6 +2819,9 @@ int main(int argc, char **argv) {
     library_open(g_music, g_cache, g_eng.rate);
 
     int pw = 720, ph = 720;                         /* physical screen (handheld) / window (desktop) */
+#ifdef __SWITCH__
+    pw = 1280;                                      /* any other shape is stretched to the screen */
+#endif
     SDL_DisplayMode dm;
     int have_dm = SDL_GetDesktopDisplayMode(0, &dm) == 0 && dm.w > 0 && dm.h > 0
                   && strcmp(SDL_GetCurrentVideoDriver(), "dummy");

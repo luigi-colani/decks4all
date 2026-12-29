@@ -1,19 +1,22 @@
-# decks4all 1.6.2 enhanced features fork (R36 ULTRA tested)
+# decks4all 1.6.3 enhanced features fork (R36 ULTRA tested)
 
-Use 1.6.2 on the host and controllers for client headphone cue and local
+Use 1.6.3 on the host and controllers for client headphone cue and local
 grid preview in library sharing. See the [multiplayer setup](platform/ios/README.md#connect-to-a-mac-host).
 
 A single- or double-deck DJ player written in C11 on SDL2.
 
 > **This is a fork of [kimschultzdev/decks4all](https://github.com/kimschultzdev/decks4all),
-> based on upstream 1.6.2 (commit `552a737`).** Its M4A (AAC and Apple
+> based on upstream 1.6.3 (commit `d3d308a`).** Its M4A (AAC and Apple
 > Lossless) playback, decoder hardening, damaged-file detection and
-> drift-compensated two-device headphone cue have been merged upstream. On
-> top of 1.6.2 the fork adds **long-track support** (DJ mixes of up to about
+> drift-compensated two-device headphone cue have been merged upstream, and
+> since 1.6.3 its exact seeking
+> ([#32](https://github.com/kimschultzdev/decks4all/pull/32)) and the headphone
+> level in 1 % steps
+> ([#36](https://github.com/kimschultzdev/decks4all/pull/36)). On
+> top of 1.6.3 the fork adds **long-track support** (DJ mixes of up to about
 > four hours on a 1 GB device: windowed decoding, gap-free jumps, low-res
 > backup audio, disc play and the *Audio cache* settings page), which is
 > proposed upstream as
-> [#32](https://github.com/kimschultzdev/decks4all/pull/32) and
 > [#33](https://github.com/kimschultzdev/decks4all/pull/33)
 > ([#22](https://github.com/kimschultzdev/decks4all/pull/22), the analysis
 > cache for long tracks, is merged). **Bluetooth output**
@@ -27,16 +30,18 @@ A single- or double-deck DJ player written in C11 on SDL2.
 > RESPONSE effects and a stepless ROLL and GATE (RESPONSE also plays your own WAV files). See
 > [Specific features of this fork](#specific-features-of-this-fork).
 >
-> Upstream's additions from 1.5.6 to 1.6.2 (FN layer hot cues, the shared
+> Upstream's additions from 1.5.6 to 1.6.3 (FN layer hot cues, the shared
 > browser with independent browsing per controller, touch controls, Bonjour
 > discovery, the Wi-Fi hotspot, the client headphone cue and local grid
-> preview, the tabbed settings, the repaired client library sharing) are
+> preview, the tabbed settings, the repaired client library sharing, the repaired Nintendo Switch build) are
 > included; see
-> [What the merges with 1.6.1 and 1.6.2 changed](#what-the-merges-with-161-and-162-changed).
-> The 1.6.2-based build has passed the checks on a Raspberry Pi 5, except
+> [What the merges with 1.6.1 to 1.6.3 changed](#what-the-merges-with-161-to-163-changed).
+> The 1.6.3-based build has passed the checks on a Raspberry Pi 5, except
 > `test/features.sh`, which fails upstream as well
-> ([For developers](#for-developers)); on the R36 Ultra it has
-> had a 15 s headless run with one track.
+> ([For developers](#for-developers)). `test/client_deck.sh` failed once, in two
+> of its four setups after a reconnect, and passed when repeated. This build has
+> not run on the R36 Ultra yet; the 1.6.2-based one had a 15 s headless run
+> there with one track.
 > The 1.6.1-based build had a 40 s headless run (a short track and a 2:08 h mix with a
 > jump, no out-of-memory kill), and playback through two USB audio interfaces
 > and over Bluetooth, all on one
@@ -115,8 +120,13 @@ reported on this fork's issue tracker.
   can be pulled out when idle, a network folder, read-only
 - [Analysis limit](#analysis-limit) for very large folders
 - [System time](#system-time): see and set the clock in Settings > ADVANCED
-- Cue level in 1 % steps that keep going while held (proposed upstream,
-  [#36](https://github.com/kimschultzdev/decks4all/pull/36))
+
+**Developed here, in upstream since 1.6.3**
+
+- Cue level in 1 % steps that keep going while held
+  ([#36](https://github.com/kimschultzdev/decks4all/pull/36))
+- Exact seeking in every format, the base of the long tracks
+  ([#32](https://github.com/kimschultzdev/decks4all/pull/32))
 
 **Developed here, in upstream since 1.5**
 
@@ -128,7 +138,7 @@ reported on this fork's issue tracker.
 
 **Also here**
 
-- [What the merges with 1.6.1 and 1.6.2 changed](#what-the-merges-with-161-and-162-changed)
+- [What the merges with 1.6.1 to 1.6.3 changed](#what-the-merges-with-161-to-163-changed)
 - [Installing on the R36 Ultra](#installing-on-the-r36-ultra), with
   [two-device routing](#4-two-device-routing) and the
   [USB hub](#5-usb-hub-on-the-otg-port)
@@ -142,7 +152,7 @@ as technical documentation. Each commit message records its own test
 results. [`THIRD_PARTY.md`](THIRD_PARTY.md) documents every change made to
 the vendored libraries.
 
-### What the merges with 1.6.1 and 1.6.2 changed
+### What the merges with 1.6.1 to 1.6.3 changed
 
 **1.6.1.** Upstream 1.6 replaced the settings submenus with 13 tabs (L1 / R1). The
 fork's settings moved with them:
@@ -168,15 +178,20 @@ track is decoded around the playhead only, so a jump of the host lands there a
 moment later; `test/follow_long.sh` checks that it lands once and in the right
 place, although the host's position arrives 40 times a second meanwhile.
 
+**1.6.3.** Upstream took over the exact seeking and the headphone level in 1 %
+steps from this fork. The fork keeps its longer version of the decoder, which
+can also stop a scan and estimate a track's length. New from upstream is a
+Nintendo Switch build that starts; this fork has not built or tried it.
+
 ### Long tracks: windowed decoding and the Audio cache
 
 Developed on the branch `long-tracks` and merged into this fork's `main`.
 Proposed upstream in three pull requests:
 [#22](https://github.com/kimschultzdev/decks4all/pull/22) (caching the
 analysis of tracks over 50 minutes; merged 2026-12-18),
-[#32](https://github.com/kimschultzdev/decks4all/pull/32) (exact seeking)
+[#32](https://github.com/kimschultzdev/decks4all/pull/32) (exact seeking; merged 2026-12-28)
 and [#33](https://github.com/kimschultzdev/decks4all/pull/33) (everything
-else, depends on #32). They replace the closed
+else; open). They replace the closed
 [#23](https://github.com/kimschultzdev/decks4all/pull/23) and
 [#24](https://github.com/kimschultzdev/decks4all/pull/24).
 
@@ -1043,7 +1058,7 @@ otherwise.
 ### 2. decks4all
 
 - **Build** on a Linux host with `aarch64-linux-gnu-gcc` (or `zig`):
-  `make port`. It produces `dist/decks4all-1.6.2-PortMaster.zip`. The
+  `make port`. It produces `dist/decks4all-1.6.3-PortMaster.zip`. The
   upstream releases linked further down do **not** contain the features
   that are [only in this fork](#specific-features-of-this-fork).
 - **Install:** extract the ZIP into `/roms/ports/` (over SSH/SFTP, Samba, or
@@ -1190,7 +1205,7 @@ The links below lead to **upstream** releases, which do not contain this
 fork's features. For the R36 Ultra, build from source; see
 [Installing on the R36 Ultra](#installing-on-the-r36-ultra).
 
-The [release archive](https://github.com/kimschultzdev/decks4all/releases) contains published versions. For a local 1.6.2 build, use the matching files in the release folder.
+The [release archive](https://github.com/kimschultzdev/decks4all/releases) contains published versions. For a local 1.6.3 build, use the matching files in the release folder.
 
 | Platform | Package | How to start |
 |---|---|---|
