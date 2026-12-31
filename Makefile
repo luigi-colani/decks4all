@@ -249,6 +249,7 @@ checks: host tempo-test lowres-test acache-test track-valid-test cuering-test bt
 	sh test/impulse_dir.sh
 	sh test/cache_long.sh
 	sh test/seek_test.sh
+	sh test/m4a_open.sh
 	sh test/acache_settings.sh
 	sh test/long_track.sh
 	sh test/sdtest.sh

@@ -23,6 +23,8 @@ M4aDec *m4a_open_mem(const void *data, size_t size);
 int     m4a_seek_frame(M4aDec *m, int64_t f);
 /* output frames in the track, -1 unknown */
 int64_t m4a_length(const M4aDec *m);
+/* length in seconds from the file's header, without opening a decoder; -1 unknown */
+double  m4a_seconds(const char *path);
 /* output frames decoded and dropped per seek */
 int     m4a_preroll_frames(const M4aDec *m);
 /* frames that could not be read or decoded so far */

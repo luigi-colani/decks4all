@@ -263,7 +263,7 @@ again.
     window at once.
   - **Before the analysis** a track is flagged from the length in its
     header: MP3 from the Xing/Info or VBRI frame count, or the first frame's
-    bitrate; FLAC from STREAMINFO; M4A from its sample table; WAV and AIFF
+    bitrate; FLAC from STREAMINFO; M4A from its media header; WAV and AIFF
     from the file size alone (as 16-bit stereo at 44.1 kHz).
   - **Controllers** (two-player Wi-Fi) show the host's yellow rows: the
     host sends the remote library flag `RL_DISCPLAY` (32; 1.5.7 took 16 for
@@ -372,6 +372,13 @@ Below the rows the page shows:
 
 #### Fixes found on the way
 
+- **Folders of long M4A tracks froze the browser:** the length of a track
+  that is not analysed yet came from its sample table, read byte by byte
+  with a jump in the file for each one (1.2 million for two hours). On the
+  R36 Ultra a folder of 64 such tracks took 98 s to open. The length now
+  comes from the file's header, and loading reads the table without the jumps
+  (0.04 instead of 0.33 s on a Raspberry Pi 5). The same folder on the R36
+  Ultra: 0.6 s, with the start of the app (measured without display and sound).
 - The analysis cache now stores long tracks (they were analysed again on
   every start).
 - An integer overflow in the analysis' kick phase search crashed on tracks
@@ -412,6 +419,8 @@ Below the rows the page shows:
   without Xing header), FLAC (44.1 and 48 kHz), WAV, AIFF, AAC-LC and ALAC;
   saved seek tables; a stop request ends a seek table scan at once; one
   temporary file per writer; the length estimate within 5 %.
+- **`test/m4a_open.sh`:** opening a two-hour M4A and reading its length
+  without a jump in the file for every byte of its sample table.
 - **Unit and small tests:** `test/acache_test.c` (memory planning),
   `test/lowres_test.c` (codec, random access, 34.7 dB SNR, writing as it
   goes), `test/track_valid_test.c`, `test/cache_long.sh`,

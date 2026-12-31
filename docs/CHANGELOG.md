@@ -2,6 +2,11 @@
 
 ## Unreleased (fork)
 
+- **Folders of long M4A tracks open quickly:** the browser takes the length of
+  a track that is not analysed yet from the file's header instead of its whole
+  sample table, and opening an M4A no longer jumps in the file for every byte
+  of that table. 64 two-hour tracks froze the R36 Ultra for 98 s
+  (`test/m4a_open.sh`).
 - **Stick effect settings** (Settings > CONTROLS): Effect settings opens a
   page with the rows of each stick effect: a stick curve (LINEAR, SOFT, HARD,
   SWITCH), a maximum strength (10-100 %) and the effect's own rows, with a

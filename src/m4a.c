@@ -77,7 +77,9 @@ static int child_n(FILE *f, int64_t start, int64_t end, const char *type, int n,
 
 static int mp4_read(int64_t off, void *buf, size_t size, void *token) {
     FILE *f = token;
-    if (m4a_seek(f, (off_t)off, SEEK_SET)) return 1;
+    /* minimp4 reads the sample table byte by byte: no jump where the file
+     * already is (each one is a system call, over a million for two hours) */
+    if ((int64_t)m4a_tell(f) != off && m4a_seek(f, (off_t)off, SEEK_SET)) return 1;
     return fread(buf, 1, size, f) != size;
 }
 
@@ -422,6 +424,34 @@ static int find_ilst(FILE *f, int64_t *s, int64_t *e) {
     if (m4a_seek(f, (off_t)ms, SEEK_SET) || fread(h, 1, 8, f) != 8) return 0;
     if (memcmp(h + 4, "hdlr", 4) && memcmp(h + 4, "ilst", 4)) ms += 4;   /* full box */
     return child(f, ms, me, "ilst", s, e);
+}
+
+/* the length from the media header (moov/trak/mdia/mdhd) of the first AAC or
+ * ALAC track, without the sample table: quick for any length */
+double m4a_seconds(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    double sec = -1;
+    int64_t ms, me, ts, te, s, e, hs, he, cs, ce;
+    if (!m4a_is_mp4(f) || m4a_seek(f, 0, SEEK_END)) goto done;
+    int64_t size = (int64_t)m4a_tell(f);
+    if (!child(f, 0, size, "moov", &ms, &me)) goto done;
+    for (int n = 0; n < 64 && sec < 0 && child(f, ms, me, "trak", &ts, &te); n++, ms = te) {
+        if (!child(f, ts, te, "mdia", &s, &e) || !child(f, s, e, "mdhd", &hs, &he) ||
+            !child(f, s, e, "minf", &s, &e) || !child(f, s, e, "stbl", &s, &e) || !child(f, s, e, "stsd", &s, &e) ||
+            !(child(f, s + 8, e, "mp4a", &cs, &ce) || child(f, s + 8, e, "alac", &cs, &ce))) continue;
+        unsigned char h[32];                       /* version/flags, two dates, time scale, duration */
+        size_t want = 20;
+        if (m4a_seek(f, (off_t)hs, SEEK_SET) || fread(h, 1, 1, f) != 1) continue;
+        if (h[0] == 1) want = 32;                  /* 64-bit dates and duration */
+        if (he - hs < (int64_t)want || fread(h + 1, 1, want - 1, f) != want - 1) continue;
+        uint32_t scale = be32(h + (h[0] == 1 ? 20 : 12));
+        uint64_t dur = h[0] == 1 ? (uint64_t)be32(h + 24) << 32 | be32(h + 28) : be32(h + 16);
+        if (scale && dur && dur != (h[0] == 1 ? UINT64_MAX : UINT32_MAX)) sec = (double)dur / scale;
+    }
+done:
+    fclose(f);
+    return sec;
 }
 
 /* the 'data' box of an ilst item: type indicator and the value range */

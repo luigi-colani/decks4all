@@ -358,13 +358,7 @@ static double flac_estimate(FILE *f) {
 double decoder_estimate_seconds(const char *path, long long fsize) {
     const char *e = ext_of(path);
     if (!strcasecmp(e, "wav") || !strcasecmp(e, "aif") || !strcasecmp(e, "aiff")) return fsize / 176400.0;   /* by size only */
-    if (!strcasecmp(e, "m4a")) {
-        M4aDec *m = m4a_open(path);
-        if (!m) return -1;
-        int64_t n = m4a_length(m); int r = m4a_rate(m);
-        m4a_close(m);
-        return n > 0 && r > 0 ? (double)n / r : -1;
-    }
+    if (!strcasecmp(e, "m4a")) return m4a_seconds(path);
     FILE *f = fopen(path, "rb");
     if (!f) return -1;
     double s = !strcasecmp(e, "mp3") ? mp3_estimate(f, fsize) : !strcasecmp(e, "flac") ? flac_estimate(f) : -1;
